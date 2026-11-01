@@ -27,14 +27,18 @@ function npm(args, cwd = root) {
   return result.stdout;
 }
 
-function npx(args, cwd) {
+async function npx(args, cwd) {
   if (!npxCli) throw Error('请使用 npm run check:package 运行打包验收。');
-  const result = spawnSync(process.execPath, [npxCli, ...args], {
-    cwd, encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024,
+  // The same process serves the bridge HTTP endpoints. Keep its event loop
+  // running while npm installs, so idle sockets close before doctor reuses one.
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [npxCli, ...args], {
+      cwd, encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024,
+    }, (err, stdout, stderr) => {
+      if (err) return reject(Error('npx 验收失败：' + (stderr || err.message)));
+      resolve(stdout);
+    });
   });
-  if (result.error) throw result.error;
-  assert.equal(result.status, 0, result.stderr + result.stdout);
-  return result.stdout;
 }
 
 async function verifyConsole(app, local, dataDir, token, bridgePort) {
@@ -149,7 +153,7 @@ async function verify() {
     await verifyConsole(app, local, dataDir, token, port);
     stage('正在通过 npx 验证本地安装与空目录调用');
     const command = ['--offline', '--yes', '--package=' + pkg.name + '@' + pkg.version];
-    const localOutput = npx([...command, 'koishi-gpt-bridge-setup'], instance);
+    const localOutput = await npx([...command, 'koishi-gpt-bridge-setup'], instance);
     assert.ok(!localOutput.includes(token), 'CLI 不应输出令牌');
     const terminal = path.join(temp, '任意终端目录 with spaces');
     fs.mkdirSync(terminal);
@@ -159,7 +163,7 @@ async function verify() {
     assert.match(wrongCwd.stderr, /实例目录.*--instance-dir/);
     // Use this exact tarball as the package source: no project installation or
     // binary is available in the caller's empty working directory.
-    const standaloneOutput = npx(['--offline', '--yes', '--package=' + path.join(temp, pack.filename),
+    const standaloneOutput = await npx(['--offline', '--yes', '--package=' + path.join(temp, pack.filename),
       'koishi-gpt-bridge-setup', '--instance-dir', instance], terminal);
     assert.ok(!standaloneOutput.includes(token), 'CLI 不应输出令牌');
     assert.deepEqual(fs.readdirSync(terminal), [], '不应在调用目录创建配对数据');
