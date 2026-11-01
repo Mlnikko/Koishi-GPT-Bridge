@@ -15,8 +15,20 @@ const within = (parent, child) => {
   return !rel || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep));
 };
 
-function install({ instanceDir = process.cwd(), dataDir, outputDir, port, projectRoot = path.join(__dirname, '..') } = {}) {
-  instanceDir = path.resolve(instanceDir);
+function install({ instanceDir, dataDir, outputDir, port, projectRoot = path.join(__dirname, '..') } = {}) {
+  if (instanceDir != null && (typeof instanceDir !== 'string' || !instanceDir.trim()))
+    throw Error('--instance-dir 必须是非空实例目录。');
+  const implicitInstance = instanceDir == null;
+  instanceDir = path.resolve(instanceDir ?? process.cwd());
+  // A terminal opened by Koishi Desktop can start inside Koishi.app, not its
+  // instance. Do not create an unrelated data directory and pairing token there.
+  if (implicitInstance && !(typeof dataDir === 'string' && path.isAbsolute(dataDir))) {
+    const config = fs.readdirSync(instanceDir).some(name =>
+      /^koishi(?:\.config)?\.(?:ya?ml|json|[cm]?js|[cm]?ts)$/.test(name)
+      && fs.statSync(path.join(instanceDir, name)).isFile());
+    if (!config) throw Error('当前目录不是 Koishi 实例目录（未找到 koishi.yml 等配置文件）。'
+      + '请进入配置文件所在目录，或传入 --instance-dir "Koishi 实例目录"；已有自定义数据目录可传入绝对路径 --data-dir。');
+  }
   const storage = resolveDataDir({ dataDir, baseDir: instanceDir, packageRoot: projectRoot });
   const root = storage.dataDir;
   const output = outputDir == null ? path.join(root, 'browser-extension') : path.resolve(instanceDir, outputDir);
@@ -68,7 +80,9 @@ if (require.main === module) {
     } });
     if (values.help) {
       console.log('用法：koishi-gpt-bridge-setup [--instance-dir <实例目录>] [--data-dir <数据目录>] [--port <端口>] [--output <扩展目录>]');
+      console.log('npm 调用：npx --yes --package=' + pkg.name + '@' + pkg.version + ' koishi-gpt-bridge-setup');
       console.log('默认从当前 Koishi 实例目录读取 data/codex-image-local，扩展导出到数据目录下的 browser-extension。');
+      console.log('实例目录是 koishi.yml 等配置文件所在目录；在其他目录运行时请指定 --instance-dir。');
       console.log('端口默认读取运行记录；无记录时使用 5141。相对数据/扩展路径从实例目录解析。');
     } else {
       const result = install({ instanceDir: values['instance-dir'], dataDir: values['data-dir'], port: values.port, outputDir: values.output });

@@ -13,7 +13,8 @@ const wait=()=>new Promise(resolve=>setImmediate(resolve));
 function stubChrome(){
  return {
   alarms:{create:()=>{},onAlarm:{addListener:()=>{}}},
-  runtime:{onStartup:{addListener:()=>{}},onInstalled:{addListener:()=>{}},onMessage:{addListener:()=>{}}},
+  runtime:{getManifest:()=>({version:require('../package.json').version}),
+   onStartup:{addListener:()=>{}},onInstalled:{addListener:()=>{}},onMessage:{addListener:()=>{}}},
   storage:{local:{get:async()=>({}),set:async()=>{}}},
   tabs:{create:async()=>({id:1}),get:async()=>({url:'https://chatgpt.com/'}),remove:async()=>{}},
   scripting:{executeScript:async()=>[{result:{}}]},
@@ -594,7 +595,8 @@ test('missing config keeps the worker registered and reports setup steps without
  const sandbox=sandboxOf({chrome,importScripts:()=>{throw Error('NetworkError');},
   fetch:async()=>{requests++;throw Error('must not fetch');}});
  await wait();await sandbox.tick();
- assert.match(storage.status,/config.js.*setup-web-bridge/);
+ assert.match(storage.status,/config.js.*ChatGPT Bridge 安装.*下载.*解压/);
+ assert.ok(!storage.status.includes('npx'));
  assert.equal(storage.current.id,'pending');
  assert.equal(requests,0);
  const status=await new Promise(resolve=>assert.equal(listener({type:'status'},{},resolve),true));
@@ -1237,10 +1239,9 @@ test('the new user turn is recognised by counting, not by matching a marker', as
  const after=await sandbox.pageStep('inspect',{id:'abcdef123456',userBaseline:2,sentText:'第三问'});
  assert.equal(after.submitted,true);
  assert.equal(after.textMatched,true);
- // 页面把消息渲染成了别的样子（markdown、折叠）时，文本对不上，但计数仍然成立 ——
- // 计数是主信号，否则会把一次成功的提交判成失败。
+ // Counts alone cannot associate an unrecognisable rendered body with this task.
  const rendered=await sandbox.pageStep('inspect',{id:'abcdef123456',userBaseline:2,sentText:'**第三问**'});
- assert.equal(rendered.submitted,true);
+ assert.equal(rendered.submitted,false);
  assert.equal(rendered.textMatched,false);
 });
 
@@ -1889,6 +1890,167 @@ test('confirmed submission survives count changes but detects a foreign user tur
  assert.equal((await sandbox.pageStep('inspect',{submittedConfirmed:true,submittedUserId:'new-user',userBaseline:9})).submitted,true);
  const changed=await sandbox.pageStep('inspect',{submittedConfirmed:true,submittedUserId:'other-user'});
  assert.equal(changed.userChanged,true);assert.equal(changed.submitted,false);
+});
+
+test('a foreign turn before the first submission confirmation is never returned to QQ',async()=>{
+ const document=createDocument();
+ document.body.appendChild(el('main',{},[
+  el('div',{'data-user-message-bubble':'','data-message-id':'foreign-user'},['来自其他标签页的私人问题']),
+  el('div',{'data-message-author-role':'assistant','data-message-id':'foreign-assistant'},[el('p',{},['私人回复'])]),
+ ]));
+ const current={id:'initial-confirmation',mode:'chat',tabId:1,phase:'waiting',threadId:THREAD,
+  sentText:'QQ 本次问题',sentAt:Date.now()-10000,baseline:0,userBaseline:0,userId:'previous-user',
+  stableAt:Date.now()-5000};
+ const page=sandboxOf({document,location:{href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD}});
+ const info=await page.pageStep('inspect',current);
+ assert.equal(info.textMatched,false);
+ const reply=await page.pageStep('read',current);
+ const {sandbox,storage,calls}=worker({state:{id:current.id,mode:'chat',threadId:THREAD},results:{inspect:info,read:reply}});
+ await wait();storage.current={...current,lastSignature:info.replySignature};
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/result').length,0);
+ assert.equal(opsOf(calls,'image').length,0);
+ assert.equal(routeOf(calls,'/failure').length,1);
+ assert.match(routeOf(calls,'/failure')[0].body.message,/其他用户|本次消息/);
+});
+
+for(const seen of ['extra QQ 本次问题', 'QQ 本次问题 extra', 'QQ 本次'])
+test('a substring or excerpt is not initial submission proof: '+seen,async()=>{
+ const document=createDocument();
+ document.body.appendChild(el('div',{'data-user-message-bubble':'','data-message-id':'new-user'},[seen]));
+ const result=await sandboxOf({document}).pageStep('inspect',{sentText:'QQ 本次问题',sentAt:Date.now(),userBaseline:0});
+ assert.equal(result.textMatched,false);assert.equal(result.submitted,false);assert.equal(result.userChanged,true);
+});
+
+for(const sentText of ['', '解释这张图片'])test('attachment labels do not become the submitted user body: '+JSON.stringify(sentText),async()=>{
+ const document=createDocument(),user=el('div',{'data-message-author-role':'user','data-message-id':'new-user'},[
+  el('button',{},[img('blob:https://chatgpt.com/input'), 'input-0.png']),el('p',{},[sentText]),
+ ]);document.body.appendChild(user);
+ const sandbox=sandboxOf({document}),job={sentText,hasImages:true,sentAt:Date.now(),userBaseline:0};
+ const valid=await sandbox.pageStep('inspect',job);
+ assert.equal(valid.textMatched,true);assert.equal(valid.submitted,true);
+ user.appendChild(el('p',{},['来自其他标签页的私人问题']));
+ const foreign=await sandbox.pageStep('inspect',job);
+ assert.equal(foreign.textMatched,false);assert.equal(foreign.submitted,false);assert.equal(foreign.userChanged,true);
+});
+
+test('a verified native skill mention is excluded from initial body matching',async()=>{
+ const document=createDocument();
+ document.body.appendChild(el('div',{'data-user-message-bubble':'','data-message-id':'new-user'},[
+  el('span',{'browser-skill-mention-name':'Summarize Text',contenteditable:'false'},['Summarize Text']),
+  el('p',{},['原始用户正文']),
+ ]));
+ const info=await sandboxOf({document}).pageStep('inspect',{mode:'work',skill:{name:'summarize-text'},
+  skillApplied:{id:'installed',name:'Summarize Text'},sentText:'原始用户正文',sentAt:Date.now(),userBaseline:0});
+ assert.equal(info.textMatched,true);assert.equal(info.submitted,true);
+});
+
+for(const container of ['ul','ol','blockquote','table'])test('reply images retain their reading order inside '+container,async()=>{
+ const document=createDocument(),picture=img('blob:https://chatgpt.com/ordered-image');
+ const children=['图片之前',picture,'图片之后'];
+ const content=['ul','ol'].includes(container)?el(container,{},[el('li',{},children)])
+  :container==='table'?el('table',{},[el('tr',{},[el('td',{},children)])]):el(container,{},children);
+ document.body.appendChild(el('div',{'data-message-author-role':'assistant'},[content]));
+ const reply=await sandboxOf({document}).pageStep('read',{});
+ assert.equal(reply.imageCount,1);
+ const index=reply.segments.findIndex(segment=>segment.type==='image');
+ assert.match(reply.segments.slice(0,index).map(segment=>segment.text).join('\n'),/图片之前/);
+ assert.match(reply.segments.slice(index+1).map(segment=>segment.text).join('\n'),/图片之后/);
+ assert.equal(reply.segments[index].asset,0);
+});
+
+test('linked images nested inside lists, quotes and table cells remain ordered media',async()=>{
+ const document=createDocument();
+ const images=[0,1,2].map(i=>el('a',{href:'https://example.com/view/'+i},[img('blob:https://chatgpt.com/image-'+i)]));
+ document.body.appendChild(el('div',{'data-message-author-role':'assistant'},[
+  el('ul',{},[el('li',{},['列表',images[0]])]),el('blockquote',{},['引用',images[1]]),
+  el('table',{},[el('tr',{},[el('td',{},['表格',images[2]])])]),
+ ]));
+ const reply=await sandboxOf({document}).pageStep('read',{});
+ assert.equal(reply.imageCount,3);
+ assert.deepEqual(plain(reply.segments.filter(s=>s.type==='image').map(s=>s.asset)),[0,1,2]);
+});
+
+for(const container of ['ul','blockquote','table'])test('f29742e4c039: native file-reference spans are ordered preview-backed images in '+container,async()=>{
+ const document=createDocument();
+ const reference=el('span',{'data-file-reference':'true','data-markdown-copy-text':'bridge-list-fixed-1030.png',
+  role:'button','aria-busy':'false','aria-label':'打开 bridge-list-fixed-1030.png 的预览'},['bridge-list-fixed-1030.png']);
+ const children=['BEFORE',reference,'AFTER'];
+ const content=container==='ul'?el('ul',{},[el('li',{},children)]):container==='table'
+  ?el('table',{},[el('tr',{},[el('td',{},children)])]):el('blockquote',{},children);
+ document.body.appendChild(el('div',{'data-message-author-role':'assistant'},[content]));
+ const sandbox=sandboxOf({document}),reply=await sandbox.pageStep('read',{});
+ assert.equal(reply.imageCount,1);assert.equal(reply.requiresPreview,true);
+ assert.deepEqual(plain(reply.segments.map(s=>s.type)),['text','image','text']);
+ assert.match(reply.segments[0].text,/BEFORE/);assert.match(reply.segments[2].text,/AFTER/);
+ reference.setAttribute('aria-busy','true');
+ assert.equal((await sandbox.pageStep('inspect',{})).pendingMedia,true);
+});
+
+test('53798087c445: a Work copy-reference spinner delays a stable text reply until its image mounts',async()=>{
+ const document=createDocument(),resource=el('div',{'data-chatgpt-copy-reference':'0','data-markdown-copy':'contents'},[
+  el('div',{},[el('div',{'data-loading-indicator':''},[el('svg')])]),
+ ]);
+ document.body.appendChild(el('main',{},[
+  el('div',{'data-user-message-bubble':'','data-message-id':'current-user'},['create image']),
+  el('div',{'data-message-author-role':'assistant','data-message-id':'current-assistant'},[
+   el('ol',{},[el('li',{},['LIST_BEFORE'])]),resource,el('p',{},['LIST_AFTER']),
+  ]),
+ ]));
+ const page=sandboxOf({document,location:{href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD}});
+ const current={id:'resource-loading',tabId:1,phase:'waiting',mode:'work',threadId:THREAD,sentText:'create image',
+  sentAt:Date.now()-60000,userBaseline:0,baseline:0,stableAt:Date.now()-10000};
+ const pending=await page.pageStep('inspect',current);
+ assert.equal(pending.pendingMedia,true);assert.equal(pending.images,0);assert.ok(pending.replyLength>0);
+ assert.deepEqual(plain(await page.pageStep('read',current)),{pending:true});
+ const {sandbox,storage,calls}=worker({state:{id:current.id,mode:'work',threadId:THREAD},results:{inspect:pending}});
+ await wait();storage.current={...current,lastSignature:pending.replySignature};await sandbox.tick();
+ assert.equal(opsOf(calls,'read').length,0);assert.equal(routeOf(calls,'/result').length,0);
+ resource.childNodes=[];resource.appendChild(img('blob:https://chatgpt.com/loaded-resource',{width:256,height:256}));
+ const loaded=await page.pageStep('inspect',current),reply=await page.pageStep('read',current);
+ assert.equal(loaded.pendingMedia,false);assert.equal(reply.imageCount,1);
+ assert.deepEqual(plain(reply.segments.map(s=>s.type)),['text','image','text']);
+});
+
+test('persistent Work resource loading fails at the deadline without returning text alone',async()=>{
+ const task={id:'resource-timeout',mode:'work',threadId:THREAD};
+ const {sandbox,storage,calls}=worker({state:task,results:{inspect:{editor:true,submitted:true,threadId:THREAD,
+  assistants:1,replyLength:23,images:0,pendingMedia:true,replySignature:'stable',stopping:false}}});
+ await wait();storage.current={...task,tabId:1,phase:'waiting',sentAt:Date.now()-245000,baseline:0,
+  lastSignature:'stable',stableAt:Date.now()-10000};await sandbox.tick();
+ assert.equal(routeOf(calls,'/result').length,0);assert.match(routeOf(calls,'/failure')[0].body.message,/回复文件加载超时/);
+});
+
+test('a resource that starts loading between inspection and reading is retried without committing partial text',async()=>{
+ const task={id:'resource-read-race',mode:'work',threadId:THREAD};
+ const {sandbox,storage,calls}=worker({state:task,results:{inspect:{editor:true,submitted:true,threadId:THREAD,
+  assistants:1,replyLength:23,images:0,replySignature:'stable',stopping:false},read:{pending:true}}});
+ await wait();storage.current={...task,tabId:1,phase:'waiting',sentAt:Date.now()-60000,baseline:0,
+  lastSignature:'stable',stableAt:Date.now()-10000};await sandbox.tick();
+ assert.equal(storage.current.phase,'waiting');assert.equal(routeOf(calls,'/result').length,0);assert.equal(routeOf(calls,'/failure').length,0);
+});
+
+for(const userSwitch of [false,true])test('Work resource hydration focuses once and respects later tab selection: '+userSwitch,async()=>{
+ const task={id:'resource-focus',mode:'work',threadId:THREAD};let active=42;
+ let info={editor:true,submitted:true,threadId:THREAD,assistants:1,replyLength:23,images:0,pendingMedia:true,
+  replySignature:'pending',stopping:false};
+ const {sandbox,storage,calls}=worker({state:task,results:op=>op==='inspect'?info:{}});await wait();
+ storage.current={...task,tabId:1,phase:'waiting',sentAt:Date.now()-60000,baseline:0};
+ const selections=[];
+ sandbox.chrome.tabs.get=async id=>({id,url:'https://chatgpt.com/c/'+THREAD,windowId:7,active:active===id});
+ sandbox.chrome.tabs.query=async()=>[{id:active}];
+ sandbox.chrome.tabs.update=async(id,options)=>{if(options.active){
+  if(id===1)assert.equal(storage.current.resourcePreviousTab,42,'focus intent must be durable before activation');
+  active=id;selections.push(id);
+ }};
+ await sandbox.tick();assert.deepEqual(selections,[1]);assert.equal(storage.current.resourceFocusTried,true);
+ if(userSwitch)active=77;
+ info={...info,pendingMedia:false,images:1,replySignature:'loaded'};
+ await sandbox.tick();assert.equal(storage.current.resourcePreviousTab,undefined);
+ assert.deepEqual(selections,userSwitch?[1]:[1,42]);assert.equal(active,userSwitch?77:42);
+ info={...info,pendingMedia:true};await sandbox.tick();
+ assert.deepEqual(selections,userSwitch?[1]:[1,42],'a later pending poll must not steal focus again');
+ assert.equal(routeOf(calls,'/result').length,0);
 });
 
 test('20049f082c1d: bounded current reply bypasses decreasing assistant counts',async()=>{

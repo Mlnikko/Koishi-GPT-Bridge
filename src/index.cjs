@@ -11,12 +11,14 @@ const { ImagePrompts } = require('./core/image-prompts.cjs');
 const { WebBridge } = require('./bridge/web-bridge.cjs');
 const { LMStudioBridge } = require('./bridge/lmstudio-bridge.cjs');
 const { createBot } = require('./app/bot.cjs');
+const { registerOnboarding } = require('./app/onboarding.cjs');
 const { accessFilter } = require('./app/session-scope.cjs');
 const { createCommands } = require('./commands/index.cjs');
 const { version } = require('../package.json');
 
 exports.name = 'codex-image-local';
 exports.Config = Config;
+exports.inject = { optional: ['console'] };
 exports.usage = `把 ChatGPT 网页和本机 LM Studio 接入 QQ，在手机或电脑 QQ 中连续提问、看图、创作图片和调用技能。
 
 ### 功能与使用场景
@@ -32,9 +34,16 @@ exports.usage = `把 ChatGPT 网页和本机 LM Studio 接入 QQ，在手机或�
 
 先填写私聊用户白名单，确认 QQ 适配器已连接。群聊默认关闭，开启后群内任何成员 @ 机器人均可使用。
 
-网页模式需要同机 Chrome 120+、已登录的 ChatGPT 和配套扩展。在 Koishi 实例目录运行
-\`npx --no-install koishi-gpt-bridge-setup\`，按输出路径在 Chrome 加载扩展。
-自定义 dataDir 或端口时，安装命令也需传入相同的 --data-dir、--port。
+**首次使用 ChatGPT 网页模式：**
+
+1. 保存配置并启用本插件。点击本页上方提供的 **ChatGPT Bridge 安装** 页面链接，也可从左侧菜单进入。
+2. 打开该安装向导，点击 **下载 Chrome 扩展 ZIP**。下载内容已与当前实例配对，自定义数据目录和端口也会自动使用。
+3. 将 ZIP 解压到固定文件夹，在 Chrome 地址栏打开 \`chrome://extensions\`，开启开发者模式，点击 **加载已解压的扩展程序**，选择解压后包含 \`manifest.json\` 的文件夹。
+4. 在同一 Chrome 用户配置中登录 ChatGPT。回到向导，确认 **浏览器已连接**，然后在 QQ 私聊机器人发送 \`/help\`。
+
+网页模式需要同机 Chrome 120+。下载的 ZIP 含本机配对信息，请仅用于自己的这台电脑。
+更新插件后，从向导重新下载扩展，覆盖原解压目录并在 Chrome 点击重新加载。
+看不到安装向导时，请确认本插件和 Koishi 的 console 插件均已启用；无控制台部署的手动安装步骤见下方文档。
 
 保持 Koishi 与 Chrome 运行；网页功能和额度以账号实际支持为准。本地模式须另行启动 LM Studio 服务并加载模型。
 本机技能仅加载文本，不执行附带脚本或工具，也不自动访问本机项目文件。
@@ -54,6 +63,7 @@ exports.apply = (ctx, rawConfig) => {
   const imagePrompts = new ImagePrompts(path.join(root, 'prompts'), path.join(__dirname, '..', 'examples', 'prompts'));
   const preferences = new Preferences(path.join(root, 'preferences.json'), config.notifyProgress);
   const web = new WebBridge({ root, port: config.webBridgePort, timeoutMs: config.replyTimeoutMs, pluginVersion: version });
+  registerOnboarding(ctx, { web, version, baseDir });
   const local = new LMStudioBridge({ root, baseUrl: config.lmStudioBaseUrl, apiKey: config.lmStudioApiKey,
     model: config.lmStudioModel, maxTokens: config.lmStudioMaxTokens, historyTurns: config.lmStudioHistoryTurns,
     historyChars: config.lmStudioHistoryChars, historyImages: config.lmStudioHistoryImages,

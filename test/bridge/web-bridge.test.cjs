@@ -6,6 +6,28 @@ const {saveAsset}=require('../../src/lib/reply-assets.cjs');
 const {animatedGif}=require('../helpers/media.cjs');
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'web-bridge-test-'));
 
+for(const token of ['', '  \n', 'malformed-token'])test('invalid persisted tokens fail closed before listening: '+JSON.stringify(token),t=>{
+ const root=temp();t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'web-bridge-token');fs.writeFileSync(file,token);
+ let bridge;
+ try{assert.throws(()=>{bridge=new WebBridge({root,port:0});},/令牌.*无效|令牌.*为空/);}
+ finally{bridge?.close();}
+ assert.equal(fs.readFileSync(file,'utf8'),token,'must preserve the invalid file for explicit repair');
+ assert.equal(fs.existsSync(path.join(root,'web-bridge-port')),false);
+});
+
+test('restarting the bridge reuses its token without rewriting or truncating it',async t=>{
+ const root=temp();t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const first=new WebBridge({root,port:0});await first.ready;first.close();
+ const token=first.token,writes=[];const write=fs.writeFileSync;
+ t.mock.method(fs,'writeFileSync',function(file,...args){writes.push(file);return write.call(this,file,...args);});
+ const next=new WebBridge({root,port:0});t.after(()=>next.close());await next.ready;
+ assert.equal(next.token,token);
+ assert.ok(!writes.includes(path.join(root,'web-bridge-token')));
+ assert.equal((await fetch('http://127.0.0.1:'+next.port+'/state')).status,401);
+ assert.equal(next.lastSeen,0);
+});
+
 test('native skill tasks send only a skill name and the original input and image attachments', async t => {
  const {parseSkill}=require('../../src/core/skills.cjs');
  const {b,job,call}=await setup(t);

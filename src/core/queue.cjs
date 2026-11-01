@@ -6,16 +6,13 @@ const { MAX_INPUT_IMAGES } = require('../lib/image.cjs');
 const { submissionText, imagesOf, isEmpty } = require('./message.cjs');
 const { validateSegments } = require('../lib/reply.cjs');
 const { recoverAssets } = require('../lib/reply-assets.cjs');
-const { writeJson } = require('../lib/state.cjs');
+const { JobStore, JOB_VERSION } = require('./job-store.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { validatePresetSnapshot } = require('./presets.cjs');
 const { validateSkillSnapshot } = require('./skills.cjs');
 const { modeOf, normalizeMode, MODES } = require('./modes.cjs');
 const { validateImagePrompt, MAX_PROMPT_CHARS } = require('./image-prompts.cjs');
 
-// 任务负载的版本号。生图时代的任务没有这个字段，语义也已不适用，
-// 载入时直接跳过（不删除），把目录留给用户自己处理。
-const JOB_VERSION = 2;
 const MAX_INPUT_CHARS = 1500;
 const MAX_QUEUED = 5;
 const pending = job => ['queued', 'running'].includes(job.status);
@@ -33,21 +30,16 @@ function moveFile(source, destination) {
 }
 
 class JobQueue {
-  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS } = {}) {
+  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, historyCacheSize = 32 } = {}) {
     this.root = root; this.runner = runner; this.onChange = onChange;
     this.maxImages = maxImages; this.maxChars = maxChars;
     this.jobs = []; this.active = null; this.closed = false;
     this.byId = new Map(); this.byMessage = new Map(); this.latest = new Map(); this.pendingJobs = new Set();
-    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-    for (const name of fs.readdirSync(root)) {
-      if (!/^[a-f0-9]{12}$/.test(name)) continue;
+    this.store = new JobStore(root, { cacheSize: historyCacheSize });
+    for (const metadata of this.store.entries()) {
       try {
-        const j = JSON.parse(fs.readFileSync(path.join(root, name, 'job.json'), 'utf8'));
-        if (j.version !== JOB_VERSION || j.id !== name || !Number.isFinite(j.createdAt)
-          || typeof j.owner !== 'string' || typeof j.conversation !== 'string' || !Array.isArray(j.input)) continue;
-        modeOf(j);
-        j.dir = path.join(root, name);
-        if (['queued', 'running'].includes(j.status)) {
+        if (pending(metadata)) {
+          const j = this.store.get(metadata);
           j.status = 'interrupted'; j.error = '服务重启，原任务状态待确认；未自动重试';
           try {
             const receipt = JSON.parse(fs.readFileSync(path.join(j.dir, 'result.json'), 'utf8'));
@@ -57,9 +49,15 @@ class JobQueue {
               j.threadId = receipt.threadId; j.status = 'ready'; delete j.error;
             }
           } catch {}
-          j.finishedAt = Date.now(); this.save(j);
+          j.finishedAt = Date.now(); this.save(j); Object.assign(metadata, this.store.metadata(j));
+        } else if (metadata.status === 'ready' && metadata.delivery === 'sending') {
+          // Sending and waiting deliveries have no live lock after a restart.
+          // Keep their cursor, permit /retry and allow normal retention again.
+          const j = this.store.get(metadata);
+          j.delivery = 'failed'; j.deliveryError = '服务重启，未确认片段的送达状态不确定；可用 /retry 继续';
+          this.save(j); Object.assign(metadata, this.store.metadata(j));
         }
-        this.jobs.push(j);
+        this.jobs.push(metadata);
       } catch {}
     }
     this.jobs.sort((a, b) => a.createdAt - b.createdAt);
@@ -77,16 +75,16 @@ class JobQueue {
       const latest = this.latest.get(scope);
       if (!latest || latest.createdAt <= job.createdAt) this.latest.set(scope, job);
     }
-    if (pending(job)) this.pendingJobs.add(job);
   }
   duplicate(owner, conversation, messageId) {
-    return messageId ? this.byMessage.get(key(owner, conversation, messageId)) : undefined;
+    const job = messageId && this.byMessage.get(key(owner, conversation, messageId));
+    return job ? this.store.get(job) : undefined;
   }
   busy(sessionId) { return Array.from(this.pendingJobs).some(j => j.sessionId === sessionId && pending(j)); }
   save(j) {
     j.updatedAt = Date.now();
-    const p = path.join(j.dir, 'job.json');
-    writeJson(p, j);
+    const metadata = this.store.save(j), existing = this.byId.get(j.id);
+    if (existing) Object.assign(existing, metadata);
     if (pending(j)) this.pendingJobs.add(j); else this.pendingJobs.delete(j);
   }
   // `segments` 是 core/message.cjs 产出的有序片段；图片片段此时还指向下载暂存目录，
@@ -141,19 +139,21 @@ class JobQueue {
       ...(imagePrompt ? { imagePrompt } : {}),
       ...(reasoningEffort && reasoningEffort !== 'default' ? { reasoningEffort } : {}),
       status: 'queued', delivery: 'pending', createdAt: Date.now(), dir };
-    try { this.save(j); } catch (err) { fs.rmSync(dir, { recursive: true, force: true }); throw err; }
-    this.jobs.push(j);
-    this.indexJob(j);
+    try { this.save(j); } catch (err) { this.store.forget(j.id); fs.rmSync(dir, { recursive: true, force: true }); throw err; }
+    const metadata = this.store.metadata(j);
+    this.jobs.push(metadata);
+    this.indexJob(metadata);
     return { job: j, duplicate: false };
   }
   find(id, owner, conversation, sessionId) {
     const job = id ? this.byId.get(id) : this.latest.get(sessionId ? key(owner, conversation, sessionId) : key(owner, conversation));
-    return job?.owner === owner && job.conversation === conversation ? job : undefined;
+    return job?.owner === owner && job.conversation === conversation ? this.store.get(job) : undefined;
   }
   async pump() {
     if (this.active || this.closed) return;
     const job = Array.from(this.pendingJobs).find(j => j.status === 'queued'); if (!job) return;
     const controller = new AbortController(), active = { job, controller }; this.active = active;
+    const unpin = this.store.pin(job);
     try {
     job.status = 'running'; job.startedAt = Date.now(); this.save(job);
     try {
@@ -175,6 +175,7 @@ class JobQueue {
     } finally {
       if (!pending(job)) this.pendingJobs.delete(job);
       this.release(active);
+      unpin();
     }
   }
   release(active) {
@@ -200,18 +201,21 @@ class JobQueue {
     let removed = 0;
     const retained = [];
     for (const job of this.jobs) {
-      const expired = this.active?.job.id !== job.id && job.delivery !== 'sending'
+      const expired = this.active?.job.id !== job.id && !this.store.pins.has(job.id) && job.delivery !== 'sending'
         && ['ready', 'failed', 'cancelled', 'interrupted'].includes(job.status)
         && (job.finishedAt || job.updatedAt || job.createdAt) <= cutoff;
       if (expired) {
-        try { fs.rmSync(job.dir, { recursive: true, force: true }); removed++; continue; } catch {}
+        try { fs.rmSync(job.dir, { recursive: true, force: true }); this.store.forget(job.id); removed++; continue; } catch {}
       }
       retained.push(job);
     }
     if (removed) {
       this.jobs = retained;
       this.byId.clear(); this.byMessage.clear(); this.latest.clear(); this.pendingJobs.clear();
-      for (const job of retained) this.indexJob(job);
+      for (const job of retained) {
+        this.indexJob(job);
+        if (pending(job)) this.pendingJobs.add(this.store.get(job));
+      }
     }
     return removed;
   }

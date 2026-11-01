@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const vm = require('node:vm');
+const { spawnSync } = require('node:child_process');
 const plugin = require('../src/index.cjs');
 const { normalizeConfig } = require('../src/core/config.cjs');
 const { install } = require('../scripts/install-browser-extension.cjs');
@@ -54,6 +55,50 @@ test('extension export is complete, isolated from source credentials and repeata
   assert.deepEqual(readConfig(), { token: config.token, url: 'http://127.0.0.1:55123' });
   assert.equal(fs.readFileSync(path.join(input.projectRoot, 'browser-extension', 'config.js'), 'utf8'), 'LOCAL_SOURCE_SECRET');
   assert.equal(fs.existsSync(path.join(input.projectRoot, 'data')), false);
+});
+
+test('an implicit instance outside a Koishi directory stops before creating pairing data', t => {
+  const input = fixture(t), cwd = path.join(input.root, 'MacOS');
+  fs.mkdirSync(cwd);
+  t.mock.method(process, 'cwd', () => cwd);
+  assert.throws(() => install({ projectRoot: input.projectRoot }), /实例目录.*--instance-dir/);
+  assert.equal(fs.existsSync(path.join(cwd, 'data')), false);
+  assert.equal(fs.existsSync(path.join(input.projectRoot, 'data')), false);
+});
+
+for (const config of ['koishi.yml', 'koishi.json', 'koishi.config.ts'])
+test('default extension export recognises an instance containing ' + config, t => {
+  const input = fixture(t);
+  fs.mkdirSync(input.instanceDir);
+  fs.writeFileSync(path.join(input.instanceDir, config), '');
+  t.mock.method(process, 'cwd', () => input.instanceDir);
+  const result = install({ projectRoot: input.projectRoot });
+  assert.equal(result.dataDir, path.join(input.instanceDir, 'data', plugin.name));
+  assert.equal(fs.existsSync(path.join(result.outputDir, 'config.js')), true);
+});
+
+test('an explicit absolute data directory works from an unrelated terminal directory', t => {
+  const input = fixture(t), cwd = path.join(input.root, 'terminal');
+  const dataDir = path.join(input.root, 'custom runtime data');
+  fs.mkdirSync(cwd);
+  t.mock.method(process, 'cwd', () => cwd);
+  const result = install({ projectRoot: input.projectRoot, dataDir });
+  assert.equal(result.dataDir, dataDir);
+  assert.equal(fs.existsSync(path.join(result.outputDir, 'config.js')), true);
+  assert.equal(fs.existsSync(path.join(cwd, 'data')), false);
+});
+
+test('the setup CLI explains an unrelated cwd and offers help without creating files', t => {
+  const input = fixture(t), cwd = path.join(input.root, 'empty terminal');
+  fs.mkdirSync(cwd);
+  const script = path.join(__dirname, '..', 'scripts', 'install-browser-extension.cjs');
+  const failed = spawnSync(process.execPath, [script], { cwd, encoding: 'utf8', timeout: 10000 });
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stderr, /当前目录不是 Koishi 实例目录.*--instance-dir/);
+  const help = spawnSync(process.execPath, [script, '--help'], { cwd, encoding: 'utf8', timeout: 10000 });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /npx --yes --package=koishi-plugin-chatgpt-bridge@/);
+  assert.deepEqual(fs.readdirSync(cwd), []);
 });
 
 test('export refuses invalid ports and existing unrelated output without creating tokens', t => {

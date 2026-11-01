@@ -3,7 +3,8 @@ const { modeOf } = require('../core/modes.cjs');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomBytes, timingSafeEqual } = require('node:crypto');
+const { timingSafeEqual } = require('node:crypto');
+const { bridgeToken } = require('../lib/bridge-token.cjs');
 const { failureInfo, safeReason } = require('../lib/feedback.cjs');
 const { saveAsset, replyAssetPath, ASSET_LIMIT, MAX_ASSETS } = require('../lib/reply-assets.cjs');
 const { validateSegments, replyText } = require('../lib/reply.cjs');
@@ -75,9 +76,7 @@ class WebBridge {
     this.pluginVersion=pluginVersion; this.startedAt=Date.now();
     this.root=root; this.timeoutMs=timeoutMs; this.pending=null; this.lastSeen=0; this.lastResult=null; this.tail=Promise.resolve(); this.closed=false;
     fs.mkdirSync(root,{recursive:true,mode:0o700});
-    const tokenFile=path.join(root,'web-bridge-token');
-    this.token=fs.existsSync(tokenFile)?fs.readFileSync(tokenFile,'utf8').trim():randomBytes(32).toString('hex');
-    fs.writeFileSync(tokenFile,this.token,{mode:0o600});
+    this.token=bridgeToken(root);
     this.server=http.createServer((req,res)=>this.handle(req,res));
     this.ready=new Promise((resolve,reject)=>{this.server.once('error',reject);this.server.listen(port,'127.0.0.1',()=>{
       this.port=this.server.address().port;

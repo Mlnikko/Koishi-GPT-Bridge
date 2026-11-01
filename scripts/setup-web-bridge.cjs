@@ -7,7 +7,8 @@
 // 端口需与 koishi.yml 里的 webBridgePort 一致，默认 5141。
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomBytes } = require('node:crypto');
+const { bridgeToken } = require('../src/lib/bridge-token.cjs');
+const { writeAtomic } = require('../src/lib/state.cjs');
 
 function validatePort(port) {
   port = Number(port);
@@ -23,11 +24,9 @@ function setup({ projectRoot = path.join(__dirname, '..'), port = 5141, dataDir,
   const target = path.join(extensionDir || path.join(projectRoot, 'browser-extension'), 'config.js');
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const tokenFile = path.join(root, 'web-bridge-token');
-  if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, randomBytes(32).toString('hex'), { mode: 0o600 });
-  const token = fs.readFileSync(tokenFile, 'utf8').trim();
-  if (!token) throw Error('桥接令牌文件为空，请检查 dataDir/web-bridge-token');
+  const token = bridgeToken(root);
   const config = { url: `http://127.0.0.1:${port}`, token };
-  fs.writeFileSync(target, `const BRIDGE = ${JSON.stringify(config)};\n`, { mode: 0o600 });
+  writeAtomic(target, `const BRIDGE = ${JSON.stringify(config)};\n`);
   return { target, tokenFile, url: config.url };
 }
 

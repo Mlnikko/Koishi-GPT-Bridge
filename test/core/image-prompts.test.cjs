@@ -151,8 +151,9 @@ test('queue freezes rendered content across edits, deduplication and restart; lo
   assert.equal(q.enqueue(request).job, first);
   assert.equal(first.input[0].text, 'a'.repeat(1600) + '英雄');
   const reboot = new JobQueue(q.root, () => assert.fail('must not submit'));
-  assert.deepEqual(reboot.jobs[0].imagePrompt, first.imagePrompt);
-  assert.deepEqual(reboot.jobs[0].input, first.input);
+  const restored = reboot.find(first.id, first.owner, first.conversation);
+  assert.deepEqual(restored.imagePrompt, first.imagePrompt);
+  assert.deepEqual(restored.input, first.input);
   assert.equal(reboot.jobs[0].status, 'interrupted');
 });
 
@@ -232,7 +233,8 @@ test('new snapshots freeze the original request and resolved values across templ
     segments: [{ type: 'text', text: snapshot.text }] }).job;
   write('海报', '{{角色名}} {{画风|油画}}');
   snapshot.supplied.场景 = 'modified'; snapshot.parameters.画风 = 'modified';
-  const restored = new JobQueue(q.root, () => assert.fail('must not submit')).jobs[0];
+  const rebooted = new JobQueue(q.root, () => assert.fail('must not submit'));
+  const restored = rebooted.find(first.id, first.owner, first.conversation);
   assert.equal(restored.imagePrompt.parameters.画风, '水彩');
   assert.equal(restored.imagePrompt.supplied.场景, '天宫');
   assert.deepEqual(restored.input, first.input);

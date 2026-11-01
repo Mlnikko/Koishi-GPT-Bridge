@@ -477,29 +477,24 @@ cp examples/presets/角色扮演.md data/presets/角色扮演.md
 新版本收录可能延迟；独立 npm 实例也可按 [安装说明](installation.md) 从 npm 安装。
 在插件配置表单中填写 `allowedUsers`，确认 QQ 适配器已连接，再启用插件。
 
-网页模式还需在 **Koishi 实例目录**运行：
+网页模式：启用插件后，点击插件说明上方的 **ChatGPT Bridge 安装** 页面链接（也可从左侧进入），再点击 **下载 Chrome 扩展 ZIP**。
+解压到固定文件夹，在 Chrome 的 `chrome://extensions` 开启开发者模式，点击「加载已解压的扩展程序」，
+选择其中直接包含 `manifest.json` 的文件夹，并登录 ChatGPT。回到向导确认 **浏览器已连接**。
+下载内容已与当前运行实例配对，使用实际端口和数据目录；插件和扩展版本应均为 `0.4.5`。
+只使用 LM Studio 本地模式无需安装扩展。
+
+新安装默认数据目录为 `<Koishi 实例>/data/codex-image-local/`。控制台向导会自动使用自定义目录或端口。
+未使用 Koishi 控制台时，可按 [手动导出步骤](installation.md#无控制台时手动导出扩展) 运行安装命令；此时须传入同一配置：
 
 ```bash
-npx --no-install koishi-gpt-bridge-setup
-```
-
-命令会把完整扩展导出到实际数据目录的 `browser-extension/`，复用本机桥接令牌，
-不修改 npm 包目录，也不复制开发机器的 `config.js`。随后在 `chrome://extensions` 开启开发者模式，
-加载命令输出的目录，并登录 ChatGPT。插件和扩展版本应均为 `0.4.4`。
-
-```bash
-npx --no-install koishi-gpt-bridge-doctor
-```
-
-新安装默认数据目录为 `<Koishi 实例>/data/codex-image-local/`。自定义目录或端口时，生成命令须传入同一配置：
-
-```bash
-npx --no-install koishi-gpt-bridge-setup --data-dir "/实际路径/Koishi 数据目录" --port 5141
-npx --no-install koishi-gpt-bridge-doctor "/实际路径/Koishi 数据目录"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.5 koishi-gpt-bridge-setup --data-dir "/实际路径/Koishi 数据目录" --port 5141
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.5 koishi-gpt-bridge-doctor "/实际路径/Koishi 数据目录"
 ```
 
 Windows 路径同样需要加引号。端口未指定时优先读取运行中插件的端口记录，无记录时使用 5141。
 “令牌不匹配”表示配置与运行中 Koishi 的数据目录不一致。
+在其他目录执行生成命令时，用 `--instance-dir "Koishi 实例目录"` 指定 `koishi.yml` 所在目录。
+命令名并非独立 npm 包，请保留 `--package` 参数；E404 排查和已安装版本的离线调用方式见 [安装说明](installation.md#命令提示-npm-e404)。
 
 旧版源码链接部署检测到项目 `data/` 时继续使用原目录。**切换为 npm 安装前，须显式配置原数据目录的绝对路径，
 或先停止实例并按 [迁移步骤](installation.md#旧版源码链接部署升级) 复制完整数据。** 不会自动合并新旧记录。
@@ -574,8 +569,8 @@ npm run doctor    # 检查运行中的实例；自定义目录：npm run doctor 
 扩展提交顺序与回合识别，以及分层与依赖规则的守卫。
 测试启动器显式传入文件路径，不依赖 shell 或 Node 的 glob 展开。
 
-真实网页与真实 QQ 收发需要分别验证，单元测试不替代端到端验收；已完成的验收记录见 [docs/history.md](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/main/docs/history.md)。
-本次功能矩阵、修复证据与待完成的现场验收见 [docs/project-audit.md](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/main/docs/project-audit.md)。
+真实网页与真实 QQ 收发需要分别验证，单元测试不替代端到端验收。版本变更及用户升级步骤见 [更新记录](release-notes.md)。
+维护者的完整现场验收记录保存在开发仓库及本机验收目录中，不随 npm 包分发。
 
 ## 文档
 
@@ -584,7 +579,6 @@ npm run doctor    # 检查运行中的实例；自定义目录：npm run doctor 
 | [docs/installation.md](installation.md) | 市场/本地包安装、配置表单、扩展导出、旧数据迁移与验收 |
 | [docs/publishing.md](publishing.md) | 发布文件清单、打包安装验证与首次 npm 发布步骤 |
 | [docs/three-modes.md](three-modes.md) | 三板块边界、简明命令、迁移与本轮验收 |
-| [docs/design-v1.md](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/main/docs/design-v1.md) | 从生图插件转向通用桥接器的第一版设计 |
-| [docs/architecture.md](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/main/docs/architecture.md) | 分层与依赖规则、各模块职责、数据流、授权与群聊、失败反馈、连接器工作原理 |
+| [docs/architecture.md](architecture.md) | 分层与依赖规则、各模块职责、数据流、授权与群聊、失败反馈、连接器工作原理 |
 | [docs/operations.md](operations.md) | Windows 部署位置、重启方式、判断运行中实例是否加载了新代码、实现注意与排障 |
-| [docs/history.md](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/main/docs/history.md) | 端到端验收记录与变更记录 |
+| [docs/release-notes.md](release-notes.md) | 版本更新内容及用户升级步骤 |

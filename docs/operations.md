@@ -1,8 +1,11 @@
 # 运维
 
 0.4.1 起，新安装、Chrome 扩展导出、诊断和数据迁移以 [安装说明](installation.md) 为准。
-新安装默认数据位于 `<Koishi 实例>/data/codex-image-local/`，扩展导出到该数据目录的 `browser-extension/`。
-在实例目录运行 `npx --no-install koishi-gpt-bridge-setup` 和 `npx --no-install koishi-gpt-bridge-doctor`。
+新安装默认数据位于 `<Koishi 实例>/data/codex-image-local/`。向导下载的 ZIP 保存在浏览器下载目录，解压位置由用户选择；
+无控制台手动导出时，扩展默认位于数据目录的 `browser-extension/`。
+从市场安装后，启用插件，在控制台左侧打开 **ChatGPT Bridge 安装**，下载配对扩展 ZIP、解压并加载。
+向导显示连接状态，自动使用当前实例的实际端口和数据目录。完整步骤见 [安装说明](installation.md#通过控制台安装-chrome-扩展)。
+无控制台部署的命令与 E404 排查见 [手动导出](installation.md#无控制台时手动导出扩展)。
 下文记录的项目 `data/`、源码扩展目录及 0.3.x 版本号属于旧版部署和历史验收。
 
 ## 已有 Windows 部署示例
@@ -43,7 +46,7 @@ macOS 同样在 Koishi Desktop 的实例管理界面重启对应实例。不要�
 新网页会话无法恢复旧会话的历史；依赖上一轮文字或图片的请求，可能仍需补充上下文。
 
 此功能需重启 Koishi 实例并更新、重载 Chrome 扩展。若扩展来自安装命令导出的目录，先在实例目录重新运行
-`npx --no-install koishi-gpt-bridge-setup`（自定义数据目录、端口时传入原来的参数），再在 Chrome 扩展页重载。
+`npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.5 koishi-gpt-bridge-setup`（自定义数据目录、端口时传入原来的参数），再在 Chrome 扩展页重载。
 已提交、提交状态不明、取消、登录失效和会话编号不匹配均不会触发自动重发；恢复不延长原来的 QQ 回复窗口。
 
 `npm run validate:thread-recovery` 使用真实 Chrome 扩展和 ChatGPT，在 `data/acceptance/thread-recovery-*` 中创建隔离验收数据，
@@ -67,7 +70,7 @@ QQ 发送使用模拟确认，不向真实联系人或群发消息；每轮任�
 扩展在 `submission.json` 的 `reasoningSelection` 中记录实际 Work 档位。Chrome 存储会重排对象字段，确认时逐字段比较，避免将同一选择误判为变化。
 2026-10-26 补充实测：Work `instant` 自动恢复后选择第 1/6 档 `GPT-6 Luna 高`，图片问答成功；
 同一会话改为 `/reasoning 4` 后选择第 4/6 档 `GPT-6 Astra 轻度`，续聊返回同一验收标记。两项均通过，QQ 回传为隔离模拟。
-正式实例与 Chrome 扩展已加载 0.4.3，真实 QQ 聊天收到 `ONLINE-043`，工作第 2/6 档收到 `WORK-043`；详情见 [变更与验收记录](history.md)。
+0.4.3 曾在正式实例完成真实 QQ 聊天及 Work 档位验证；版本变更摘要见 [更新记录](release-notes.md)。
 
 ## LM Studio 本地聊天
 
@@ -252,9 +255,9 @@ Koishi Desktop 重启实例，于是形成「升级 → 重启 → 再升级」�
   并且**只在最新 assistant 轮次内查找**。原来的全页兜底扫描已经删除 —— 它正是「返回账号头像」
   （任务 `f948b24235f4`）与「返回用户参考图」（任务 `02c2fa8e036a`）两次事故的根源。
   选择器失配时扩展找不到图会继续等待，失败方向是「等」而不是「返回错图」。
-- 回合识别不写任何标记进提示词：扩展记录提交前的用户轮次数量，用计数判断消息是否已经落到页面上。
-  页面把消息渲染成别的样子（markdown、折叠）只会让文本比对失配，不会影响「已提交」的判断 ——
-  计数是主信号。连接器自己的残留草稿靠 `chrome.storage.local` 里的 `draft` 记录识别，不靠正文里的标记。
+- 回合识别不写任何标记进提示词：扩展记录提交前的用户轮次编号、数量及正文，首次确认必须匹配本条消息的正文。
+  其他标签页在同一会话发出新问题，或页面只提供无法确认归属的折叠片段时，停止读取并保留故障页，不回传其他轮次。
+  确认后持续校验用户消息编号。连接器自己的残留草稿靠 `chrome.storage.local` 里的 `draft` 记录识别，不靠正文里的标记。
 - 桥接监听成功后会把实际端口写入 `data/web-bridge-port`。用 `port: 0` 时端口由系统分配，
   这个文件是外部（运维脚本、测试）确认端口的唯一途径；固定端口时也可用它核对。
 - 本仓库不含 `probe/` 目录（`.gitignore` 已忽略），文档中提到的探针脚本只存在于原 macOS 机器上，需另行重建。

@@ -358,11 +358,12 @@ const fileInfo=(node,allowHistory=false)=>{
  if(historical&&!assistant.some(anchor=>turn(anchor)?.contains?.(node)))return null;
  if(userAnchor&&!after(node,userAnchor)&&!referenced&&!historical)return null;
  const tag=node.tagName,role=node.getAttribute?.('role');
- if(tag!=='A'&&role!=='link'&&tag!=='BUTTON')return null;
  const label=String(node.getAttribute?.('aria-label')||'');
+ const nativeReference=node.getAttribute?.('data-file-reference')==='true'&&role==='button'&&/预览|preview/i.test(label);
+ if(tag!=='A'&&role!=='link'&&tag!=='BUTTON'&&!nativeReference)return null;
  if(tag==='BUTTON'&&!/预览|preview/i.test(label))return null;
  const href=String(node.getAttribute?.('href')||'');
- const text=String(node.getAttribute?.('download')||node.textContent||label).trim();
+ const text=String(node.getAttribute?.('data-markdown-copy-text')||node.getAttribute?.('download')||node.textContent||label).trim();
  const name=rasterName(text)||rasterName(label);
  let url;
  try{url=new URL(href,location.href);}catch{}
@@ -446,9 +447,9 @@ const serializeReply=()=>{
   const text=String(code.innerText||code.textContent||'').replace(/\n+$/,'');
   if(text.trim())segments.push({type:'code',language,text});
  };
- const inlineSegments=(node,prefix='')=>{
+ const inlineSegments=(node,prefix='',decorate=text=>text)=>{
   let text=prefix;
-  const flush=()=>{if(text.trim())segments.push({type:'text',text:text.trim()});text='';};
+  const flush=()=>{if(text.trim())segments.push({type:'text',text:decorate(text.trim())});text='';};
   const visit=parent=>{
    for(const child of parent.childNodes||[]){
     if(child.nodeType===3){text+=child.nodeValue;continue;}
@@ -460,11 +461,31 @@ const serializeReply=()=>{
      flush();for(const img of Array.from(child.querySelectorAll?.('img')||[]))pushImage(img);continue;
     }
     if(['SVG','STYLE','SCRIPT'].includes(child.tagName)||child.closest?.('[hidden], [aria-hidden="true"], nav, aside, form'))continue;
+    if(child.tagName==='A'&&hasMedia(child)){
+     visit(child);
+     const href=String(child.href||child.getAttribute?.('href')||'');
+     if(href&&child.textContent.trim())text+=' ('+href+')';
+     continue;
+    }
     if(['A','CODE','BR'].includes(child.tagName))text+=inlineText({childNodes:[child]});
     else visit(child);
    }
   };
   visit(node);flush();
+ };
+ const hasMedia=node=>Array.from(node.querySelectorAll?.('img, a, [role="link"], button, [data-file-reference="true"]')||[])
+  .some(child=>fileInfo(child)||(child.tagName==='IMG'&&looksGenerated(child)&&!insideUser(child)));
+ const richTable=table=>{
+  // QQ sends images as separate messages. Keep the row/cell delimiters around
+  // those images in reading order, while text-only tables keep their old form.
+  const nodes=[],text=value=>({nodeType:3,nodeValue:value});
+  for(const [index,row] of Array.from(table.querySelectorAll('tr')).entries()){
+   const cells=Array.from(row.children||[]);
+   nodes.push(text('| '));
+   cells.forEach((cell,i)=>nodes.push(...cell.childNodes,text(i===cells.length-1?' |\n':' | ')));
+   if(index===0&&cells.some(cell=>cell.tagName==='TH'))nodes.push(text('| '+cells.map(()=>'---').join(' | ')+' |\n'));
+  }
+  inlineSegments({childNodes:nodes});
  };
  const walk=node=>{
   let direct='';
@@ -501,13 +522,17 @@ const serializeReply=()=>{
     pushCode(child);
     continue;
    }
-   if(tag==='TABLE'){const text=tableText(child);if(text.trim())segments.push({type:'text',text});continue;}
+   if(tag==='TABLE'){
+    if(hasMedia(child))richTable(child);
+    else{const text=tableText(child);if(text.trim())segments.push({type:'text',text});}
+    continue;
+   }
    if(tag==='HR'){segments.push({type:'text',text:'---'});continue;}
    if(tag==='UL'||tag==='OL'){
     let index=1;
     for(const item of child.children||[]){
      if(item.tagName!=='LI')continue;
-     if(Array.from(item.querySelectorAll('a, [role="link"], button')).some(fileInfo)){
+     if(hasMedia(item)){
       inlineSegments(item,tag==='OL'?(index++)+'. ':'- ');continue;
      }
      const text=inlineText(item).trim();
@@ -515,8 +540,16 @@ const serializeReply=()=>{
     }
     continue;
    }
-   if(/^H[1-6]$/.test(tag)){const text=inlineText(child).trim();if(text)segments.push({type:'text',text:'#'.repeat(Number(tag[1]))+' '+text});continue;}
-   if(tag==='BLOCKQUOTE'){const text=inlineText(child).trim();if(text)segments.push({type:'text',text:text.split('\n').map(line=>'> '+line).join('\n')});continue;}
+   if(/^H[1-6]$/.test(tag)){
+    if(hasMedia(child))inlineSegments(child,'#'.repeat(Number(tag[1]))+' ');
+    else{const text=inlineText(child).trim();if(text)segments.push({type:'text',text:'#'.repeat(Number(tag[1]))+' '+text});}
+    continue;
+   }
+   if(tag==='BLOCKQUOTE'){
+    if(hasMedia(child))inlineSegments(child,'',text=>text.split('\n').map(line=>'> '+line).join('\n'));
+    else{const text=inlineText(child).trim();if(text)segments.push({type:'text',text:text.split('\n').map(line=>'> '+line).join('\n')});}
+    continue;
+   }
    const hasBlock=Array.from(child.children||[]).some(node=>BLOCKS.has(node.tagName));
    if(!hasBlock){
     inlineSegments(child);
@@ -542,7 +575,7 @@ const serializeReply=()=>{
   const match=/^(?:sandbox:)?\/mnt\/data\/([^/\\\r\n]+\.(?:gif|png|jpe?g|webp))$/i.exec(segment.text.trim());
   if(!match)continue;
   const historyMatches=new Map(),currentMatches=new Map();
-  for(const node of Array.from(document.querySelectorAll('a, [role="link"], button'))){
+  for(const node of Array.from(document.querySelectorAll('a, [role="link"], button, [data-file-reference="true"]'))){
    const info=fileInfo(node,true);
    if(!info||info.name!==match[1])continue;
    const matches=inReplyTurn(node)?currentMatches:historyMatches;
@@ -565,23 +598,41 @@ const serializeReply=()=>{
 // may end up inside the user's own prompt, because that text is forwarded verbatim
 // and stays in the ChatGPT history forever.
 const normalize=value=>String(value||'').replace(/\s+/g,' ').trim();
+const userBody=node=>{
+ const bubble=node?.querySelector?.('[data-user-message-bubble]');
+ const read=parent=>Array.from(parent?.childNodes||[]).map(child=>{
+  if(child.nodeType===3)return child.nodeValue;
+  if(child.nodeType!==1||['IMG','BUTTON','SVG','STYLE','SCRIPT'].includes(child.tagName)
+   ||child.getAttribute('browser-skill-mention-name')!==null
+   ||child.closest?.('[hidden], [aria-hidden="true"]'))return '';
+  if(job.hasImages&&/attachment|composer-file/i.test(child.getAttribute('data-testid')||''))return '';
+  return child.tagName==='BR'?'\n':read(child)+(['P','DIV'].includes(child.tagName)?'\n':'');
+ }).join('');
+ return read(bubble||node);
+};
 const sameText=(sent,seen)=>{
- const a=normalize(sent),b=normalize(seen);
- if(!a)return true;
- if(a===b||b.includes(a))return true;
- return b.length>=20&&a.startsWith(b);
+ const a=normalize(sent);let b=normalize(seen);
+ if(sent===undefined)return true;
+ // Only the verified native skill label may precede the body. Arbitrary
+ // substrings or folded excerpts are not proof that this task was submitted.
+ const label=normalize(job.skillApplied?.name);
+ if(label)for(const prefix of [label,'@'+label])if(b.startsWith(prefix+' ')){b=b.slice(prefix.length).trim();break;}
+ return a===b;
 };
 const userText=String(userAnchor?.innerText||'');
 const userId=messageId(userAnchor);
-const userChanged=!!((job.submittedUserId&&userId&&job.submittedUserId!==userId)||
- (!job.submittedUserId&&job.submittedUserText!==undefined&&normalize(job.submittedUserText)!==normalize(userText)));
 const identityChanged=!!(job.userId&&userId&&job.userId!==userId);
 // Without IDs, exact new text is additional evidence when history counts shrink.
 // Repeated identical prompts or image-only prompts still require IDs or counts.
 const newExactText=job.userText!==undefined&&normalize(job.sentText)&&normalize(userText)===normalize(job.sentText)
  &&normalize(userText)!==normalize(job.userText);
+const newUser=identityChanged||!!newExactText||user.length>(job.userBaseline||0);
+const textMatched=sameText(job.sentText,userBody(userAnchor));
+const userChanged=!!((job.submittedUserId&&userId&&job.submittedUserId!==userId)||
+ (!job.submittedUserId&&job.submittedUserText!==undefined&&normalize(job.submittedUserText)!==normalize(userText))||
+ (!job.submittedConfirmed&&job.sentAt&&newUser&&!textMatched));
 const submitted=job.submittedConfirmed?!userChanged:
- identityChanged||!!newExactText||user.length>(job.userBaseline||0);
+ newUser&&textMatched;
 const assistantId=replyRoots.map(messageId).filter(Boolean).join('|')||(!userAnchor?messageId(lastAssistant):'');
 if(['read','image'].includes(operation)&&userChanged)throw Error('网页出现其他用户轮次，未读取不属于本任务的回复');
 // 排查用：把一张图的祖先链记下来。只看 tag 名和 testid，
@@ -598,7 +649,7 @@ const ancestorChain=img=>{
  return out.join(' < ');
 };
 const probeDom=()=>({
- workerVersion:job.workerVersion||'unknown',stopping:!!stop,replyLength,readableImages:images.length,
+ workerVersion:job.workerVersion||'unknown',stopping:!!stop,replyLength,readableImages:images.length,pendingMedia,
  turns:document.querySelectorAll('[data-testid^="conversation-turn"]').length,
  userNodes:user.length,assistantAnchor:!!lastAssistant,main:!!conversationArea,
  userId,baselineUserId:job.userId||'',submitted,submittedConfirmed:!!job.submittedConfirmed,userChanged,
@@ -646,6 +697,14 @@ const probeDom=()=>({
  ]))].filter(visible);
  const gallery=galleries.length>0;
  const pendingGallery=galleries.some(root=>!Array.from(root.querySelectorAll('img')).some(img=>images.includes(img)&&img.complete!==false));
+ // Work replaces a copy-reference placeholder with the real resource after
+ // generation has stopped. Text on either side can already be stable; do not
+ // commit that partial reply while its image/file is still mounting.
+ const pendingMedia=replyRoots.some(root=>Array.from(root.querySelectorAll?.(
+  '[data-chatgpt-copy-reference] [data-loading-indicator], [data-markdown-copy="contents"] [data-loading-indicator], [data-file-reference="true"][aria-busy="true"]')||[])
+  .some(node=>visible(node)&&!node.closest?.('pre, code'))||Array.from(root.querySelectorAll?.(
+   '[data-chatgpt-copy-reference] img, [data-markdown-copy="contents"] img')||[])
+   .some(node=>visible(node)&&(node.complete===false||!(Number(node.naturalWidth)>0))));
  const checksum=value=>{let hash=0;for(let i=0;i<value.length;i++)hash=(hash*31+value.charCodeAt(i))|0;return hash;};
  // Read status widgets, never answer prose: a completed explanation of
  // "Generating" must not hold the reply for four minutes.
@@ -653,8 +712,8 @@ const probeDom=()=>({
   .filter(node=>visible(node)&&!node.closest?.('.markdown, pre, code'))
   .map(node=>String(node.innerText||'').trim()).filter(text=>text.length<=120).join('\n');
  const snapshot={url:location.href,threadId,users:user.length,assistants:assistant.length,submitted,
-  textMatched:sameText(job.sentText,userText),userText,userId,userChanged,replyBlocks:replyRoots.length,replyBounded:!!userAnchor,
-  editor:!!editor,editorAmbiguous:candidates.length>1,editorSelection:best,unknownDrafts,recoverySafe,stopping:!!stop,images:images.length,imageLoading,gallery,pendingGallery,attachments:attachments.length,uploading,
+  textMatched,userText,userId,userChanged,replyBlocks:replyRoots.length,replyBounded:!!userAnchor,
+  editor:!!editor,editorAmbiguous:candidates.length>1,editorSelection:best,unknownDrafts,recoverySafe,stopping:!!stop,images:images.length,imageLoading,gallery,pendingGallery,pendingMedia,attachments:attachments.length,uploading,
   replyLength,assistantId,replySignature:checksum(answerText)+'/'+replyLength+'/'+images.length+'/'+checksum(images.map(mediaKey).join('|')),
   busyText,
   needsChat:requestedMode==='chat'&&(workMode||!!chatButton&&chatButton.getAttribute('aria-pressed')!=='true'),
@@ -796,6 +855,7 @@ const probeDom=()=>({
   send.click();return {clicked:true};
  }
  if(operation==='read'){
+  if(pendingMedia)return {pending:true};
   const requiresPreview=images.some(node=>{const file=fileInfo(node);return file&&(!file.href||file.href.startsWith('sandbox:'));});
   return {threadId,segments,imageCount:images.length,requiresPreview,assetKeys:images.map(mediaKey),probe:probeDom()};
  }
