@@ -6,6 +6,28 @@ const {saveAsset}=require('../../src/lib/reply-assets.cjs');
 const {animatedGif}=require('../helpers/media.cjs');
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'web-bridge-test-'));
 
+for(const token of ['', '  \n', 'malformed-token'])test('invalid persisted tokens fail closed before listening: '+JSON.stringify(token),t=>{
+ const root=temp();t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'web-bridge-token');fs.writeFileSync(file,token);
+ let bridge;
+ try{assert.throws(()=>{bridge=new WebBridge({root,port:0});},/令牌.*无效|令牌.*为空/);}
+ finally{bridge?.close();}
+ assert.equal(fs.readFileSync(file,'utf8'),token,'must preserve the invalid file for explicit repair');
+ assert.equal(fs.existsSync(path.join(root,'web-bridge-port')),false);
+});
+
+test('restarting the bridge reuses its token without rewriting or truncating it',async t=>{
+ const root=temp();t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const first=new WebBridge({root,port:0});await first.ready;first.close();
+ const token=first.token,writes=[];const write=fs.writeFileSync;
+ t.mock.method(fs,'writeFileSync',function(file,...args){writes.push(file);return write.call(this,file,...args);});
+ const next=new WebBridge({root,port:0});t.after(()=>next.close());await next.ready;
+ assert.equal(next.token,token);
+ assert.ok(!writes.includes(path.join(root,'web-bridge-token')));
+ assert.equal((await fetch('http://127.0.0.1:'+next.port+'/state')).status,401);
+ assert.equal(next.lastSeen,0);
+});
+
 test('native skill tasks send only a skill name and the original input and image attachments', async t => {
  const {parseSkill}=require('../../src/core/skills.cjs');
  const {b,job,call}=await setup(t);
@@ -226,11 +248,23 @@ test('only technical problems are classified as failures',()=>{
  assert.equal(webFailure('当前网页会话无法确认工作模式；本次未提交').code,'browser_interaction');
  assert.equal(webFailure('读取不到回复内容').code,'reply_unreadable');
  assert.equal(webFailure('ECONNRESET').code,'network');
- // 会话消失必须是独立的码：调用方靠它解绑 webThreadId，让下一条消息能自愈。
+ // 会话消失必须是独立的码：调用方解绑后，只在确认未提交时自动恢复本条消息。
  assert.equal(webFailure('ChatGPT 网页会话已不存在或无法打开').code,'thread_gone');
  assert.equal(webFailure('ChatGPT 会话不匹配，未执行操作').code,'thread_mismatch');
  // 拒绝文案不再被当成失败分类。
  assert.equal(webFailure('抱歉，我不能生成该图片。').code,'execution_failed');
+});
+
+for(const submitted of ['none','submitted','reading','asset','unknown'])
+test('thread recovery requires explicit pre-submission evidence: '+submitted,async t=>{
+ const {b,job,call,asset}=await setup(t);await call('/state');
+ const result=b.run(job,{threadId:id}).catch(err=>err);await new Promise(setImmediate);
+ if(['submitted','reading'].includes(submitted))await call('/progress',{id:job.id,phase:submitted});
+ if(submitted==='asset')await asset(`/result-asset?id=${job.id}&i=0`,png());
+ await call('/failure',{id:job.id,message:'conversation not found',
+  ...(submitted==='unknown'?{}:{beforeSubmission:true})});
+ const err=await result;
+ assert.equal(err.code,'thread_gone');assert.equal(err.beforeSubmission,submitted==='none');
 });
 test('a page-structure probe from the extension is kept beside the job, never breaking the report',async t=>{
  const {b,job,call}=await setup(t);await call('/state');

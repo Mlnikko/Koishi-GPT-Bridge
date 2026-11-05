@@ -6,6 +6,29 @@ const job=(id,conversation='qq:alice')=>({id,conversation,status:'ready',deliver
 const setup=()=>new QQDelivery({save:()=>{},status:()=>'',maxChars:16,maxTotal:1000,sendTimeoutMs:1000,mediaSendTimeoutMs:1000});
 const wait=()=>new Promise(setImmediate);
 
+test('retention cannot remove an old image reply waiting behind another delivery',async t=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+ const {JobQueue}=require('../../src/core/queue.cjs');
+ const {visionPng}=require('../../scripts/vision-fixture.cjs');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'delivery-prune-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const q=new JobQueue(root,()=>assert.fail('must not generate'));t.after(()=>q.close());
+ const create=messageId=>q.enqueue({owner:'alice',conversation:'qq:alice',messageId,
+  segments:[{type:'text',text:messageId}]}).job;
+ const first=create('first'),second=create('second');
+ for(const j of [first,second]){j.status='ready';j.finishedAt=Date.now()-10*86400000;q.save(j);}
+ first.output=[{type:'text',text:'held'}];second.output=[{type:'image',asset:0}];
+ const image=path.join(second.dir,'result-0.png');fs.writeFileSync(image,visionPng());
+ let release;const held=new Promise(resolve=>{release=resolve;});t.after(()=>release());
+ const delivery=new QQDelivery({save:j=>q.save(j),status:()=>'',maxChars:1500,maxTotal:6000,sendTimeoutMs:1000,mediaSendTimeoutMs:1000});
+ const sent=[],session={timestamp:Date.now(),send:async text=>{sent.push(text);if(text==='held')await held;return ['ok'];}};
+ const a=delivery.deliver(first,session);await wait();const b=delivery.deliver(second,session);
+ const removed=q.prune(7),exists=fs.existsSync(image);release();await Promise.all([a,b]);
+ assert.equal(removed,0);assert.equal(exists,true);assert.equal(second.delivery,'sent');
+ assert.equal(sent.length,2);assert.match(sent[1],/^<img/);
+ assert.equal(q.prune(7),2,'completed deliveries become eligible again');
+});
+
 test('unsupported MIME and invalid asset indices cannot resolve a result path',()=>{
  const {replyAssetPath}=require('../../src/lib/reply-assets.cjs');
  for(const mime of ['text/html','toString','constructor','__proto__',null])
@@ -38,5 +61,17 @@ test('shutdown stops queued and later segments while preserving acknowledged del
  delivery.close();release();await Promise.all([a,b]);
  assert.deepEqual(events,['a'.repeat(16)]);assert.equal(first.deliveryCursor,1);
  assert.equal(first.delivery,'failed');assert.equal(second.delivery,'failed');
+ assert.equal(delivery.locks.size,0);assert.equal(delivery.tails.size,0);
+});
+
+test('a failed queued-delivery save cannot let a later reply overtake the current stream',async()=>{
+ const delivery=setup(),events=[];let release,failed=false;
+ const held=new Promise(resolve=>{release=resolve;});
+ delivery.save=j=>{if(j.id==='second'&&!failed){failed=true;throw Error('disk full');}};
+ const session={timestamp:Date.now(),send:async text=>{events.push(text);if(text==='first')await held;return ['ok'];}};
+ const a=delivery.deliver(job('first'),session);await wait();
+ const b=delivery.deliver(job('second'),session),c=delivery.deliver(job('third'),session);
+ await wait();const whileBlocked=[...events];release();await Promise.all([a,b,c]);
+ assert.deepEqual(whileBlocked,['first']);assert.deepEqual(events,['first','third']);
  assert.equal(delivery.locks.size,0);assert.equal(delivery.tails.size,0);
 });

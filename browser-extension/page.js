@@ -6,15 +6,24 @@ async function pageStep(operation,job){
  if(requestedMode==='chat'&&job.skill)throw Error('聊天模式不调用技能；本次未提交');
  const buttons=()=>Array.from(document.querySelectorAll('button'));
  const byLabel=labels=>buttons().find(b=>labels.includes(b.getAttribute('aria-label')||'') || labels.includes(b.innerText.trim()));
+ const visible=node=>{
+  if(node.closest?.('[hidden], [aria-hidden="true"], [inert]'))return false;
+  if(typeof node.getClientRects==='function'&&!node.getClientRects().length)return false;
+  if(typeof getComputedStyle==='function'){
+   const style=getComputedStyle(node);
+   if(style.visibility==='hidden'||style.visibility==='collapse'||style.display==='none')return false;
+  }
+  return true;
+ };
  const roles=role=>{
   // An image-only user message has no text bubble. Include its bounded search
   // unit in DOM order, deduplicating wrappers and nested text/role anchors.
   if(role==='user'){
-   const nodes=Array.from(document.querySelectorAll('[data-user-message-bubble], [data-chatgpt-search-unit-key$=":user"], [data-content-search-unit-key$=":user"], [data-message-author-role="user"], [data-conversation-role="user"]'));
+   const nodes=Array.from(document.querySelectorAll('[data-user-message-bubble], [data-chatgpt-search-unit-key$=":user"], [data-content-search-unit-key$=":user"], [data-message-author-role="user"], [data-conversation-role="user"]')).filter(visible);
    return nodes.filter(node=>!nodes.some(parent=>parent!==node&&parent.contains?.(node)));
   }
-  const primary=Array.from(document.querySelectorAll(`[data-conversation-role="${role}"]`));
-  return primary.length?primary:Array.from(document.querySelectorAll(`[data-message-author-role="${role}"]`));
+  const primary=Array.from(document.querySelectorAll(`[data-conversation-role="${role}"]`)).filter(visible);
+  return primary.length?primary:Array.from(document.querySelectorAll(`[data-message-author-role="${role}"]`)).filter(visible);
  };
  const turn=node=>{
   if(!node)return null;
@@ -40,11 +49,17 @@ async function pageStep(operation,job){
  };
  // A reply may consist of a generated-image block plus a separate, empty final
  // assistant block. Keep all reply blocks after the latest user bubble.
+ const collectionSelector='[role="group"][aria-label="生成的图像"], [role="group"][aria-label="Generated images" i]';
  const roots=userAnchor?assistant.filter(node=>after(node,userAnchor)).map(turn):[lastAssistant].filter(Boolean);
  if(userAnchor){
-  for(const gallery of Array.from(document.querySelectorAll('[data-testid*="generated-image-gallery" i]'))){
-   if(after(gallery,userAnchor)&&!gallery.closest?.('form, nav, aside, header, [role="dialog"]')
-    &&!user.some(node=>node.contains?.(gallery)))roots.push(gallery);
+  for(const gallery of Array.from(document.querySelectorAll('[data-testid*="generated-image-gallery" i], '+collectionSelector))){
+   if(after(gallery,userAnchor)&&visible(gallery)&&!gallery.closest?.('form, nav, aside, header, [role="dialog"]')
+    &&!user.some(node=>node.contains?.(gallery))){
+    // A switcher is a sibling of the large preview. Keep their shared message
+    // carrier, without lifting a wrapper that also contains the user's input.
+    const owner=gallery.closest?.('[data-chatgpt-search-message-ids], [data-chatgpt-selection-message-id]');
+    roots.push(owner&&after(owner,userAnchor)&&!user.some(node=>owner.contains?.(node))?owner:gallery);
+   }
   }
  }
  const uniqueRoots=[...new Set(roots)].filter(Boolean);
@@ -52,15 +67,6 @@ async function pageStep(operation,job){
   .sort((a,b)=>(order.get(a)||0)-(order.get(b)||0));
  // A generated writing block is editable too. Resolve by structure, never by
  // text length, document order, or whichever textbox happens to have focus.
- const visible=node=>{
-  if(node.closest?.('[hidden], [aria-hidden="true"], [inert]'))return false;
-  if(typeof node.getClientRects==='function'&&!node.getClientRects().length)return false;
-  if(typeof getComputedStyle==='function'){
-   const style=getComputedStyle(node);
-   if(style.visibility==='hidden'||style.visibility==='collapse'||style.display==='none')return false;
-  }
-  return true;
- };
  const historySelector='[data-testid^="conversation-turn"], [data-message-author-role], [data-content-search-unit-key], [data-chatgpt-search-unit-key], [data-chatgpt-selection-message-id], [data-dil-message-id], [class*="writing-block"], [data-testid*="canvas" i]';
  const exclusion=node=>!visible(node)?'hidden':node.closest?.(historySelector)?'reply-or-history':
   node.closest?.('nav, aside, [role="dialog"], [aria-modal="true"]')?'outside-chat':
@@ -197,8 +203,9 @@ async function pageStep(operation,job){
  if(operation==='reasoning'){
   const levels=['instant','medium','high','xhigh','pro'];
   const target=job.reasoningEffort;
+  const tierTarget=/^tier-([1-9])$/.exec(target||'');
   if(!target||target==='default')return {applied:true};
-  if(!levels.includes(target))throw Error('推理程度参数无效；本次未提交');
+  if(!levels.includes(target)&&!(requestedMode==='work'&&tierTarget))throw Error('推理程度参数无效；本次未提交');
   const behindMenu=node=>node.getAttribute('aria-expanded')==='true'&&!node.closest?.('[hidden], [inert]')
    &&(typeof node.getClientRects!=='function'||node.getClientRects().length>0)
    &&(typeof getComputedStyle!=='function'||!['hidden','collapse'].includes(getComputedStyle(node).visibility)&&getComputedStyle(node).display!=='none');
@@ -239,9 +246,38 @@ async function pageStep(operation,job){
   const selected=descriptions.map(text=>aliases[text.split(/[,，。]/)[0].trim().toLowerCase()]).find(Boolean);
   const value=Number(slider?.getAttribute('aria-valuenow')),
    min=Number(slider?.getAttribute('aria-valuemin')),max=Number(slider?.getAttribute('aria-valuemax'));
-  if(!slider||!selected||!['aria-valuenow','aria-valuemin','aria-valuemax'].every(attr=>/^\d+$/.test(slider.getAttribute(attr)||''))
+  if(!slider||!['aria-valuenow','aria-valuemin','aria-valuemax'].every(attr=>/^\d+$/.test(slider.getAttribute(attr)||''))
    ||![value,min,max].every(Number.isInteger)||min>value||value>max||max-min>8)
    throw Error('无法确认网页当前推理程度；本次未提交');
+  // Work's slider can choose different models with repeated effort labels:
+  // e.g. Luna High, Sol Light, Sol Medium, Astra Light, Medium, Extra High.
+  // Use its announced native position, never the Chat label ordering.
+  if(requestedMode==='work'&&(tierTarget||target==='instant'||target==='pro'||max-min!==4)){
+   const ordinal=descriptions.map(text=>/第\s*(\d+)\s*项[，,]\s*共\s*(\d+)\s*项|(?:item\s+)?(\d+)\s+of\s+(\d+)/i.exec(text)).find(Boolean);
+   const position=ordinal&&Number(ordinal[1]||ordinal[3]),total=ordinal&&Number(ordinal[2]||ordinal[4]);
+   if(position!==value-min+1||total!==max-min+1)
+    throw Error('无法确认工作网页强度档位；本次未提交');
+   const desired=tierTarget?Number(tierTarget[1]):target==='instant'?1:target==='pro'?total:0;
+   if(!desired)throw Error('工作网页使用跨模型强度档位，请使用 /reasoning 1–'+total+'，或 instant（最低档）、pro（最高档）；本次未提交');
+   if(desired>total)throw Error('工作网页当前只有 '+total+' 档强度，无法选择第 '+desired+' 档；本次未提交');
+   const label=descriptions.find(text=>text.trim())?.split(/[,，。]/)[0].trim().slice(0,80)||'';
+   const modelControl=Array.from(menus[0].querySelectorAll('[aria-label]')).find(b=>['选择模型','Select model'].includes(b.getAttribute('aria-label')));
+   const selection={kind:'work-tier',tier:position,total,label,model:String(modelControl?.innerText||'').replace(/\s+/g,' ').trim().slice(0,120)};
+   // Chrome storage/RPC can reorder object keys; compare the actual fields.
+   const sameSelection=['kind','tier','total','label','model'].every(key=>selection[key]===job.reasoningSelection?.[key]);
+   if(job.reasoningVerify&&(position!==desired||!sameSelection))
+    return {error:'工作网页强度档位在关闭菜单后发生变化；本次未提交',
+     probe:{requestedMode,reasoningEffort:target,expectedSelection:job.reasoningSelection,actualSelection:selection}};
+   if(position===desired){
+    trigger.click();return {...(job.reasoningVerify?{applied:true,level:target}:{pending:true,verify:true}),selection};
+   }
+   const key=position<desired?'ArrowRight':'ArrowLeft';
+   control.focus();
+   control.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));
+   control.dispatchEvent(new KeyboardEvent('keyup',{key,code:key,bubbles:true}));
+   return {pending:true};
+  }
+  if(!selected)throw Error('无法确认网页当前推理程度；本次未提交');
   // Closing the menu can discard a preview or reveal a late account setting.
   // Reopen and read it back on later worker ticks before allowing a submission.
   const fallback=job.reasoningFallback;
@@ -317,6 +353,25 @@ const inUserTurn=img=>!!userScopes.at(-1)?.contains?.(img);
 // blocks or an explicit generated gallery after this turn's user message.
 const replyImages=()=>[...new Set(replyRoots.flatMap(root=>Array.from(root.querySelectorAll?.('img')||[])))]
  .filter(img=>(!userAnchor||after(img,userAnchor))&&looksGenerated(img)&&!inUserTurn(img)&&!insideUser(img));
+// The switcher's visually small thumbnails use full-resolution originals.
+// Read that ordered set once; the large preview duplicates whichever member
+// is selected, and its selection must not change the forwarded image order.
+const imageCollections=[...new Set(replyRoots.flatMap(root=>[
+ ...(root.getAttribute?.('role')==='group'&&/^(?:生成的图像|Generated images)$/i.test(root.getAttribute('aria-label')||'')?[root]:[]),
+ ...Array.from(root.querySelectorAll?.(collectionSelector)||[]),
+]))].filter(group=>visible(group)&&!insideUser(group)).map(group=>({
+ group,container:group.parentElement,
+ members:Array.from(group.querySelectorAll('button')).map(button=>({button,
+  index:Number(/^(?:显示生成的图像|Show generated image)\s+(\d+)$/i.exec(button.getAttribute('aria-label')||'')?.[1]),
+  image:button.querySelector('img'),
+ })).filter(item=>item.index>0).sort((a,b)=>a.index-b.index),
+})).filter(collection=>collection.members.length);
+const collectionFor=node=>imageCollections.find(collection=>collection.group.contains?.(node))
+ ||imageCollections.find(collection=>collection.container?.contains?.(node)
+  &&collection.members.some(item=>source(item.image)===source(node)));
+const pendingCollection=collection=>collection.members.some((item,index)=>item.index!==index+1
+ ||!looksGenerated(item.image)||item.image.complete===false)
+ ||new Set(collection.members.map(item=>source(item.image))).size!==collection.members.length;
 // Generated files can be anchors, or the new renderer's span[role=link]
 // without an href. Only raster files inside this reply are eligible.
 const referencedFiles=new Set();
@@ -328,11 +383,12 @@ const fileInfo=(node,allowHistory=false)=>{
  if(historical&&!assistant.some(anchor=>turn(anchor)?.contains?.(node)))return null;
  if(userAnchor&&!after(node,userAnchor)&&!referenced&&!historical)return null;
  const tag=node.tagName,role=node.getAttribute?.('role');
- if(tag!=='A'&&role!=='link'&&tag!=='BUTTON')return null;
  const label=String(node.getAttribute?.('aria-label')||'');
+ const nativeReference=node.getAttribute?.('data-file-reference')==='true'&&role==='button'&&/预览|preview/i.test(label);
+ if(tag!=='A'&&role!=='link'&&tag!=='BUTTON'&&!nativeReference)return null;
  if(tag==='BUTTON'&&!/预览|preview/i.test(label))return null;
  const href=String(node.getAttribute?.('href')||'');
- const text=String(node.getAttribute?.('download')||node.textContent||label).trim();
+ const text=String(node.getAttribute?.('data-markdown-copy-text')||node.getAttribute?.('download')||node.textContent||label).trim();
  const name=rasterName(text)||rasterName(label);
  let url;
  try{url=new URL(href,location.href);}catch{}
@@ -391,7 +447,7 @@ const tableText=table=>Array.from(table.querySelectorAll?.('tr')||[])
 // DOM → ordered segments. Images appear in document order, which is the order
 // they are read in and therefore the order they must be sent back to QQ in.
 const serializeReply=()=>{
- const segments=[],images=[],fileKeys=new Set();
+ const segments=[],images=[],fileKeys=new Set(),collections=new Set();
  const pushFile=node=>{
   const info=fileInfo(node);if(!info)return false;
   if(!fileKeys.has(info.key)){
@@ -399,7 +455,18 @@ const serializeReply=()=>{
   }
   return true;
  };
- const pushImage=img=>{
+ const pushImage=(img,member=false)=>{
+  const collection=!member&&collectionFor(img);
+  if(collection){
+   if(collections.has(collection))return;
+   collections.add(collection);
+   const sources=new Set();
+   for(const {image} of collection.members){
+    const key=source(image);if(!key||sources.has(key))continue;
+    sources.add(key);pushImage(image,true);
+   }
+   return;
+  }
   if((userAnchor&&!after(img,userAnchor))||!looksGenerated(img)||inUserTurn(img)||insideUser(img)||images.includes(img))return;
   segments.push({type:'image',asset:images.length,mime:'image/png'});
   images.push(img);
@@ -416,9 +483,9 @@ const serializeReply=()=>{
   const text=String(code.innerText||code.textContent||'').replace(/\n+$/,'');
   if(text.trim())segments.push({type:'code',language,text});
  };
- const inlineSegments=(node,prefix='')=>{
+ const inlineSegments=(node,prefix='',decorate=text=>text)=>{
   let text=prefix;
-  const flush=()=>{if(text.trim())segments.push({type:'text',text:text.trim()});text='';};
+  const flush=()=>{if(text.trim())segments.push({type:'text',text:decorate(text.trim())});text='';};
   const visit=parent=>{
    for(const child of parent.childNodes||[]){
     if(child.nodeType===3){text+=child.nodeValue;continue;}
@@ -430,11 +497,31 @@ const serializeReply=()=>{
      flush();for(const img of Array.from(child.querySelectorAll?.('img')||[]))pushImage(img);continue;
     }
     if(['SVG','STYLE','SCRIPT'].includes(child.tagName)||child.closest?.('[hidden], [aria-hidden="true"], nav, aside, form'))continue;
+    if(child.tagName==='A'&&hasMedia(child)){
+     visit(child);
+     const href=String(child.href||child.getAttribute?.('href')||'');
+     if(href&&child.textContent.trim())text+=' ('+href+')';
+     continue;
+    }
     if(['A','CODE','BR'].includes(child.tagName))text+=inlineText({childNodes:[child]});
     else visit(child);
    }
   };
   visit(node);flush();
+ };
+ const hasMedia=node=>Array.from(node.querySelectorAll?.('img, a, [role="link"], button, [data-file-reference="true"]')||[])
+  .some(child=>fileInfo(child)||(child.tagName==='IMG'&&looksGenerated(child)&&!insideUser(child)));
+ const richTable=table=>{
+  // QQ sends images as separate messages. Keep the row/cell delimiters around
+  // those images in reading order, while text-only tables keep their old form.
+  const nodes=[],text=value=>({nodeType:3,nodeValue:value});
+  for(const [index,row] of Array.from(table.querySelectorAll('tr')).entries()){
+   const cells=Array.from(row.children||[]);
+   nodes.push(text('| '));
+   cells.forEach((cell,i)=>nodes.push(...cell.childNodes,text(i===cells.length-1?' |\n':' | ')));
+   if(index===0&&cells.some(cell=>cell.tagName==='TH'))nodes.push(text('| '+cells.map(()=>'---').join(' | ')+' |\n'));
+  }
+  inlineSegments({childNodes:nodes});
  };
  const walk=node=>{
   let direct='';
@@ -471,13 +558,17 @@ const serializeReply=()=>{
     pushCode(child);
     continue;
    }
-   if(tag==='TABLE'){const text=tableText(child);if(text.trim())segments.push({type:'text',text});continue;}
+   if(tag==='TABLE'){
+    if(hasMedia(child))richTable(child);
+    else{const text=tableText(child);if(text.trim())segments.push({type:'text',text});}
+    continue;
+   }
    if(tag==='HR'){segments.push({type:'text',text:'---'});continue;}
    if(tag==='UL'||tag==='OL'){
     let index=1;
     for(const item of child.children||[]){
      if(item.tagName!=='LI')continue;
-     if(Array.from(item.querySelectorAll('a, [role="link"], button')).some(fileInfo)){
+     if(hasMedia(item)){
       inlineSegments(item,tag==='OL'?(index++)+'. ':'- ');continue;
      }
      const text=inlineText(item).trim();
@@ -485,8 +576,16 @@ const serializeReply=()=>{
     }
     continue;
    }
-   if(/^H[1-6]$/.test(tag)){const text=inlineText(child).trim();if(text)segments.push({type:'text',text:'#'.repeat(Number(tag[1]))+' '+text});continue;}
-   if(tag==='BLOCKQUOTE'){const text=inlineText(child).trim();if(text)segments.push({type:'text',text:text.split('\n').map(line=>'> '+line).join('\n')});continue;}
+   if(/^H[1-6]$/.test(tag)){
+    if(hasMedia(child))inlineSegments(child,'#'.repeat(Number(tag[1]))+' ');
+    else{const text=inlineText(child).trim();if(text)segments.push({type:'text',text:'#'.repeat(Number(tag[1]))+' '+text});}
+    continue;
+   }
+   if(tag==='BLOCKQUOTE'){
+    if(hasMedia(child))inlineSegments(child,'',text=>text.split('\n').map(line=>'> '+line).join('\n'));
+    else{const text=inlineText(child).trim();if(text)segments.push({type:'text',text:text.split('\n').map(line=>'> '+line).join('\n')});}
+    continue;
+   }
    const hasBlock=Array.from(child.children||[]).some(node=>BLOCKS.has(node.tagName));
    if(!hasBlock){
     inlineSegments(child);
@@ -512,7 +611,7 @@ const serializeReply=()=>{
   const match=/^(?:sandbox:)?\/mnt\/data\/([^/\\\r\n]+\.(?:gif|png|jpe?g|webp))$/i.exec(segment.text.trim());
   if(!match)continue;
   const historyMatches=new Map(),currentMatches=new Map();
-  for(const node of Array.from(document.querySelectorAll('a, [role="link"], button'))){
+  for(const node of Array.from(document.querySelectorAll('a, [role="link"], button, [data-file-reference="true"]'))){
    const info=fileInfo(node,true);
    if(!info||info.name!==match[1])continue;
    const matches=inReplyTurn(node)?currentMatches:historyMatches;
@@ -535,23 +634,41 @@ const serializeReply=()=>{
 // may end up inside the user's own prompt, because that text is forwarded verbatim
 // and stays in the ChatGPT history forever.
 const normalize=value=>String(value||'').replace(/\s+/g,' ').trim();
+const userBody=node=>{
+ const bubble=node?.querySelector?.('[data-user-message-bubble]');
+ const read=parent=>Array.from(parent?.childNodes||[]).map(child=>{
+  if(child.nodeType===3)return child.nodeValue;
+  if(child.nodeType!==1||['IMG','BUTTON','SVG','STYLE','SCRIPT'].includes(child.tagName)
+   ||child.getAttribute('browser-skill-mention-name')!==null
+   ||child.closest?.('[hidden], [aria-hidden="true"]'))return '';
+  if(job.hasImages&&/attachment|composer-file/i.test(child.getAttribute('data-testid')||''))return '';
+  return child.tagName==='BR'?'\n':read(child)+(['P','DIV'].includes(child.tagName)?'\n':'');
+ }).join('');
+ return read(bubble||node);
+};
 const sameText=(sent,seen)=>{
- const a=normalize(sent),b=normalize(seen);
- if(!a)return true;
- if(a===b||b.includes(a))return true;
- return b.length>=20&&a.startsWith(b);
+ const a=normalize(sent);let b=normalize(seen);
+ if(sent===undefined)return true;
+ // Only the verified native skill label may precede the body. Arbitrary
+ // substrings or folded excerpts are not proof that this task was submitted.
+ const label=normalize(job.skillApplied?.name);
+ if(label)for(const prefix of [label,'@'+label])if(b.startsWith(prefix+' ')){b=b.slice(prefix.length).trim();break;}
+ return a===b;
 };
 const userText=String(userAnchor?.innerText||'');
 const userId=messageId(userAnchor);
-const userChanged=!!((job.submittedUserId&&userId&&job.submittedUserId!==userId)||
- (!job.submittedUserId&&job.submittedUserText!==undefined&&normalize(job.submittedUserText)!==normalize(userText)));
 const identityChanged=!!(job.userId&&userId&&job.userId!==userId);
 // Without IDs, exact new text is additional evidence when history counts shrink.
 // Repeated identical prompts or image-only prompts still require IDs or counts.
 const newExactText=job.userText!==undefined&&normalize(job.sentText)&&normalize(userText)===normalize(job.sentText)
  &&normalize(userText)!==normalize(job.userText);
+const newUser=identityChanged||!!newExactText||user.length>(job.userBaseline||0);
+const textMatched=sameText(job.sentText,userBody(userAnchor));
+const userChanged=!!((job.submittedUserId&&userId&&job.submittedUserId!==userId)||
+ (!job.submittedUserId&&job.submittedUserText!==undefined&&normalize(job.submittedUserText)!==normalize(userText))||
+ (!job.submittedConfirmed&&job.sentAt&&newUser&&!textMatched));
 const submitted=job.submittedConfirmed?!userChanged:
- identityChanged||!!newExactText||user.length>(job.userBaseline||0);
+ newUser&&textMatched;
 const assistantId=replyRoots.map(messageId).filter(Boolean).join('|')||(!userAnchor?messageId(lastAssistant):'');
 if(['read','image'].includes(operation)&&userChanged)throw Error('网页出现其他用户轮次，未读取不属于本任务的回复');
 // 排查用：把一张图的祖先链记下来。只看 tag 名和 testid，
@@ -568,13 +685,16 @@ const ancestorChain=img=>{
  return out.join(' < ');
 };
 const probeDom=()=>({
- workerVersion:job.workerVersion||'unknown',stopping:!!stop,replyLength,readableImages:images.length,
+ workerVersion:job.workerVersion||'unknown',stopping:!!stop,replyLength,readableImages:images.length,pendingMedia,
  turns:document.querySelectorAll('[data-testid^="conversation-turn"]').length,
  userNodes:user.length,assistantAnchor:!!lastAssistant,main:!!conversationArea,
  userId,baselineUserId:job.userId||'',submitted,submittedConfirmed:!!job.submittedConfirmed,userChanged,
  baselineUsers:job.userBaseline,baselineAssistants:job.baseline,assistantId,baselineAssistantId:job.assistantId||'',
  replyRoots:replyRoots.map(root=>({tag:root.tagName,id:messageId(root),key:root.getAttribute?.('data-content-search-unit-key'),
   images:root.querySelectorAll?.('img').length||0,chars:String(root.innerText||'').length})),
+ imageCollections:imageCollections.map(collection=>({count:collection.members.length,pending:pendingCollection(collection),
+  members:collection.members.map(item=>({index:item.index,width:Number(item.image?.naturalWidth)||0,
+   height:Number(item.image?.naturalHeight)||0,complete:item.image?.complete!==false}))})),
  roleNodes:Array.from(document.querySelectorAll('[data-message-author-role],[data-conversation-role]')).slice(0,20)
   .map(el=>el.tagName.toLowerCase()+'@'+(el.getAttribute('data-message-author-role')||el.getAttribute('data-conversation-role')||'')),
  images:Array.from(document.querySelectorAll('img')).slice(0,20).map(img=>({
@@ -584,7 +704,7 @@ const probeDom=()=>({
   w:Number(img.naturalWidth)||0,h:Number(img.naturalHeight)||0,complete:img.complete!==false,
   inUser:insideUser(img),inUserTurn:inUserTurn(img),inReplyTurn:inReplyTurn(img),
   chrome:isChrome(img),chromeReason:chromeReason(img),gallery:!!img.closest?.('[data-testid*="generated-image" i]'),
-  picked:replyImages().includes(img),ancestors:ancestorChain(img)})),
+  picked:images.includes(img),candidate:replyImages().includes(img),ancestors:ancestorChain(img)})),
  assistantHtml:String(lastAssistant?.outerHTML||'').slice(0,2500)});
  // Attachments are counted inside the composer only, so conversation images are
  // never mistaken for a reference image that is still uploading.
@@ -614,8 +734,17 @@ const probeDom=()=>({
   ...(root.getAttribute?.('data-testid')?.includes('generated-image-gallery')?[root]:[]),
   ...Array.from(root.querySelectorAll?.('[data-testid*="generated-image-gallery" i]')||[]),
  ]))].filter(visible);
- const gallery=galleries.length>0;
- const pendingGallery=galleries.some(root=>!Array.from(root.querySelectorAll('img')).some(img=>images.includes(img)&&img.complete!==false));
+ const gallery=galleries.length>0||imageCollections.length>0;
+ const pendingGallery=imageCollections.some(pendingCollection)||galleries.some(root=>!Array.from(root.querySelectorAll('img'))
+  .some(img=>img.complete!==false&&(images.includes(img)||images.some(image=>source(image)===source(img)))));
+ // Work replaces a copy-reference placeholder with the real resource after
+ // generation has stopped. Text on either side can already be stable; do not
+ // commit that partial reply while its image/file is still mounting.
+ const pendingMedia=imageCollections.some(pendingCollection)||replyRoots.some(root=>Array.from(root.querySelectorAll?.(
+  '[data-chatgpt-copy-reference] [data-loading-indicator], [data-markdown-copy="contents"] [data-loading-indicator], [data-file-reference="true"][aria-busy="true"]')||[])
+  .some(node=>visible(node)&&!node.closest?.('pre, code'))||Array.from(root.querySelectorAll?.(
+   '[data-chatgpt-copy-reference] img, [data-markdown-copy="contents"] img')||[])
+   .some(node=>visible(node)&&(node.complete===false||!(Number(node.naturalWidth)>0))));
  const checksum=value=>{let hash=0;for(let i=0;i<value.length;i++)hash=(hash*31+value.charCodeAt(i))|0;return hash;};
  // Read status widgets, never answer prose: a completed explanation of
  // "Generating" must not hold the reply for four minutes.
@@ -623,8 +752,8 @@ const probeDom=()=>({
   .filter(node=>visible(node)&&!node.closest?.('.markdown, pre, code'))
   .map(node=>String(node.innerText||'').trim()).filter(text=>text.length<=120).join('\n');
  const snapshot={url:location.href,threadId,users:user.length,assistants:assistant.length,submitted,
-  textMatched:sameText(job.sentText,userText),userText,userId,userChanged,replyBlocks:replyRoots.length,replyBounded:!!userAnchor,
-  editor:!!editor,editorAmbiguous:candidates.length>1,editorSelection:best,unknownDrafts,recoverySafe,stopping:!!stop,images:images.length,imageLoading,gallery,pendingGallery,attachments:attachments.length,uploading,
+  textMatched,userText,userId,userChanged,replyBlocks:replyRoots.length,replyBounded:!!userAnchor,
+  editor:!!editor,editorAmbiguous:candidates.length>1,editorSelection:best,unknownDrafts,recoverySafe,stopping:!!stop,images:images.length,imageLoading,gallery,pendingGallery,pendingMedia,attachments:attachments.length,uploading,
   replyLength,assistantId,replySignature:checksum(answerText)+'/'+replyLength+'/'+images.length+'/'+checksum(images.map(mediaKey).join('|')),
   busyText,
   needsChat:requestedMode==='chat'&&(workMode||!!chatButton&&chatButton.getAttribute('aria-pressed')!=='true'),
@@ -766,6 +895,7 @@ const probeDom=()=>({
   send.click();return {clicked:true};
  }
  if(operation==='read'){
+  if(pendingMedia||imageCollections.some(pendingCollection))return {pending:true};
   const requiresPreview=images.some(node=>{const file=fileInfo(node);return file&&(!file.href||file.href.startsWith('sandbox:'));});
   return {threadId,segments,imageCount:images.length,requiresPreview,assetKeys:images.map(mediaKey),probe:probeDom()};
  }

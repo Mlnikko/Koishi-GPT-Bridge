@@ -26,3 +26,13 @@ test('text and binary publication preserve the old bytes and remove all staging 
  assert.throws(()=>writeAtomic(file,'replacement'),/disk full/);
  assert.deepEqual(fs.readFileSync(file),bytes);assert.deepEqual(fs.readdirSync(dir),['media.gif']);
 });
+
+test('exclusive atomic publication never replaces an existing credential and cleans staging files', t => {
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'bridge-exclusive-')),file=path.join(dir,'token');
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ writeAtomic(file,'first',{exclusive:true});
+ assert.throws(()=>writeAtomic(file,'second',{exclusive:true}),err=>err.code==='EEXIST');
+ assert.equal(fs.readFileSync(file,'utf8'),'first');
+ assert.deepEqual(fs.readdirSync(dir),['token']);
+ if(process.platform!=='win32')assert.equal(fs.statSync(file).mode&0o777,0o600);
+});

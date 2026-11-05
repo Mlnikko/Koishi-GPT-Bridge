@@ -54,3 +54,14 @@ test('invalid setup ports fail before creating files instead of silently reverti
   assert.equal(fs.existsSync(path.join(projectRoot, 'data')), false);
   assert.equal(fs.existsSync(path.join(projectRoot, 'browser-extension', 'config.js')), false);
 });
+
+test('setup rejects invalid existing credentials without replacing them or a working extension config', t => {
+ const {projectRoot}=fixture(t),first=setup({projectRoot});
+ const before=fs.readFileSync(first.target);
+ for(const token of ['', 'broken']){
+  fs.writeFileSync(first.tokenFile,token);
+  assert.throws(()=>setup({projectRoot}),/令牌.*无效|令牌.*为空/);
+  assert.equal(fs.readFileSync(first.tokenFile,'utf8'),token);
+  assert.deepEqual(fs.readFileSync(first.target),before);
+ }
+});

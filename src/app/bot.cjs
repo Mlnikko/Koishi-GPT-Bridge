@@ -19,6 +19,7 @@ function createBot(config, { chats, presets, skills, preferences, web, local, lo
   const { dataDir: root, maxTextChars, maxReplyChars, maxInputImages, maxInputBytes,
     sendTimeoutMs, mediaSendTimeoutMs, replyTimeoutMs } = config;
   const sessions = new Map();
+  const acknowledgements = new Map();
   const preparing = new Set();
   const busy = id => preparing.has(id) || q.busy(id);
   const labels = { queued: '排队中', running: 'ChatGPT 网页处理中', ready: '回复已取回', failed: '处理失败', cancelled: '已取消', interrupted: '服务重启，状态待确认' };
@@ -34,6 +35,7 @@ function createBot(config, { chats, presets, skills, preferences, web, local, lo
       if (message) await send(session, message).catch(() => {});
     }
     else if (j.status === 'failed') {
+      await acknowledgements.get(j.id);
       try { await send(session, textMessage(`任务 ${j.id} 失败：${safeReason(j.error)}`)); j.feedbackDelivery = 'sent'; }
       catch (err) {
         j.feedbackDelivery = 'failed'; j.deliveryError = String(err.message).slice(0, 300);
@@ -54,14 +56,14 @@ function createBot(config, { chats, presets, skills, preferences, web, local, lo
     + (j.skill ? (j.backend === 'lmstudio' ? `\n技能：${j.skill.name}（版本 ${j.skill.revision.slice(0, 8)}）`
       : `\n网页技能：@${j.skill.name}`) : '')
     + (j.imagePrompt ? `\n图片模板：${j.imagePrompt.name}（版本 ${j.imagePrompt.revision.slice(0, 8)}）` : '')
-    + (j.reasoningEffort ? `\n推理程度：${reasoningLabel(j.reasoningEffort)}` : '')
+    + (j.reasoningEffort ? `\n推理程度：${reasoningLabel(j.reasoningEffort, modeOf(j))}` : '')
     + (imagesIn(j).length ? `\n参考图片：${imagesIn(j).length} 张` : '')
     + (j.status === 'ready' ? `\n回复发送：${j.delivery === 'sent' ? '成功' : j.delivery === 'failed' ? '失败' : '待发送'}（已确认 ${j.deliveryCursor || 0} 段）。可发送「/retry ${j.id}」。` : '')
     + (j.deliveryError ? `\n发送详情：${textMessage(j.deliveryError)}` : '')
     + (j.error ? `\n${textMessage(j.error)}` : '');
   const delivery = new QQDelivery({ save: job => q.save(job), status, maxChars: maxTextChars,
     maxTotal: maxReplyChars, sendTimeoutMs, mediaSendTimeoutMs });
-  const deliver = (job, session) => delivery.deliver(job, session);
+  const deliver = (job, session) => delivery.deliver(job, session, { beforeSend: acknowledgements.get(job.id) });
   // 普通消息按原顺序转发；引用回复先附上有明确边界的引用内容，图片依次作为附件。
   async function forward(session, imagePrompt) {
     let segments;
@@ -81,7 +83,9 @@ function createBot(config, { chats, presets, skills, preferences, web, local, lo
     catch (err) { return textMessage(safeReason(err.message)); }
     const mode = modeOf(chat), settings = structuredClone(contextOf(chat));
     if (imagePrompt && mode === 'local') return '图片模板通过 ChatGPT 网页生成图片，请先发送 /mode 工作，再用 /draw 角色名。';
-    const duplicate = q.duplicate(session.userId, conversation(session), session.messageId);
+    let duplicate;
+    try { duplicate = q.duplicate(session.userId, conversation(session), session.messageId); }
+    catch (err) { return textMessage(safeReason(err.message)); }
     if (duplicate) return notifications(session) ? status(duplicate) : undefined;
     if (busy(chat.id)) return '当前会话仍在处理上一条消息，请等待完成，或发送「/stop」停止后再试。';
     preparing.add(chat.id);
@@ -90,7 +94,7 @@ function createBot(config, { chats, presets, skills, preferences, web, local, lo
       const preset = mode === 'local' && settings.preset ? presets.read(settings.preset) : undefined;
       const skill = mode !== 'chat' && settings.skill ? skills.read(settings.skill) : undefined;
       const system = [preset?.prompt, skillContext(skill)].filter(Boolean).join('\n\n');
-      if (mode === 'local' && system && system.length + text.length > config.lmStudioHistoryChars)
+      if (mode === 'local' && system.length + text.length > config.lmStudioHistoryChars)
         throw Error('预设、技能和本次消息超出本地上下文字数上限，请缩短内容或调整 lmStudioHistoryChars');
       staging = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-input-'));
       const prepared = [];
@@ -107,8 +111,14 @@ function createBot(config, { chats, presets, skills, preferences, web, local, lo
       if (again) return notifications(session) ? status(job) : undefined;
       sessions.set(job.id, session);
       const reference = imagesIn(job).length ? `（含 ${imagesIn(job).length} 张图片）` : '';
-      try { if (notifications(session)) await send(session, textMessage(`已接收 ${job.id}${reference}，正在送往 ${modeLabel(job)}。\n会话：${chat.name}（${job.sessionId}）\n/status 查看进度，/stop 停止。`)); }
-      catch { job.deliveryError = '接收确认未送达'; q.save(job); }
+      if (notifications(session)) {
+        const acknowledgement = send(session, textMessage(`已接收 ${job.id}${reference}，正在送往 ${modeLabel(job)}。\n会话：${chat.name}（${job.sessionId}）\n/status 查看进度，/stop 停止。`)).catch(() => {
+          job.acceptanceError = '接收确认未送达';
+          try { q.save(job); } catch {}
+        });
+        acknowledgements.set(job.id, acknowledgement);
+        void acknowledgement.then(() => acknowledgements.delete(job.id));
+      }
       void q.pump();
     }
     catch (err) { return textMessage(safeReason(err.message)); }
@@ -151,7 +161,7 @@ function createBot(config, { chats, presets, skills, preferences, web, local, lo
       try {
         await web.ready;
         const health = web.health();
-        connection = '桥接 ' + health.pluginVersion + '；浏览器' + (health.online ? '已连接' : '未连接，请检查 Chrome 扩展');
+        connection = '桥接 ' + health.pluginVersion + '；浏览器' + (health.online ? '已连接' : '未连接，请检查浏览器扩展');
       } catch { connection = '本机桥接未启动，请检查端口并重启实例'; }
     }
     return textMessage('当前模式：' + modeLabel(chat) + '\n' + connection

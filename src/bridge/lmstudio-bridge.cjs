@@ -190,7 +190,7 @@ class LMStudioBridge {
       const preset = job.preset === undefined ? undefined : validatePresetSnapshot(job.preset);
       const system = [preset?.prompt, skillContext(job.skill)].filter(Boolean).join('\n\n');
       const promptChars = system.length;
-      if (system && promptChars + text.length > this.historyChars)
+      if (promptChars + text.length > this.historyChars)
         throw fail('lmstudio_context', '预设、技能和本次消息超出本地上下文字数上限，请缩短内容或调整 lmStudioHistoryChars');
       const started = Date.now(), prepared = this.prepare(job);
       const turns = this.trim(history.turns, { chars: promptChars + text.length, images: prepared.images, bytes: prepared.bytes });

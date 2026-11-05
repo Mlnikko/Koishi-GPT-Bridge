@@ -6,6 +6,10 @@ const path = require('node:path');
 const { JobQueue, JOB_VERSION } = require('../../src/core/queue.cjs');
 const root = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-queue-test-'));
 const input = id => ({ owner: 'alice', conversation: 'qq:alice', messageId: id, segments: [{ type: 'text', text: 'a cat' }] });
+const fullJob = (queue, index = 0) => {
+  const entry = queue.jobs[index];
+  return queue.find(entry.id, entry.owner, entry.conversation);
+};
 
 test('web and local skill snapshots survive edits, deduplication and restart without touching user input', () => {
   const { parseSkill } = require('../../src/core/skills.cjs');
@@ -21,7 +25,7 @@ test('web and local skill snapshots survive edits, deduplication and restart wit
   assert.equal(first.input[0].text, 'a cat');
   const restored = new JobQueue(dir, () => assert.fail('must not submit'));
   assert.equal(restored.jobs.length, 2);
-  assert.ok(restored.jobs.every(j => j.skill.instructions === '原始技能指令' && j.status === 'interrupted'));
+  assert.ok(restored.jobs.every((entry, index) => fullJob(restored, index).skill.instructions === '原始技能指令' && entry.status === 'interrupted'));
   q.close(); restored.close();
 });
 for (const [ext, bytes] of [
@@ -36,7 +40,7 @@ for (const [ext, bytes] of [
   fs.writeFileSync(path.join(j.dir,'result.json'),JSON.stringify({id:j.id,segments:[{type:'image',asset:0}]}));
   const recovered=new JobQueue(dir,()=>assert.fail('must not resubmit'));
   assert.equal(recovered.jobs[0].status,'ready');
-  assert.equal(recovered.jobs[0].output[0].mime,{'png':'image/png','gif':'image/gif','jpg':'image/jpeg','webp':'image/webp'}[ext]);
+  assert.equal(fullJob(recovered).output[0].mime,{'png':'image/png','gif':'image/gif','jpg':'image/jpeg','webp':'image/webp'}[ext]);
   assert.deepEqual(fs.readFileSync(path.join(j.dir,'result-0.'+ext)),bytes);
   await recovered.pump();recovered.close();
 });
@@ -71,7 +75,7 @@ test('local preset snapshots survive queueing, deduplication and restart; web ta
   assert.equal(first.preset.prompt, 'original');
   assert.equal(q.enqueue({ ...input('m1'), backend: 'lmstudio', preset: presets.read('role') }).job.preset.prompt, 'original');
   const restored = new JobQueue(q.root, () => assert.fail('must not submit'));
-  assert.equal(restored.jobs[0].preset.prompt, 'original');
+  assert.equal(fullJob(restored).preset.prompt, 'original');
   assert.equal(restored.jobs[0].status, 'interrupted');
 });
 test('queued reasoning is validated and retained across restarts and duplicate messages', () => {
@@ -83,7 +87,7 @@ test('queued reasoning is validated and retained across restarts and duplicate m
   const duplicate = q.enqueue({ ...input('m1'), reasoningEffort: 'pro' });
   assert.equal(duplicate.job.reasoningEffort, 'high'); assert.equal(duplicate.duplicate, true);
   const recovered = new JobQueue(dir, () => assert.fail('must not resubmit'));
-  assert.equal(recovered.jobs[0].reasoningEffort, 'high');
+  assert.equal(fullJob(recovered).reasoningEffort, 'high');
 });
 
 test('restart recovers an acknowledged structured result without resubmitting', () => {
@@ -94,7 +98,7 @@ test('restart recovers an acknowledged structured result without resubmitting', 
   fs.writeFileSync(path.join(j.dir, 'result.json'), JSON.stringify({ id: j.id, segments }));
   const recovered = new JobQueue(dir, () => assert.fail('must not resubmit'));
   assert.equal(recovered.jobs[0].status, 'ready');
-  assert.deepEqual(recovered.jobs[0].output, segments);
+  assert.deepEqual(fullJob(recovered).output, segments);
 });
 
 test('a failing notification does not prevent submission or block the next task', async () => {

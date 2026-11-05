@@ -7,20 +7,20 @@ try{
  importScripts('config.js');
  bridgeConfig=BRIDGE;
 }catch{
- configurationError='无法加载 config.js，请在项目目录运行 node scripts/setup-web-bridge.cjs，再重新加载扩展。';
+ configurationError='无法加载 config.js。请在 Koishi 控制台启用插件，打开“ChatGPT Bridge 安装”，重新下载配对扩展 ZIP，解压后加载或重新加载扩展。';
 }
 if(!configurationError){
  const match=/^http:\/\/127\.0\.0\.1:(\d{1,5})$/.exec(bridgeConfig?.url||'');
  if(!match || Number(match[1])<1 || Number(match[1])>65535 || typeof bridgeConfig?.token!=='string' || !bridgeConfig.token.trim())
-  configurationError='config.js 的本机地址或令牌无效，请重新运行 node scripts/setup-web-bridge.cjs，再重新加载扩展。';
+  configurationError='config.js 的本机地址或令牌无效。请在 Koishi 控制台打开“ChatGPT Bridge 安装”，重新下载配对扩展 ZIP，解压后重新加载扩展。';
 }
 let ticking=false;
 async function page(tabId,op,job){
  const tab=await chrome.tabs.get(tabId);
- // tabs.create() can briefly report about:blank/newtab while Chrome is
+ // tabs.create() can briefly report about:blank/newtab while Chrome or Edge is
  // navigating to ChatGPT. Treat that short transition as loading; only fail
  // once the page has settled on a different origin.
- if(!tab.url || tab.url==='about:blank' || tab.url.startsWith('chrome://newtab')) {
+ if(!tab.url || tab.url==='about:blank' || /^(?:chrome|edge):\/\/newtab\/?(?:[?#].*)?$/.test(tab.url)) {
   if(job.phase==='opening' && Date.now()-job.openedAt<60000) return {loading:true};
   throw Error('ChatGPT 专用标签页加载超时，请检查网络和登录状态');
  }
@@ -29,7 +29,7 @@ async function page(tabId,op,job){
  const results=await chrome.scripting.executeScript({target:{tabId},func:pageStep,
   args:[op,{...job,workerVersion:chrome.runtime.getManifest?.().version||'development'}]});
  if(!results[0]?.result)throw Error('ChatGPT 页面脚本未返回结果，请检查扩展错误');
- if(results[0].result.error)throw Error(results[0].result.error);
+ if(results[0].result.error)throw Object.assign(Error(results[0].result.error),{probe:results[0].result.probe});
  return results[0].result;
 }
 async function store(current,status){if(!current)inputs.clear();await chrome.storage.local.set({current,status});}
@@ -48,7 +48,7 @@ function observeReply(current,info,{ownsReply,busy,empty,pendingImage,waited}){
  timing.waitReason=info.stopping?'generating':!ownsReply?'reply-missing':pendingImage?'image-loading':
   empty?'content-empty':busy&&waited<=240000?'busy-status':'settling';
  timing.state={stopping:!!info.stopping,busyStatus:busy,replyLength:info.replyLength||0,images:info.images||0,
-  imageLoading:!!info.imageLoading,pendingGallery:!!info.pendingGallery};
+  imageLoading:!!info.imageLoading,pendingGallery:!!info.pendingGallery,pendingMedia:!!info.pendingMedia};
  if(timing.waitReason==='settling')timing.firstIdleAt=timing.firstIdleAt||now;
 }
 // The draft record is what replaces the old in-prompt marker: it lets the worker
@@ -69,6 +69,7 @@ async function waitForComposer(current,info){
   delete current.historySeen;delete current.historyStreak;
   delete current.reasoningApplied;delete current.reasoningAttempts;delete current.reasoningVerify;
   delete current.reasoningFallback;
+  delete current.reasoningSelection;
   delete current.skillApplied;delete current.skillAttempts;delete current.skillQuery;delete current.skillQueryWritten;
   delete current.skillInputMethod;
   await restoreSkillFocus(current);
@@ -121,6 +122,13 @@ function validReasoningFallback(current,fallback){
  return current.reasoningEffort==='pro'&&fallback?.requested==='pro'&&fallback.reason==='pro-unavailable'
   &&['instant','medium','high','xhigh'].includes(fallback.level);
 }
+function validWorkSelection(current,selection){
+ const target=/^tier-([1-9])$/.exec(current.reasoningEffort||'');
+ return current.mode==='work'&&selection?.kind==='work-tier'&&Number.isInteger(selection.total)
+  &&selection.total>=1&&selection.total<=9&&Number.isInteger(selection.tier)&&selection.tier>=1&&selection.tier<=selection.total
+  &&typeof selection.label==='string'&&!!selection.label&&typeof selection.model==='string'
+  &&selection.tier===(target?Number(target[1]):current.reasoningEffort==='instant'?1:current.reasoningEffort==='pro'?selection.total:0);
+}
 function reasoningConfirmed(current){
  return !current.reasoningEffort||current.reasoningApplied===current.reasoningEffort
   ||(current.reasoningVerify&&validReasoningFallback(current,current.reasoningFallback)
@@ -132,6 +140,12 @@ async function applyReasoning(current){
  await store(current,'正在切换网页推理程度：'+current.reasoningEffort);
  const verifying=current.reasoningVerify,fallback=current.reasoningFallback;
  const reasoning=await page(current.tabId,'reasoning',current);
+ if(reasoning.selection){
+  if(!validWorkSelection(current,reasoning.selection)
+   ||verifying&&!['kind','tier','total','label','model'].every(key=>reasoning.selection[key]===current.reasoningSelection?.[key]))
+   throw Error('工作网页强度档位确认信息无效；本次未提交');
+  current.reasoningSelection=reasoning.selection;
+ }
  if(reasoning.verify){
   if(reasoning.fallback){
    if(!validReasoningFallback(current,reasoning.fallback))throw Error('网页推理程度降级信息无效；本次未提交');
@@ -145,7 +159,8 @@ async function applyReasoning(current){
   &&reasoning.level===fallback.level))throw Error('网页推理程度与任务不一致；本次未提交');
  if(reasoning.level===current.reasoningEffort)delete current.reasoningFallback;
  current.reasoningApplied=reasoning.level;current.phase='opening';
- await store(current,current.reasoningFallback?'网页 Pro 暂不可用，已确认使用当前最高推理程度：'+reasoning.level:
+ await store(current,current.reasoningSelection?'网页工作强度已确认：第 '+current.reasoningSelection.tier+'/'+current.reasoningSelection.total+' 档（'+current.reasoningSelection.label+'）':
+  current.reasoningFallback?'网页 Pro 暂不可用，已确认使用当前最高推理程度：'+reasoning.level:
   '网页推理程度已确认：'+reasoning.level);
 }
 async function applySkill(current){
@@ -206,6 +221,26 @@ async function restoreSkillFocus(current){
  delete current.skillFocusStarted;delete current.skillPreviousTab;
  delete current.skillWindowFocus;
 }
+async function focusReplyResources(current){
+ current.resourceFocusTried=true;
+ const tab=await chrome.tabs.get(current.tabId);
+ if(tab.active===false&&Number.isInteger(tab.windowId)){
+  const [previous]=await chrome.tabs.query({active:true,windowId:tab.windowId});
+  current.resourcePreviousTab=previous?.id;
+  await store(current,'正在激活网页以加载回复文件');
+  await chrome.tabs.update(current.tabId,{active:true});
+ }else await store(current,'正在等待回复文件加载');
+}
+async function restoreResourceFocus(current){
+ if(!current?.resourcePreviousTab)return;
+ const tab=await chrome.tabs.get(current.tabId).catch(()=>null);
+ if(tab?.active&&current.resourcePreviousTab!==current.tabId)
+  await chrome.tabs.update(current.resourcePreviousTab,{active:true}).catch(()=>{});
+ delete current.resourcePreviousTab;
+}
+async function restoreTaskFocus(current){
+ await restoreSkillFocus(current);await restoreResourceFocus(current);
+}
 async function tick(){
  if(ticking)return;ticking=true;
  let current;
@@ -215,7 +250,7 @@ async function tick(){
   const stored=await chrome.storage.local.get(['current','draft','drafts','status']);
   current=stored.current;
   if(!remote.job){
-   await restoreSkillFocus(current);
+   await restoreTaskFocus(current);
    // A completed/orphaned task is never resubmitted, even after service restarts.
    if(current?.tabId&&current.sentAt)await page(current.tabId,'stop',current).catch(()=>{});
    const idleStatus='已连接本机 Koishi，等待任务';
@@ -230,7 +265,7 @@ async function tick(){
    await api('/failure',{id:task.id,message:'任务已取消，未提交网页'});return;
   }
   if(!current || current.id!==task.id){
-   await restoreSkillFocus(current);
+   await restoreTaskFocus(current);
    if(current?.tabId&&current.sentAt)await page(current.tabId,'stop',current).catch(()=>{});
    const tab=await chrome.tabs.create({url:task.threadId?'https://chatgpt.com/c/'+task.threadId:'https://chatgpt.com/',active:false});
    current={...task,mode:requestedMode,tabId:tab.id,phase:'opening',openedAt:Date.now(),hasImages:!!(task.images&&task.images.length),
@@ -242,7 +277,7 @@ async function tick(){
   if(current.mode!==requestedMode)throw Error('网页任务模式已变化；本次未提交');
   if(current.phase==='failing'){await returnFailure(current);return;}
   if(task.cancelled){
-   await restoreSkillFocus(current);
+   await restoreTaskFocus(current);
    if(!current.sentAt){await api('/failure',{id:task.id,message:'任务已取消，未提交网页'});await store(null,'任务已取消');return;}
    await page(current.tabId,'stop',current);
    const stopped=await page(current.tabId,'inspect',current);
@@ -265,8 +300,8 @@ async function tick(){
   if(current.phase==='opening'){
    if(Date.now()-(current.openingStartedAt||current.openedAt)>90000)throw Error('ChatGPT 页面加载超时，会话未能准备就绪；本次未提交');
    // 续聊时页面必须落到同一个 thread 上。地址被重定向走（会话被删除、链接失效）时
-   // info.threadId 会变空，继续等只会一路空耗到桥接超时，所以这里明确失败：桥接收到
-   // 这个原因会解绑失效编号，下一条消息自动开一个新会话。
+   // info.threadId 会变空，继续等只会一路空耗到桥接超时。上报尚未提交的失败，
+   // 让连接器解绑失效编号，在新会话中自动恢复同一条消息一次。
    if(current.threadId && info.threadId!==current.threadId){
     if(Date.now()-current.openedAt>15000)throw Error('ChatGPT 网页会话已不存在或无法打开');
     return;
@@ -391,6 +426,8 @@ async function tick(){
    current.phase='waiting';await store(current,'ChatGPT 正在生成回复');
   }
   if(info.userChanged)throw Error('网页出现其他用户轮次，为避免回传错误回复，已停止读取本轮');
+  if(!current.submittedConfirmed&&info.submitted&&info.textMatched===false)
+   throw Error('网页用户轮次与本次消息不匹配，已停止读取本轮');
   if(!info.submitted){if(Date.now()-current.sentAt>20000)throw Error('消息未出现在专用标签页上，未取得本轮回复');return;}
   await saveDraft(null);
   if(!current.submittedConfirmed){
@@ -404,7 +441,8 @@ async function tick(){
    &&!(current.assistantId&&info.assistantId===current.assistantId)));
   const busy=!!info.stopping||/正在生成|生成中|正在创建|正在思考|正在调用|Generating|Thinking|Creating image/i.test(info.busyText);
   const empty=!info.replyLength && !info.images;
-  const pendingImage=info.imageLoading || info.pendingGallery || (info.gallery && !info.images);
+  const pendingImage=info.imageLoading || info.pendingGallery || info.pendingMedia || (info.gallery && !info.images);
+  if(!info.pendingMedia)await restoreResourceFocus(current);
   observeReply(current,info,{ownsReply,busy,empty,pendingImage,waited});
   await store(current,info.stopping||busy||empty||pendingImage?'ChatGPT 正在生成回复':'正在等待网页回复结束');
   if(info.threadId){
@@ -416,6 +454,7 @@ async function tick(){
     assistantId:info.assistantId||'',replyBlocks:info.replyBlocks,replyBounded:info.replyBounded,
     ...(current.reasoningEffort?{reasoningEffort:current.reasoningEffort,reasoningApplied:current.reasoningApplied}:{}),
     ...(current.reasoningFallback?{reasoningFallback:current.reasoningFallback}:{}),
+    ...(current.reasoningSelection?{reasoningSelection:current.reasoningSelection}:{}),
     ...(current.skill?{skillRequested:current.skill.name,skillApplied:current.skillApplied}:{}),
    },timing:current.timing});
    if(!current.threadId){current.threadId=info.threadId;await store(current,'已绑定本轮 ChatGPT 网页会话');}
@@ -443,8 +482,9 @@ async function tick(){
   // check discarded that valid result (job d4a2a235d1c0). At the cap, stale busy
   // wording is ignored and the normal signature-stability check decides instead.
   if(waited>240000 && (empty||pendingImage))throw Object.assign(
-   Error(info.gallery&&!info.images?'等待网页出图超时，未检测到本轮图片':'等待网页回复超时，未读取到内容'),
+   Error(info.pendingMedia?'等待回复文件加载超时，未读取到完整图片或文件':info.gallery&&!info.images?'等待网页出图超时，未检测到本轮图片':'等待网页回复超时，未读取到内容'),
    {probe:info.probe});
+  if(info.pendingMedia&&!info.stopping&&!current.resourceFocusTried){await focusReplyResources(current);return;}
   if((busy&&waited<=240000)||empty||pendingImage){current.stableAt=Date.now();await store(current,'ChatGPT 正在生成回复');return;}
   if(current.lastSignature!==info.replySignature){current.lastSignature=info.replySignature;current.stableAt=Date.now();await store(current,'正在等待网页回复结束');return;}
   if(Date.now()-current.stableAt<3000)return;
@@ -452,6 +492,7 @@ async function tick(){
   await store(current,'正在读取网页完整回复');
   await api('/progress',{id:task.id,threadId:info.threadId,phase:'reading',timing:current.timing});
   const reply=await page(current.tabId,'read',current);
+  if(reply.pending){current.stableAt=Date.now();current.timing.waitReason='resource-loading';await store(current,'正在等待回复文件加载');return;}
   current.timing.readFinishedAt=Date.now();
   if(!reply.segments||!reply.segments.length)throw Object.assign(Error('网页已结束回答，但没有读取到可回传的内容'),{probe:reply.probe});
   current.phase='returning';current.reply={...reply,threadId:reply.threadId||info.threadId};
@@ -468,9 +509,10 @@ async function tick(){
    try{
     if(!current.failure){
      if(!err.probe)err.probe=await page(current.tabId,'probe',current).catch(()=>undefined);
-     await restoreSkillFocus(current);
+     await restoreTaskFocus(current);
      const phase=current.phase;
-     current.failure={message,probe:{...err.probe,timing:timings(current)}};current.phase='failing';
+     current.failure={message,beforeSubmission:phase==='opening'&&!current.sentAt&&!current.attachSent&&!current.submittedConfirmed,
+      probe:{...err.probe,timing:timings(current)}};current.phase='failing';
      await chrome.storage.local.set({current,lastFailure:{id:current.id,tabId:current.tabId,threadId:current.threadId||'',phase,
       recoveryCount:current.recoveryCount||0,message,at:Date.now()}});
     }

@@ -33,6 +33,17 @@ async function fixture(t, handler, options = {}) {
   return { root, requests, bridge, job };
 }
 
+test('plain text without presets or skills must fit the local context budget',async t=>{
+ const {bridge,job,requests}=await fixture(t,null,{historyChars:1500});
+ const task=job('plain-overflow',{input:[{type:'text',text:'x'.repeat(1800)}]});
+ await assert.rejects(bridge.run(task),error=>error.code==='lmstudio_context');
+ assert.equal(requests.length,0);
+ assert.equal(bridge.history(task).turns.length,0);
+ assert.equal(fs.existsSync(path.join(task.dir,'result.json')),false);
+ const fits=job('plain-boundary',{input:[{type:'text',text:'x'.repeat(1500)}]});
+ await bridge.run(fits);assert.equal(requests.length,1);
+});
+
 test('model selection excludes embeddings, validates requested models and requires a choice when ambiguous', async t => {
   const { bridge } = await fixture(t);
   assert.equal(await bridge.resolveModel(), 'local-chat');
@@ -83,8 +94,9 @@ test('history budget drops whole pairs and retention does not depend on task fil
   await bridge.run(job('bbbbbbbbbbbb', { input: [{ type: 'text', text: '第二轮' }] }));
   await bridge.run(job('cccccccccccc', { input: [{ type: 'text', text: '第三轮' }] }));
   assert.deepEqual(requests.at(-1).body.messages.map(m => m.content), ['第二轮', '本地回复', '第三轮']);
-  bridge.historyChars = 1;
-  await bridge.run(job('dddddddddddd'));
+  const latest = job('dddddddddddd');
+  bridge.historyChars = latest.input[0].text.length;
+  await bridge.run(latest);
   assert.equal(requests.at(-1).body.messages.length, 1);
 });
 
@@ -308,7 +320,8 @@ test('queue recovers an LM Studio receipt after restart without re-generating', 
   job.status = 'running'; queue.save(job);
   const rebooted = new JobQueue(path.join(root, 'jobs'), () => { throw Error('must never re-submit'); });
   assert.equal(rebooted.jobs[0].status, 'ready');
-  assert.deepEqual(rebooted.jobs[0].output, [{ type: 'text', text: '本地回复' }]);
-  assert.equal(rebooted.jobs[0].model, 'local-chat');
+  const restored = rebooted.find(job.id, job.owner, job.conversation);
+  assert.deepEqual(restored.output, [{ type: 'text', text: '本地回复' }]);
+  assert.equal(restored.model, 'local-chat');
   assert.equal(requests.length, 1);
 });

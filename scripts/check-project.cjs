@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { spawnSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
 function sources(dir) {
@@ -14,6 +15,11 @@ function sources(dir) {
 
 const files = ['src', 'browser-extension', 'scripts', 'test'].flatMap(dir => sources(path.join(root, dir)));
 for (const file of files) new vm.Script(fs.readFileSync(file, 'utf8'), { filename: path.relative(root, file) });
+const clientFile = path.join(root, 'client', 'index.js');
+const clientCheck = spawnSync(process.execPath, ['--input-type=module', '--check'], {
+  input: fs.readFileSync(clientFile, 'utf8'), encoding: 'utf8',
+});
+if (clientCheck.status !== 0) throw Error('控制台入口语法无效：' + clientCheck.stderr);
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'browser-extension/manifest.json')));
 if (pkg.version !== manifest.version) throw Error('插件与扩展版本不一致');

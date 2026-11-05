@@ -1,0 +1,44 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { extensionPackage, exportExtension } = require('../lib/extension-package.cjs');
+
+function consoleEntry(packageRoot, baseDir) {
+  // Keep a node_modules path for Console's static-file policy when a developer
+  // linked this checkout into an instance; normal market installs use __dirname.
+  for (const name of ['koishi-plugin-chatgpt-bridge', 'koishi-plugin-codex-image-local']) {
+    const installed = path.join(baseDir, 'node_modules', name);
+    try {
+      if (fs.realpathSync(installed) === fs.realpathSync(packageRoot)) return path.join(installed, 'client');
+    } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  }
+  return path.join(packageRoot, 'client');
+}
+
+function registerOnboarding(ctx, { web, version, baseDir, packageRoot = path.join(__dirname, '..', '..') }) {
+  // Headless installations keep working; Console can also be enabled later.
+  return ctx.inject?.(['console'], scope => {
+    const ready = async () => {
+      await web.ready;
+      if (web.closed) throw Error('插件已停用，请启用后重新打开安装向导。');
+    };
+    scope.console.addEntry(consoleEntry(packageRoot, baseDir));
+    scope.console.addListener('chatgpt-bridge/setup', async () => {
+      await ready();
+      const health = web.health();
+      return { version, bridgeUrl: `http://127.0.0.1:${web.port}`, browserOnline: health.online, busy: health.busy };
+    }, { authority: 4 });
+    scope.console.addListener('chatgpt-bridge/download-extension', async () => {
+      await ready();
+      const archive = extensionPackage({ packageRoot, version, port: web.port, token: web.token });
+      return { filename: archive.filename, base64: archive.bytes.toString('base64') };
+    }, { authority: 4 });
+    scope.console.addListener('chatgpt-bridge/export-extension', async () => {
+      await ready();
+      return exportExtension({ packageRoot, version, port: web.port, token: web.token,
+        outputDir: path.join(web.root, 'browser-extension') });
+    }, { authority: 4 });
+  });
+}
+
+module.exports = { registerOnboarding };

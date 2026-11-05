@@ -1,5 +1,5 @@
 'use strict';
-// 生成 Chrome 扩展需要的本机配置（桥接地址 + 令牌）。
+// 生成 Chrome / Edge 扩展需要的本机配置（桥接地址 + 令牌）。
 // 令牌与 Koishi 插件共用 data/web-bridge-token，因此重启 Koishi 不会失效，
 // 也不需要重跑本脚本；只有在令牌文件被删除后才需要重新执行。
 //
@@ -7,22 +7,26 @@
 // 端口需与 koishi.yml 里的 webBridgePort 一致，默认 5141。
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomBytes } = require('node:crypto');
+const { bridgeToken } = require('../src/lib/bridge-token.cjs');
+const { writeAtomic } = require('../src/lib/state.cjs');
 
-function setup({ projectRoot = path.join(__dirname, '..'), port = 5141, dataDir } = {}) {
+function validatePort(port) {
   port = Number(port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('端口必须是 1–65535 的整数');
+  return port;
+}
+
+function setup({ projectRoot = path.join(__dirname, '..'), port = 5141, dataDir, extensionDir } = {}) {
+  port = validatePort(port);
   // Use the same directory as the plugin; a relocated Koishi install must not
   // silently create a second token in the default project directory.
   const root = dataDir ? path.resolve(dataDir) : path.join(projectRoot, 'data');
-  const target = path.join(projectRoot, 'browser-extension', 'config.js');
+  const target = path.join(extensionDir || path.join(projectRoot, 'browser-extension'), 'config.js');
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const tokenFile = path.join(root, 'web-bridge-token');
-  if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, randomBytes(32).toString('hex'), { mode: 0o600 });
-  const token = fs.readFileSync(tokenFile, 'utf8').trim();
-  if (!token) throw Error('桥接令牌文件为空，请检查 dataDir/web-bridge-token');
+  const token = bridgeToken(root);
   const config = { url: `http://127.0.0.1:${port}`, token };
-  fs.writeFileSync(target, `const BRIDGE = ${JSON.stringify(config)};\n`, { mode: 0o600 });
+  writeAtomic(target, `const BRIDGE = ${JSON.stringify(config)};\n`);
   return { target, tokenFile, url: config.url };
 }
 
@@ -38,4 +42,4 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-module.exports = { setup };
+module.exports = { setup, validatePort };
