@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { extensionPackage } = require('../lib/extension-package.cjs');
+const { extensionPackage, exportExtension } = require('../lib/extension-package.cjs');
 
 function consoleEntry(packageRoot, baseDir) {
   // Keep a node_modules path for Console's static-file policy when a developer
@@ -32,6 +32,11 @@ function registerOnboarding(ctx, { web, version, baseDir, packageRoot = path.joi
       await ready();
       const archive = extensionPackage({ packageRoot, version, port: web.port, token: web.token });
       return { filename: archive.filename, base64: archive.bytes.toString('base64') };
+    }, { authority: 4 });
+    scope.console.addListener('chatgpt-bridge/export-extension', async () => {
+      await ready();
+      return exportExtension({ packageRoot, version, port: web.port, token: web.token,
+        outputDir: path.join(web.root, 'browser-extension') });
     }, { authority: 4 });
   });
 }

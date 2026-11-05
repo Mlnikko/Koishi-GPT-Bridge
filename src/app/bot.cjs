@@ -161,7 +161,7 @@ function createBot(config, { chats, presets, skills, preferences, web, local, lo
       try {
         await web.ready;
         const health = web.health();
-        connection = '桥接 ' + health.pluginVersion + '；浏览器' + (health.online ? '已连接' : '未连接，请检查 Chrome 扩展');
+        connection = '桥接 ' + health.pluginVersion + '；浏览器' + (health.online ? '已连接' : '未连接，请检查浏览器扩展');
       } catch { connection = '本机桥接未启动，请检查端口并重启实例'; }
     }
     return textMessage('当前模式：' + modeLabel(chat) + '\n' + connection

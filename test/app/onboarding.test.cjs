@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { unzipSync } = require('fflate');
 const { registerOnboarding } = require('../../src/app/onboarding.cjs');
-const { extensionPackage } = require('../../src/lib/extension-package.cjs');
+const { extensionPackage, exportExtension } = require('../../src/lib/extension-package.cjs');
 const { WebBridge } = require('../../src/bridge/web-bridge.cjs');
 const { version } = require('../../package.json');
 
@@ -71,6 +71,60 @@ test('each instance produces only its own pairing configuration and rejects stal
   }
   first.web.close();
   await assert.rejects(download(first), /插件已停用/);
+  await assert.rejects(first.listeners.get('chatgpt-bridge/export-extension').callback(), /插件已停用/);
+});
+
+test('Desktop export produces a paired folder in the running dataDir without a browser download', async t => {
+  const { web, root, listeners } = fixture(t);
+  const tokenFile = path.join(web.root, 'web-bridge-token');
+  const original = fs.readFileSync(tokenFile);
+  const listener = listeners.get('chatgpt-bridge/export-extension');
+  assert.equal(listener.access.authority, 4);
+  const result = await listener.callback({ outputDir: path.join(root, 'ignored'), port: 123 });
+  assert.deepEqual(result, { outputDir: path.join(web.root, 'browser-extension') });
+  const config = JSON.parse(vm.runInNewContext(fs.readFileSync(path.join(result.outputDir, 'config.js'), 'utf8') + '\nJSON.stringify(BRIDGE)'));
+  assert.deepEqual(config, { url: `http://127.0.0.1:${web.port}`, token: web.token });
+  assert.ok(!JSON.stringify(result).includes(web.token));
+  const archive = await listeners.get('chatgpt-bridge/download-extension').callback();
+  for (const [name, bytes] of Object.entries(unzipSync(Buffer.from(archive.base64, 'base64'))))
+    assert.deepEqual(fs.readFileSync(path.join(result.outputDir, name)), Buffer.from(bytes));
+  assert.deepEqual(await listener.callback(), result, 'the managed directory can be regenerated');
+  assert.deepEqual(fs.readFileSync(tokenFile), original);
+  assert.equal(fs.existsSync(path.join(root, 'ignored')), false, 'RPC parameters cannot select another directory');
+});
+
+test('Desktop export leaves unrelated directories and symlink targets untouched', async t => {
+  const { web, root, listeners } = fixture(t);
+  const output = path.join(web.root, 'browser-extension');
+  const exportFolder = () => listeners.get('chatgpt-bridge/export-extension').callback();
+  fs.mkdirSync(output);
+  fs.writeFileSync(path.join(output, 'keep.txt'), 'keep');
+  await assert.rejects(exportFolder(), /已有其他文件/);
+  assert.equal(fs.readFileSync(path.join(output, 'keep.txt'), 'utf8'), 'keep');
+  fs.rmSync(output, { recursive: true });
+  const other = path.join(root, 'other');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, 'keep.txt'), 'keep');
+  fs.symlinkSync(other, output, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(exportFolder(), /普通目录/);
+  assert.deepEqual(fs.readdirSync(other), ['keep.txt']);
+});
+
+test('a failed Desktop export restores the previous extension and keeps pairing intact', async t => {
+  const { web, listeners } = fixture(t);
+  const exportFolder = () => listeners.get('chatgpt-bridge/export-extension').callback();
+  const { outputDir } = await exportFolder();
+  const before = fs.readFileSync(path.join(outputDir, 'config.js'));
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (path.basename(from).startsWith('.bridge-extension-') && to === outputDir)
+      throw Object.assign(Error('simulated Windows file lock'), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  await assert.rejects(exportFolder(), /simulated Windows file lock/);
+  assert.deepEqual(fs.readFileSync(path.join(outputDir, 'config.js')), before);
+  assert.equal(fs.readFileSync(path.join(web.root, 'web-bridge-token'), 'utf8').trim(), web.token);
+  assert.deepEqual(fs.readdirSync(web.root).filter(name => name.startsWith('.bridge-extension-') || name.includes('.previous-')), []);
 });
 
 test('extension download ignores a developer config.js and other files in the package', t => {
@@ -86,6 +140,10 @@ test('extension download ignores a developer config.js and other files in the pa
   assert.throws(() => extensionPackage({ packageRoot: root, version, port: 0, token: 'a'.repeat(64) }), /尚未就绪/);
   assert.throws(() => extensionPackage({ packageRoot: root, version, port: 5142, token: '' }), /配对信息无效/);
   assert.throws(() => extensionPackage({ packageRoot: root, version: '999.0.0', port: 5142, token: 'a'.repeat(64) }), /版本不一致/);
+  const outputDir = path.join(root, 'export');
+  exportExtension({ packageRoot: root, version, port: 5142, token: 'a'.repeat(64), outputDir });
+  assert.ok(!fs.readdirSync(outputDir).includes('private-file.txt'));
+  assert.ok(!fs.readFileSync(path.join(outputDir, 'config.js')).includes('DEVELOPER_SECRET'));
 });
 
 test('onboarding remains optional when no console service is available', () => {

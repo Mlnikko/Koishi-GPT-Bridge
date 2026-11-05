@@ -17,10 +17,10 @@ if(!configurationError){
 let ticking=false;
 async function page(tabId,op,job){
  const tab=await chrome.tabs.get(tabId);
- // tabs.create() can briefly report about:blank/newtab while Chrome is
+ // tabs.create() can briefly report about:blank/newtab while Chrome or Edge is
  // navigating to ChatGPT. Treat that short transition as loading; only fail
  // once the page has settled on a different origin.
- if(!tab.url || tab.url==='about:blank' || tab.url.startsWith('chrome://newtab')) {
+ if(!tab.url || tab.url==='about:blank' || /^(?:chrome|edge):\/\/newtab\/?(?:[?#].*)?$/.test(tab.url)) {
   if(job.phase==='opening' && Date.now()-job.openedAt<60000) return {loading:true};
   throw Error('ChatGPT 专用标签页加载超时，请检查网络和登录状态');
  }

@@ -67,9 +67,12 @@ async function verifyConsole(app, local, dataDir, token, bridgePort) {
       clearTimeout(timer); socket.close(); resolve(message.body);
     });
   });
-  const limited = await rpc('chatgpt-bridge/download-extension', 'limited');
-  assert.equal(limited.error, 'unauthorized');
-  assert.equal(limited.value, undefined);
+  for (const type of ['chatgpt-bridge/download-extension', 'chatgpt-bridge/export-extension']) {
+    const limited = await rpc(type, 'limited');
+    assert.equal(limited.error, 'unauthorized');
+    assert.equal(limited.value, undefined);
+  }
+  assert.equal(fs.existsSync(path.join(dataDir, 'browser-extension')), false, '无权限请求不得生成扩展文件夹');
   const status = await rpc('chatgpt-bridge/setup');
   assert.equal(status.value.version, pkg.version);
   assert.ok(!JSON.stringify(status).includes(token));
@@ -79,6 +82,12 @@ async function verifyConsole(app, local, dataDir, token, bridgePort) {
   const paired = JSON.parse(vm.runInNewContext(Buffer.from(files['config.js']).toString() + '\nJSON.stringify(BRIDGE)'));
   assert.deepEqual(paired, { url: `http://127.0.0.1:${bridgePort}`, token });
   assert.equal(JSON.parse(Buffer.from(files['manifest.json'])).version, pkg.version);
+  const exported = await rpc('chatgpt-bridge/export-extension');
+  assert.ok(!exported.error, exported.error);
+  assert.deepEqual(exported.value, { outputDir: path.join(dataDir, 'browser-extension') });
+  assert.ok(!JSON.stringify(exported).includes(token));
+  for (const [name, bytes] of Object.entries(files))
+    assert.deepEqual(fs.readFileSync(path.join(exported.value.outputDir, name)), Buffer.from(bytes));
   assert.equal(fs.readFileSync(path.join(dataDir, 'web-bridge-token'), 'utf8').trim(), token);
 }
 
@@ -194,7 +203,7 @@ async function verify() {
       files: files.length, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
       checks: ['npm tarball install', 'Koishi schema and plugin lifecycle', 'instance data directory',
         'loopback health endpoint', 'extension CLI pairing and version', 'npx explicit package and both binaries',
-        'console setup entry with custom uiPath', 'console paired ZIP download', 'console administrator boundary',
+        'console setup entry with custom uiPath', 'console paired ZIP download', 'Desktop paired folder export', 'console administrator boundary',
         'standalone npx tarball from empty cwd', 'wrong cwd fails without creating pairing data', 'doctor',
         'packaged documentation links', 'no local data in package'],
       liveBrowserOrQQTested: false };

@@ -6,15 +6,24 @@ async function pageStep(operation,job){
  if(requestedMode==='chat'&&job.skill)throw Error('聊天模式不调用技能；本次未提交');
  const buttons=()=>Array.from(document.querySelectorAll('button'));
  const byLabel=labels=>buttons().find(b=>labels.includes(b.getAttribute('aria-label')||'') || labels.includes(b.innerText.trim()));
+ const visible=node=>{
+  if(node.closest?.('[hidden], [aria-hidden="true"], [inert]'))return false;
+  if(typeof node.getClientRects==='function'&&!node.getClientRects().length)return false;
+  if(typeof getComputedStyle==='function'){
+   const style=getComputedStyle(node);
+   if(style.visibility==='hidden'||style.visibility==='collapse'||style.display==='none')return false;
+  }
+  return true;
+ };
  const roles=role=>{
   // An image-only user message has no text bubble. Include its bounded search
   // unit in DOM order, deduplicating wrappers and nested text/role anchors.
   if(role==='user'){
-   const nodes=Array.from(document.querySelectorAll('[data-user-message-bubble], [data-chatgpt-search-unit-key$=":user"], [data-content-search-unit-key$=":user"], [data-message-author-role="user"], [data-conversation-role="user"]'));
+   const nodes=Array.from(document.querySelectorAll('[data-user-message-bubble], [data-chatgpt-search-unit-key$=":user"], [data-content-search-unit-key$=":user"], [data-message-author-role="user"], [data-conversation-role="user"]')).filter(visible);
    return nodes.filter(node=>!nodes.some(parent=>parent!==node&&parent.contains?.(node)));
   }
-  const primary=Array.from(document.querySelectorAll(`[data-conversation-role="${role}"]`));
-  return primary.length?primary:Array.from(document.querySelectorAll(`[data-message-author-role="${role}"]`));
+  const primary=Array.from(document.querySelectorAll(`[data-conversation-role="${role}"]`)).filter(visible);
+  return primary.length?primary:Array.from(document.querySelectorAll(`[data-message-author-role="${role}"]`)).filter(visible);
  };
  const turn=node=>{
   if(!node)return null;
@@ -40,11 +49,17 @@ async function pageStep(operation,job){
  };
  // A reply may consist of a generated-image block plus a separate, empty final
  // assistant block. Keep all reply blocks after the latest user bubble.
+ const collectionSelector='[role="group"][aria-label="生成的图像"], [role="group"][aria-label="Generated images" i]';
  const roots=userAnchor?assistant.filter(node=>after(node,userAnchor)).map(turn):[lastAssistant].filter(Boolean);
  if(userAnchor){
-  for(const gallery of Array.from(document.querySelectorAll('[data-testid*="generated-image-gallery" i]'))){
-   if(after(gallery,userAnchor)&&!gallery.closest?.('form, nav, aside, header, [role="dialog"]')
-    &&!user.some(node=>node.contains?.(gallery)))roots.push(gallery);
+  for(const gallery of Array.from(document.querySelectorAll('[data-testid*="generated-image-gallery" i], '+collectionSelector))){
+   if(after(gallery,userAnchor)&&visible(gallery)&&!gallery.closest?.('form, nav, aside, header, [role="dialog"]')
+    &&!user.some(node=>node.contains?.(gallery))){
+    // A switcher is a sibling of the large preview. Keep their shared message
+    // carrier, without lifting a wrapper that also contains the user's input.
+    const owner=gallery.closest?.('[data-chatgpt-search-message-ids], [data-chatgpt-selection-message-id]');
+    roots.push(owner&&after(owner,userAnchor)&&!user.some(node=>owner.contains?.(node))?owner:gallery);
+   }
   }
  }
  const uniqueRoots=[...new Set(roots)].filter(Boolean);
@@ -52,15 +67,6 @@ async function pageStep(operation,job){
   .sort((a,b)=>(order.get(a)||0)-(order.get(b)||0));
  // A generated writing block is editable too. Resolve by structure, never by
  // text length, document order, or whichever textbox happens to have focus.
- const visible=node=>{
-  if(node.closest?.('[hidden], [aria-hidden="true"], [inert]'))return false;
-  if(typeof node.getClientRects==='function'&&!node.getClientRects().length)return false;
-  if(typeof getComputedStyle==='function'){
-   const style=getComputedStyle(node);
-   if(style.visibility==='hidden'||style.visibility==='collapse'||style.display==='none')return false;
-  }
-  return true;
- };
  const historySelector='[data-testid^="conversation-turn"], [data-message-author-role], [data-content-search-unit-key], [data-chatgpt-search-unit-key], [data-chatgpt-selection-message-id], [data-dil-message-id], [class*="writing-block"], [data-testid*="canvas" i]';
  const exclusion=node=>!visible(node)?'hidden':node.closest?.(historySelector)?'reply-or-history':
   node.closest?.('nav, aside, [role="dialog"], [aria-modal="true"]')?'outside-chat':
@@ -347,6 +353,25 @@ const inUserTurn=img=>!!userScopes.at(-1)?.contains?.(img);
 // blocks or an explicit generated gallery after this turn's user message.
 const replyImages=()=>[...new Set(replyRoots.flatMap(root=>Array.from(root.querySelectorAll?.('img')||[])))]
  .filter(img=>(!userAnchor||after(img,userAnchor))&&looksGenerated(img)&&!inUserTurn(img)&&!insideUser(img));
+// The switcher's visually small thumbnails use full-resolution originals.
+// Read that ordered set once; the large preview duplicates whichever member
+// is selected, and its selection must not change the forwarded image order.
+const imageCollections=[...new Set(replyRoots.flatMap(root=>[
+ ...(root.getAttribute?.('role')==='group'&&/^(?:生成的图像|Generated images)$/i.test(root.getAttribute('aria-label')||'')?[root]:[]),
+ ...Array.from(root.querySelectorAll?.(collectionSelector)||[]),
+]))].filter(group=>visible(group)&&!insideUser(group)).map(group=>({
+ group,container:group.parentElement,
+ members:Array.from(group.querySelectorAll('button')).map(button=>({button,
+  index:Number(/^(?:显示生成的图像|Show generated image)\s+(\d+)$/i.exec(button.getAttribute('aria-label')||'')?.[1]),
+  image:button.querySelector('img'),
+ })).filter(item=>item.index>0).sort((a,b)=>a.index-b.index),
+})).filter(collection=>collection.members.length);
+const collectionFor=node=>imageCollections.find(collection=>collection.group.contains?.(node))
+ ||imageCollections.find(collection=>collection.container?.contains?.(node)
+  &&collection.members.some(item=>source(item.image)===source(node)));
+const pendingCollection=collection=>collection.members.some((item,index)=>item.index!==index+1
+ ||!looksGenerated(item.image)||item.image.complete===false)
+ ||new Set(collection.members.map(item=>source(item.image))).size!==collection.members.length;
 // Generated files can be anchors, or the new renderer's span[role=link]
 // without an href. Only raster files inside this reply are eligible.
 const referencedFiles=new Set();
@@ -422,7 +447,7 @@ const tableText=table=>Array.from(table.querySelectorAll?.('tr')||[])
 // DOM → ordered segments. Images appear in document order, which is the order
 // they are read in and therefore the order they must be sent back to QQ in.
 const serializeReply=()=>{
- const segments=[],images=[],fileKeys=new Set();
+ const segments=[],images=[],fileKeys=new Set(),collections=new Set();
  const pushFile=node=>{
   const info=fileInfo(node);if(!info)return false;
   if(!fileKeys.has(info.key)){
@@ -430,7 +455,18 @@ const serializeReply=()=>{
   }
   return true;
  };
- const pushImage=img=>{
+ const pushImage=(img,member=false)=>{
+  const collection=!member&&collectionFor(img);
+  if(collection){
+   if(collections.has(collection))return;
+   collections.add(collection);
+   const sources=new Set();
+   for(const {image} of collection.members){
+    const key=source(image);if(!key||sources.has(key))continue;
+    sources.add(key);pushImage(image,true);
+   }
+   return;
+  }
   if((userAnchor&&!after(img,userAnchor))||!looksGenerated(img)||inUserTurn(img)||insideUser(img)||images.includes(img))return;
   segments.push({type:'image',asset:images.length,mime:'image/png'});
   images.push(img);
@@ -656,6 +692,9 @@ const probeDom=()=>({
  baselineUsers:job.userBaseline,baselineAssistants:job.baseline,assistantId,baselineAssistantId:job.assistantId||'',
  replyRoots:replyRoots.map(root=>({tag:root.tagName,id:messageId(root),key:root.getAttribute?.('data-content-search-unit-key'),
   images:root.querySelectorAll?.('img').length||0,chars:String(root.innerText||'').length})),
+ imageCollections:imageCollections.map(collection=>({count:collection.members.length,pending:pendingCollection(collection),
+  members:collection.members.map(item=>({index:item.index,width:Number(item.image?.naturalWidth)||0,
+   height:Number(item.image?.naturalHeight)||0,complete:item.image?.complete!==false}))})),
  roleNodes:Array.from(document.querySelectorAll('[data-message-author-role],[data-conversation-role]')).slice(0,20)
   .map(el=>el.tagName.toLowerCase()+'@'+(el.getAttribute('data-message-author-role')||el.getAttribute('data-conversation-role')||'')),
  images:Array.from(document.querySelectorAll('img')).slice(0,20).map(img=>({
@@ -665,7 +704,7 @@ const probeDom=()=>({
   w:Number(img.naturalWidth)||0,h:Number(img.naturalHeight)||0,complete:img.complete!==false,
   inUser:insideUser(img),inUserTurn:inUserTurn(img),inReplyTurn:inReplyTurn(img),
   chrome:isChrome(img),chromeReason:chromeReason(img),gallery:!!img.closest?.('[data-testid*="generated-image" i]'),
-  picked:replyImages().includes(img),ancestors:ancestorChain(img)})),
+  picked:images.includes(img),candidate:replyImages().includes(img),ancestors:ancestorChain(img)})),
  assistantHtml:String(lastAssistant?.outerHTML||'').slice(0,2500)});
  // Attachments are counted inside the composer only, so conversation images are
  // never mistaken for a reference image that is still uploading.
@@ -695,12 +734,13 @@ const probeDom=()=>({
   ...(root.getAttribute?.('data-testid')?.includes('generated-image-gallery')?[root]:[]),
   ...Array.from(root.querySelectorAll?.('[data-testid*="generated-image-gallery" i]')||[]),
  ]))].filter(visible);
- const gallery=galleries.length>0;
- const pendingGallery=galleries.some(root=>!Array.from(root.querySelectorAll('img')).some(img=>images.includes(img)&&img.complete!==false));
+ const gallery=galleries.length>0||imageCollections.length>0;
+ const pendingGallery=imageCollections.some(pendingCollection)||galleries.some(root=>!Array.from(root.querySelectorAll('img'))
+  .some(img=>img.complete!==false&&(images.includes(img)||images.some(image=>source(image)===source(img)))));
  // Work replaces a copy-reference placeholder with the real resource after
  // generation has stopped. Text on either side can already be stable; do not
  // commit that partial reply while its image/file is still mounting.
- const pendingMedia=replyRoots.some(root=>Array.from(root.querySelectorAll?.(
+ const pendingMedia=imageCollections.some(pendingCollection)||replyRoots.some(root=>Array.from(root.querySelectorAll?.(
   '[data-chatgpt-copy-reference] [data-loading-indicator], [data-markdown-copy="contents"] [data-loading-indicator], [data-file-reference="true"][aria-busy="true"]')||[])
   .some(node=>visible(node)&&!node.closest?.('pre, code'))||Array.from(root.querySelectorAll?.(
    '[data-chatgpt-copy-reference] img, [data-markdown-copy="contents"] img')||[])
@@ -855,7 +895,7 @@ const probeDom=()=>({
   send.click();return {clicked:true};
  }
  if(operation==='read'){
-  if(pendingMedia)return {pending:true};
+  if(pendingMedia||imageCollections.some(pendingCollection))return {pending:true};
   const requiresPreview=images.some(node=>{const file=fileInfo(node);return file&&(!file.href||file.href.startsWith('sandbox:'));});
   return {threadId,segments,imageCount:images.length,requiresPreview,assetKeys:images.map(mediaKey),probe:probeDom()};
  }

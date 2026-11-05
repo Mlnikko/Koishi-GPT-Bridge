@@ -1809,6 +1809,37 @@ test('a loading tab waits before injecting any page script',async()=>{
  assert.equal((await sandbox.page(1,'inspect',openingJob())).loading,true);
 });
 
+test('Chrome and Edge new-tab transitions wait, then inject only after reaching ChatGPT',async()=>{
+ const sandbox=sandboxOf();await wait();
+ let injected=0;
+ sandbox.chrome.scripting.executeScript=async()=>{injected++;return [{result:{editor:true}}];};
+ for(const url of ['', 'about:blank', 'chrome://newtab', 'chrome://newtab/', 'edge://newtab', 'edge://newtab/', 'edge://newtab/?source=test#top']){
+  sandbox.chrome.tabs.get=async()=>({url});
+  assert.equal((await sandbox.page(1,'inspect',openingJob())).loading,true,url);
+ }
+ assert.equal(injected,0,'never inject into a browser-owned page');
+ sandbox.chrome.tabs.get=async()=>({url:'https://chatgpt.com/c/'+THREAD,status:'complete'});
+ assert.equal((await sandbox.page(1,'inspect',openingJob())).editor,true);
+ assert.equal(injected,1);
+});
+
+test('an Edge new-tab transition has a deadline and cannot resume an already submitted task',async()=>{
+ const sandbox=sandboxOf();await wait();
+ sandbox.chrome.tabs.get=async()=>({url:'edge://newtab/'});
+ sandbox.chrome.scripting.executeScript=async()=>assert.fail('do not inject outside ChatGPT');
+ await assert.rejects(sandbox.page(1,'inspect',openingJob({openedAt:Date.now()-61000})),/加载超时/);
+ await assert.rejects(sandbox.page(1,'inspect',openingJob({phase:'waiting'})),/加载超时/);
+});
+
+test('other Edge pages and new-tab prefix lookalikes still stop the task',async()=>{
+ const sandbox=sandboxOf();await wait();
+ sandbox.chrome.scripting.executeScript=async()=>assert.fail('do not inject outside ChatGPT');
+ for(const url of ['edge://extensions','edge://settings/','edge://newtab.evil/','edge://newtab/other','chrome://newtab.evil/','https://chatgpt.com.evil/']){
+  sandbox.chrome.tabs.get=async()=>({url});
+  await assert.rejects(sandbox.page(1,'inspect',openingJob()),/已离开 ChatGPT/,url);
+ }
+});
+
 test('new conversation ID is persisted after submission and guards subsequent navigation',async()=>{
  const info={editor:true,submitted:true,threadId:THREAD,assistants:0,users:1};
  const {sandbox,storage,calls}=openingWorker(info);await wait();
@@ -2098,6 +2129,136 @@ test('one completed gallery cannot hide a second gallery still generating',async
  main.appendChild(el('div',{'data-testid':'generated-image-gallery'},[el('div',{},['generating'])]));
  const sandbox=sandboxOf({document});const info=await sandbox.pageStep('inspect',{});
  assert.equal(info.images,1);assert.equal(info.pendingGallery,true);
+});
+
+// Captured 2026-11-05: one large preview plus a sibling thumbnail switcher.
+// The switcher images carry the original 1254px blobs, including the selected
+// preview a second time. A pinned summary can also leave hidden history mirrors.
+function imageCollectionFixture({selected=1,mirror=false,english=false,pending=false}={}){
+ const document=createDocument(),main=el('main');document.body.appendChild(main);
+ const user=el('div',{'data-user-message-bubble':'','data-message-id':'collection-user'},['three shapes']);
+ main.appendChild(user);
+ const assistant=el('div',{'data-testid':'conversation-turn-1','data-message-id':'collection-reply'},[
+  el('h4',{'data-conversation-role':'assistant'}),el('p',{},['Before.']),
+ ]);
+ const group=el('div',{role:'group','aria-label':english?'Generated images':'生成的图像'});
+ const sources=[1,2,3].map(i=>'blob:https://chatgpt.com/shape-'+i);
+ const controls=sources.map((source,i)=>{
+  const button=el('button',{'aria-label':(english?'Show generated image ':'显示生成的图像 ')+(i+1),'aria-pressed':String(i===selected-1)},[
+   img(source,{width:1254,height:1254,complete:!pending||i!==2}),
+  ]);
+  group.appendChild(button);return button;
+ });
+ const large=img(sources[selected-1],{width:1254,height:1254,alt:'已生成图像 '+selected});
+ const gallery=el('div',{'data-testid':'generated-image-gallery'},[
+  el('button',{'data-testid':'generated-image-preview'},[large]),
+ ]);
+ assistant.appendChild(el('div',{'data-chatgpt-search-message-ids':'collection-reply collection-reply'},[el('div',{},[gallery,group])]));
+ assistant.appendChild(el('p',{},['After.']));main.appendChild(assistant);
+ if(mirror)main.appendChild(el('div',{hidden:'',inert:''},[
+  el('div',{'data-user-message-bubble':'','data-message-id':'collection-user'},['three shapes']),
+  el('div',{'data-testid':'conversation-turn-1-mirror'},[el('h4',{'data-conversation-role':'assistant'})]),
+ ]));
+ return {document,main,user,assistant,group,gallery,controls,large,sources};
+}
+
+for(const selected of [1,2,3])
+test('a switchable image collection returns each original once in collection order, selected '+selected,async()=>{
+ const {document,sources}=imageCollectionFixture({selected});const sandbox=sandboxOf({document});
+ const reply=await sandbox.pageStep('read',{});
+ assert.equal(reply.imageCount,3);
+ assert.deepEqual(plain(reply.assetKeys),sources);
+ assert.deepEqual(plain(reply.segments),[
+  {type:'text',text:'Before.'},...[0,1,2].map(asset=>({type:'image',asset,mime:'image/png'})),{type:'text',text:'After.'},
+ ]);
+ assert.equal((await sandbox.pageStep('inspect',{})).pendingGallery,false);
+});
+
+test('hidden mirrored history cannot move the collection behind a different user boundary',async()=>{
+ const {document,sources}=imageCollectionFixture({mirror:true});const sandbox=sandboxOf({document});
+ const info=await sandbox.pageStep('inspect',{sentText:'three shapes'});
+ assert.equal(info.users,1);assert.equal(info.assistants,1);assert.equal(info.images,3);
+ assert.deepEqual(plain((await sandbox.pageStep('read',{})).assetKeys),sources);
+});
+
+test('a collection outside the final assistant block includes its switcher and ignores older collections',async()=>{
+ const fixture=imageCollectionFixture({english:true});
+ fixture.assistant.childNodes=fixture.assistant.childNodes.filter(node=>node.getAttribute?.('data-conversation-role')!=='assistant');
+ fixture.main.appendChild(el('div',{'data-content-search-unit-key':'last:assistant'},[el('h4',{'data-conversation-role':'assistant'})]));
+ const old=el('div',{'data-testid':'generated-image-gallery'},[img('blob:https://chatgpt.com/old')]);
+ fixture.main.childNodes.unshift(old);old.parentElement=fixture.main;
+ const reply=await sandboxOf({document:fixture.document}).pageStep('read',{});
+ assert.equal(reply.imageCount,3);assert.deepEqual(plain(reply.assetKeys),fixture.sources);
+});
+
+test('an incomplete collection waits for every original rather than returning a partial set',async()=>{
+ const {document}=imageCollectionFixture({pending:true});const sandbox=sandboxOf({document});
+ assert.equal((await sandbox.pageStep('inspect',{})).pendingGallery,true);
+ assert.equal((await sandbox.pageStep('inspect',{})).pendingMedia,true);
+ assert.equal((await sandbox.pageStep('read',{})).pending,true);
+});
+
+test('reused placeholder sources cannot make a three-image collection finish as one image',async()=>{
+ const fixture=imageCollectionFixture();
+ for(const button of fixture.controls)button.querySelector('img').currentSrc=fixture.sources[0];
+ const sandbox=sandboxOf({document:fixture.document});
+ assert.equal((await sandbox.pageStep('inspect',{})).pendingMedia,true);
+ assert.equal((await sandbox.pageStep('read',{})).pending,true);
+});
+
+test('inactive collection originals can hydrate after one focus and restore the prior tab',async()=>{
+ const fixture=imageCollectionFixture({pending:true});
+ const task={id:'collection-hydration',threadId:THREAD,text:'three shapes'};
+ const {sandbox,storage,calls}=worker({state:task});await wait();
+ sandbox.document=fixture.document;sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
+ sandbox.chrome.scripting.executeScript=async({args:[op,job]})=>[{result:await sandbox.pageStep(op,job)}];
+ let active=42;const selections=[];
+ sandbox.chrome.tabs.get=async id=>({id,url:'https://chatgpt.com/c/'+THREAD,windowId:7,active:id===active});
+ sandbox.chrome.tabs.query=async()=>[{id:active}];
+ sandbox.chrome.tabs.update=async(id,options)=>{
+  if(options.active){active=id;selections.push(id);if(id===1)fixture.controls.at(-1).querySelector('img').complete=true;}
+ };
+ storage.current={...task,tabId:1,phase:'waiting',sentText:'three shapes',sentAt:Date.now()-10000,baseline:0,userBaseline:0};
+ await sandbox.tick();assert.deepEqual(selections,[1]);assert.equal(storage.current.resourceFocusTried,true);
+ assert.equal(routeOf(calls,'/result').length,0);
+ await sandbox.tick();assert.deepEqual(selections,[1,42]);
+ assert.equal((await sandbox.pageStep('inspect',{})).pendingMedia,false);
+ assert.equal(routeOf(calls,'/failure').length,0);
+});
+
+test('two collections sharing one reply wrapper keep both ordered original sets',async()=>{
+ const first=imageCollectionFixture(),second=imageCollectionFixture();
+ const extra=second.sources.map(source=>source.replace('shape-','extra-'));
+ for(const image of [second.large,...second.controls.map(button=>button.querySelector('img'))]){
+  image.currentSrc=image.currentSrc.replace('shape-','extra-');image.setAttribute('src',image.currentSrc);
+ }
+ const shared=first.group.parentElement;shared.appendChild(second.gallery);shared.appendChild(second.group);
+ const reply=await sandboxOf({document:first.document}).pageStep('read',{});
+ assert.equal(reply.imageCount,6);assert.deepEqual(plain(reply.assetKeys),[...first.sources,...extra]);
+});
+
+test('real collection DOM passes three distinct originals through worker uploads before returning the reply',async()=>{
+ const fixture=imageCollectionFixture({selected:3,mirror:true});
+ const task={id:'collection-pipeline',threadId:THREAD,text:'three shapes'};
+ const {sandbox,storage,calls}=worker({state:task});await wait();
+ const bytes=fixture.sources.map((_,i)=>{const value=Buffer.from(animatedGif());value[13]=20+i;return value;});
+ const fetchBridge=sandbox.fetch,uploads=[];
+ sandbox.fetch=async(url,options)=>{
+  if(fixture.sources.includes(String(url)))return new Response(bytes[fixture.sources.indexOf(String(url))]);
+  if(new URL(url).pathname==='/result-asset')uploads.push(Buffer.from(options.body));
+  return fetchBridge(url,options);
+ };
+ sandbox.document=fixture.document;sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
+ sandbox.chrome.scripting.executeScript=async({args:[op,job]})=>{calls.push({op});return [{result:await sandbox.pageStep(op,job)}];};
+ storage.current={...task,tabId:1,phase:'waiting',sentText:'three shapes',sentAt:Date.now()-10000,
+  baseline:0,userBaseline:0,submittedConfirmed:true,submittedUserId:'collection-user'};
+ await sandbox.tick();storage.current.stableAt=Date.now()-5000;await sandbox.tick();
+ assert.equal(routeOf(calls,'/failure').length,0);
+ assert.deepEqual(uploads,bytes);
+ assert.equal(routeOf(calls,'/result').length,1);
+ assert.equal(routeOf(calls,'/result')[0].body.segments.filter(s=>s.type==='image').length,3);
+ assert.ok(calls.findIndex(c=>c.route==='/result')>calls.findLastIndex(c=>c.route==='/result-asset'));
+ assert.equal(storage.current,null);
 });
 
 test('late image reads refuse a reply after another user message replaced the owner',async()=>{

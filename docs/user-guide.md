@@ -5,7 +5,7 @@
 ### 本地技能库
 
 支持读取 `技能名/SKILL.md` 作为技能目录。工作模式通过原生 **@技能** 调用网页已安装技能；
-LM Studio 使用本机技能正文作为系统提示词。更新后重启 Koishi，并在 Chrome 扩展页重新加载本扩展。
+LM Studio 使用本机技能正文作为系统提示词。更新后重启 Koishi，并在所用浏览器的扩展页重新加载本扩展。
 在 QQ 私聊发送（群聊需 @ 机器人）：
 
 ```text
@@ -86,7 +86,7 @@ P03 + C04，白色陶瓷杯、浅粉针织袖口，只要手部特写提示词�
 
 `/skill chatgpt-jp-portrait` 也可选择同一个技能。选一次后，后续消息会自动带上原生技能标记。
 原生技能需要“工作”模式；`/skill 名称` 会自动进入工作模式，使用独立网页会话。
-原生菜单选择时会短暂激活 Chrome 窗口和独立标签页，选好后恢复之前的焦点。
+原生菜单选择时会短暂激活安装扩展的浏览器窗口和独立标签页，选好后恢复之前的焦点。
 选择期间请保持电脑解锁；手动切换窗口或标签页会停止本次选择。
 
 `npm run validate:portrait` 使用当前 Chrome 扩展及真实 ChatGPT 网页，验证选择技能、仅提示词、出图、同一网页会话改图，
@@ -470,25 +470,27 @@ cp examples/presets/角色扮演.md data/presets/角色扮演.md
 
 ## 安装与配置
 
-浏览器扩展支持 macOS / Windows 上的 Chrome 120+。Koishi 和 Chrome 须运行在同一台电脑，
-需要 Koishi `^4.18.0`、Node 20+，建议 Node 22 LTS 或更高版本。macOS 不需要 `sips`、AppleScript 或按键权限；图片处理和网页操作使用 JavaScript 与 Chrome 扩展 API。
+浏览器扩展支持 macOS / Windows 上的 Chrome / Edge 120+。Koishi 和安装扩展的浏览器须运行在同一台电脑，
+需要 Koishi `^4.18.0`、Node 20+，建议 Node 22 LTS 或更高版本。macOS 不需要 `sips`、AppleScript 或按键权限；图片处理和网页操作使用 JavaScript 与 Chromium 扩展 API。
 
 在 Koishi 插件市场搜索 `chatgpt-bridge` 安装，包名为 `koishi-plugin-chatgpt-bridge`。
 新版本收录可能延迟；独立 npm 实例也可按 [安装说明](installation.md) 从 npm 安装。
 在插件配置表单中填写 `allowedUsers`，确认 QQ 适配器已连接，再启用插件。
 
-网页模式：启用插件后，点击插件说明上方的 **ChatGPT Bridge 安装** 页面链接（也可从左侧进入），再点击 **下载 Chrome 扩展 ZIP**。
-解压到固定文件夹，在 Chrome 的 `chrome://extensions` 开启开发者模式，点击「加载已解压的扩展程序」，
-选择其中直接包含 `manifest.json` 的文件夹，并登录 ChatGPT。回到向导确认 **浏览器已连接**。
-下载内容已与当前运行实例配对，使用实际端口和数据目录；插件和扩展版本应均为 `0.4.5`。
+网页模式：启用插件后，点击插件说明上方的 **ChatGPT Bridge 安装** 页面链接（也可从左侧进入），选择 Chrome 或 Edge。
+Koishi Desktop 中点击 **在本机生成扩展文件夹**，复制显示的路径；也可点击 **下载 Chrome / Edge 扩展 ZIP**，解压到固定文件夹。
+在 Chrome 的 `chrome://extensions` 开启「开发者模式」，点击「加载未打包的扩展程序」；Edge 则在 `edge://extensions` 开启「开发人员模式」，点击「加载解压缩的扩展」，
+选择其中直接包含 `manifest.json` 的文件夹，并在同一浏览器用户配置中登录 ChatGPT。回到向导确认 **浏览器已连接**。
+两种浏览器共用一份扩展；切换前先停用原浏览器中的此扩展，同一 Koishi 实例同时只启用一份扩展。
+生成内容已与当前运行实例配对，使用实际端口和数据目录；插件和扩展版本应均为 `0.4.6`。
 只使用 LM Studio 本地模式无需安装扩展。
 
 新安装默认数据目录为 `<Koishi 实例>/data/codex-image-local/`。控制台向导会自动使用自定义目录或端口。
 未使用 Koishi 控制台时，可按 [手动导出步骤](installation.md#无控制台时手动导出扩展) 运行安装命令；此时须传入同一配置：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.5 koishi-gpt-bridge-setup --data-dir "/实际路径/Koishi 数据目录" --port 5141
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.5 koishi-gpt-bridge-doctor "/实际路径/Koishi 数据目录"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-setup --data-dir "/实际路径/Koishi 数据目录" --port 5141
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-doctor "/实际路径/Koishi 数据目录"
 ```
 
 Windows 路径同样需要加引号。端口未指定时优先读取运行中插件的端口记录，无记录时使用 5141。

@@ -1,5 +1,5 @@
 'use strict';
-// 生成 Chrome 扩展需要的本机配置（桥接地址 + 令牌）。
+// 生成 Chrome / Edge 扩展需要的本机配置（桥接地址 + 令牌）。
 // 令牌与 Koishi 插件共用 data/web-bridge-token，因此重启 Koishi 不会失效，
 // 也不需要重跑本脚本；只有在令牌文件被删除后才需要重新执行。
 //

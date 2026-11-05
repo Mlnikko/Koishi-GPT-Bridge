@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-chatgpt-bridge",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "QQ 中的 ChatGPT 网页与 LM Studio 助手：连续对话、图片问答、网页生图和改图、原生技能、图片模板及多话题管理。",
   "main": "src/index.cjs",
   "author": "Mlnikko",
@@ -52,7 +52,7 @@
   },
   "koishi": {
     "description": {
-      "zh": "将 ChatGPT 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图、原生技能和多话题管理。网页模式需同机 Chrome 扩展。"
+      "zh": "将 ChatGPT 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图、原生技能和多话题管理。网页模式需同机 Chrome / Edge 扩展。"
     },
     "preview": true
   },

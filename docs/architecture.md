@@ -144,7 +144,7 @@ QQ 消息（私聊；群聊需 @ 机器人）
   → 图片经 lib/image.downloadImage 安全下载到系统临时目录（0600）
   → queue.enqueue 移入任务目录并落盘 job.json
   → web-bridge 挂起一个待领取任务，/state 暴露正文与图片元数据
-  → Chrome 扩展轮询 /state 领取，打开专用标签页
+  → 浏览器扩展轮询 /state 领取，打开专用标签页
   → 扩展按令牌从 GET /input 取回参考图字节（页面 CSP 不允许页面脚本直连本机），注入文件选择器
   → 填写正文并提交（正文即用户原文，不带任何连接器标记）
   → 扩展读回回复：DOM → 有序片段
@@ -281,7 +281,7 @@ scope.middleware((session, next) => next(() => forward(session)));
 
 ## ChatGPT 网页连接器
 
-`src/bridge/web-bridge.cjs` 为本机网页任务服务，`browser-extension/` 为 Chrome 扩展。
+`src/bridge/web-bridge.cjs` 为本机网页任务服务，`browser-extension/` 为 Chrome / Edge 共用的扩展。
 它操作已登录的 `https://chatgpt.com/` Chat 或 Work 页面，通过任务的显式 mode 选择页面输入框，
 从最新 assistant 轮次读回内容，不调用未公开聊天接口，也不复制登录 Cookie。
 

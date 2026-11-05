@@ -39,7 +39,7 @@ function bindThread(p, id) {
 // 它走 /result 回传给用户，绝不会走到这里。
 function webFailure(reply) {
   const text = String(reply || '');
-  if (/登录|log in|sign in/i.test(text)) return error('authentication', 'ChatGPT 网页需要登录，请在 Chrome 中登录后重试');
+  if (/登录|log in|sign in/i.test(text)) return error('authentication', 'ChatGPT 网页需要登录，请在安装扩展的浏览器中登录后重试');
   if (/上限|限额|额度|rate.limit|usage.limit|too many requests/i.test(text)) return error('rate_limit', 'ChatGPT 网页额度或速率受限：' + safeReason(text));
   // 调用方据此解绑失效编号；确认尚未提交的任务可以在新会话上恢复一次。
   if (/会话已不存在|会话无法打开|会话已被删除|conversation not found|thread not found/i.test(text))
@@ -121,11 +121,11 @@ class WebBridge {
         // Older extensions ignore unknown task fields. Never let one submit a
         // request with an explicitly selected effort that it cannot apply.
         if(this.pending?.job.reasoningEffort&&!this.reasoningSupported)
-          this.pending.finish(error('browser_upgrade','切换推理程度需要重新加载新版 Chrome 扩展；本次未提交网页'));
+          this.pending.finish(error('browser_upgrade','切换推理程度需要重新加载新版浏览器扩展；本次未提交网页'));
         if(this.pending?.job.skill&&!this.nativeSkillsSupported)
-          this.pending.finish(error('browser_upgrade','原生 @技能需要重新加载新版 Chrome 扩展；本次未提交网页'));
+          this.pending.finish(error('browser_upgrade','原生 @技能需要重新加载新版浏览器扩展；本次未提交网页'));
         if(this.pending&&modeOf(this.pending.job)==='work'&&!this.webModesSupported)
-          this.pending.finish(error('browser_upgrade','工作模式需要重新加载新版 Chrome 扩展；本次未提交网页'));
+          this.pending.finish(error('browser_upgrade','工作模式需要重新加载新版浏览器扩展；本次未提交网页'));
         return send(200,{job:this.requestInfo(),version:PROTOCOL_VERSION});
       }
       if(req.method==='GET' && new URL(req.url,'http://127.0.0.1').pathname==='/input') {
@@ -239,10 +239,10 @@ class WebBridge {
     if(signal?.aborted)throw error('cancelled','任务已取消');
     if(modeOf(job)==='local')throw error('mode_mismatch','本地模型任务不能提交到网页');
     if(modeOf(job)==='chat'&&job.skill)throw error('mode_mismatch','聊天模式不调用技能');
-    if(Date.now()-this.lastSeen>90000)throw error('browser_offline','ChatGPT 网页连接器未在线。请打开 Chrome 并启用扩展，等待连接后重试');
-    if(job.reasoningEffort&&!this.reasoningSupported)throw error('browser_upgrade','切换推理程度需要重新加载新版 Chrome 扩展；本次未提交网页');
-    if(job.skill&&!this.nativeSkillsSupported)throw error('browser_upgrade','原生 @技能需要重新加载新版 Chrome 扩展；本次未提交网页');
-    if(modeOf(job)==='work'&&!this.webModesSupported)throw error('browser_upgrade','工作模式需要重新加载新版 Chrome 扩展；本次未提交网页');
+    if(Date.now()-this.lastSeen>90000)throw error('browser_offline','ChatGPT 网页连接器未在线。请打开安装扩展的 Chrome 或 Edge 并启用扩展，等待连接后重试');
+    if(job.reasoningEffort&&!this.reasoningSupported)throw error('browser_upgrade','切换推理程度需要重新加载新版浏览器扩展；本次未提交网页');
+    if(job.skill&&!this.nativeSkillsSupported)throw error('browser_upgrade','原生 @技能需要重新加载新版浏览器扩展；本次未提交网页');
+    if(modeOf(job)==='work'&&!this.webModesSupported)throw error('browser_upgrade','工作模式需要重新加载新版浏览器扩展；本次未提交网页');
     if(threadId)bindThread({onThread},threadId);
     if(this.closed)throw error('interrupted','网页连接器已关闭，任务未提交');
     if(signal?.aborted)throw error('cancelled','任务已取消');

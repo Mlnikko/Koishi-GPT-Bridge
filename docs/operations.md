@@ -1,10 +1,11 @@
 # 运维
 
-0.4.1 起，新安装、Chrome 扩展导出、诊断和数据迁移以 [安装说明](installation.md) 为准。
-新安装默认数据位于 `<Koishi 实例>/data/codex-image-local/`。向导下载的 ZIP 保存在浏览器下载目录，解压位置由用户选择；
-无控制台手动导出时，扩展默认位于数据目录的 `browser-extension/`。
-从市场安装后，启用插件，在控制台左侧打开 **ChatGPT Bridge 安装**，下载配对扩展 ZIP、解压并加载。
-向导显示连接状态，自动使用当前实例的实际端口和数据目录。完整步骤见 [安装说明](installation.md#通过控制台安装-chrome-扩展)。
+0.4.1 起，新安装、浏览器扩展导出、诊断和数据迁移以 [安装说明](installation.md) 为准。
+新安装默认数据位于 `<Koishi 实例>/data/codex-image-local/`。向导直接生成的扩展和无控制台手动导出的扩展默认位于数据目录的 `browser-extension/`。
+向导下载的 ZIP 保存在浏览器下载目录，解压位置由用户选择。
+从市场安装后，启用插件，在控制台左侧打开 **ChatGPT Bridge 安装**，选择 Chrome 或 Edge。Desktop 内置窗口可直接生成扩展文件夹，再到同机浏览器加载；也可在独立浏览器中打开控制台，下载配对 ZIP、解压并加载。
+Chrome 使用 `chrome://extensions`，Edge 使用 `edge://extensions`；两者共用一份扩展。切换前先停用原浏览器中的此扩展，同一 Koishi 实例同时只启用一份扩展。
+向导显示连接状态，自动使用当前实例的实际端口和数据目录。完整步骤见 [安装说明](installation.md#通过控制台安装-chrome--edge-扩展)。
 无控制台部署的命令与 E404 排查见 [手动导出](installation.md#无控制台时手动导出扩展)。
 下文记录的项目 `data/`、源码扩展目录及 0.3.x 版本号属于旧版部署和历史验收。
 
@@ -18,7 +19,7 @@
   因此改代码后重启实例即生效，不需要重新链接，也不需要重装。
 - QQ 适配器密钥仍保留在 Koishi 实例的 `.env`，不存放在开发项目内。
 
-扩展面向 macOS / Windows 的 Chrome 120+，使用同一份代码。建议 Node 22 LTS 或更高版本运行 Koishi 和测试。
+扩展面向 macOS / Windows 的 Chrome / Edge 120+，使用同一份代码。建议 Node 22 LTS 或更高版本运行 Koishi 和测试。
 仓库 CI 配置覆盖 macOS / Windows 的 Node 20、22、24；远端 CI 与真实登录页、QQ 回传需分别验收。
 
 ## 重启
@@ -46,7 +47,7 @@ macOS 同样在 Koishi Desktop 的实例管理界面重启对应实例。不要�
 新网页会话无法恢复旧会话的历史；依赖上一轮文字或图片的请求，可能仍需补充上下文。
 
 此功能需重启 Koishi 实例并更新、重载 Chrome 扩展。若扩展来自安装命令导出的目录，先在实例目录重新运行
-`npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.5 koishi-gpt-bridge-setup`（自定义数据目录、端口时传入原来的参数），再在 Chrome 扩展页重载。
+`npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-setup`（自定义数据目录、端口时传入原来的参数），再在 Chrome 扩展页重载。
 已提交、提交状态不明、取消、登录失效和会话编号不匹配均不会触发自动重发；恢复不延长原来的 QQ 回复窗口。
 
 `npm run validate:thread-recovery` 使用真实 Chrome 扩展和 ChatGPT，在 `data/acceptance/thread-recovery-*` 中创建隔离验收数据，
@@ -278,8 +279,8 @@ Koishi Desktop 重启实例，于是形成「升级 → 重启 → 再升级」�
 
 | 现象 | 排查方向 |
 | --- | --- |
-| 任务失败且原因为「连接器未在线」 | Chrome 未启动、扩展被禁用，或超过 90 秒没有轮询。检查 Chrome 与扩展状态。 |
-| 任务失败且原因为认证 | ChatGPT 网页未登录，在 Chrome 中登录后重试。 |
+| 任务失败且原因为「连接器未在线」 | 安装扩展的 Chrome / Edge 未启动、扩展被禁用，或超过 90 秒没有轮询。检查所用浏览器与扩展状态。 |
+| 任务失败且原因为认证 | ChatGPT 网页未登录，在安装扩展的浏览器用户配置中登录后重试。 |
 | 任务失败且原因为额度 | 网页额度或速率受限，以账号实际限制为准。 |
 | 参考图任务失败且提到附件 | 页面上的文件选择器或附件缩略图选择器可能已变化。连接器会明确失败，不会退化成纯文字请求。 |
 | 改了代码但行为没变 | 实例未重启。用上面的 `/input` 探针或日志确认。 |

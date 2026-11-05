@@ -89,7 +89,7 @@ if (require.main === module) {
       console.log('扩展已生成：' + result.outputDir);
       console.log('数据目录：' + result.dataDir);
       console.log('桥接地址：' + result.url);
-      console.log('在 chrome://extensions 开启开发者模式，加载上述扩展目录；已加载时点击重新加载。');
+      console.log('在 Chrome 的 chrome://extensions 或 Edge 的 edge://extensions 开启开发者模式，加载上述扩展目录；已加载时点击重新加载。');
       if (result.legacy) console.log('检测到旧版数据，已复用原令牌。切换 npm 安装前请按安装文档迁移数据。');
     }
   } catch (err) { console.error('生成失败：' + err.message); process.exitCode = 1; }
