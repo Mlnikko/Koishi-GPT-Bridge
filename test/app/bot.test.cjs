@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { adapters } = require('../helpers/adapters.cjs');
 const { createBot } = require('../../src/app/bot.cjs');
 const { Conversations } = require('../../src/core/conversations.cjs');
 const { normalizeConfig } = require('../../src/core/config.cjs');
@@ -13,7 +14,7 @@ function fixture(t, overrides = {}, run = async () => [{ type: 'text', text: 'ци
   const chats = new Conversations(path.join(root, 'conversations.json'));
   chats.setMode(chats.ensure('alice', 'qq:alice'), 'local', 'local-model');
   const bot = createBot(config, { chats, presets: {}, skills: {}, preferences: { enabled: () => true },
-    local: { run }, web: { close() {} }, logger: { info() {}, warn() {} },
+    ...adapters({ chats, config, local: { run }, web: { close() {} } }), logger: { info() {}, warn() {} },
     imageLoader: () => assert.fail('over-budget inputs must fail before downloading') });
   t.after(() => { bot.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const session = { platform: 'qq', channelId: 'alice', userId: 'alice', messageId: 'm1', timestamp: Date.now(),

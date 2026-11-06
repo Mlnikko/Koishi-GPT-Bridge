@@ -22,7 +22,9 @@
     "browser-extension/manifest.json",
     "browser-extension/background.js",
     "browser-extension/bridge-client.js",
-    "browser-extension/page.js",
+    "browser-extension/providers.js",
+    "browser-extension/providers/chatgpt/page.js",
+    "browser-extension/providers/chatgpt/worker.js",
     "browser-extension/popup.html",
     "browser-extension/popup.js",
     "examples/",
@@ -36,7 +38,9 @@
     "docs/user-guide.md",
     "docs/three-modes.md",
     "docs/publishing.md",
-    "docs/architecture.md"
+    "docs/architecture.md",
+    "docs/extending.md",
+    "docs/runtime.md"
   ],
   "bin": {
     "koishi-gpt-bridge-setup": "scripts/install-browser-extension.cjs",

@@ -1033,7 +1033,7 @@ test('mode switching is blocked while image preparation owns the conversation', 
   const config = normalizeConfig({ allowedUsers: ['alice'], dataDir: root, notifyProgress: false }, root);
   let release; const gate = new Promise(resolve => { release = resolve; });
   const bot = createBot(config, { chats, presets: {}, skills: {}, preferences: { enabled: () => false },
-    web: { run: async () => { throw Error('offline'); }, close: () => {} }, local: {}, logger: { warn: () => {} },
+    ...require('./helpers/adapters.cjs').adapters({ chats, config, web: { run: async () => { throw Error('offline'); }, close: () => {} }, local: {} }), logger: { warn: () => {} },
     imageLoader: async (...args) => { await gate; return downloadImage(...args); } });
   const s = session({ messageId: 'preparing', elements: [{ type: 'img', attrs: { src: png() } }] });
   try {

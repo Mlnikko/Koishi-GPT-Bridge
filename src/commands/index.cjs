@@ -14,10 +14,10 @@ const groups = {
   '/help': 'common', '/mode': 'common', '/new': 'common', '/chat': 'common', '/status': 'common', '/stop': 'common',
   '/skill': ['work', 'local'], '/model': 'local', '/preset': 'local', '/backend': 'legacy',
 };
-function createCommands({ bot, chats, skills, presets, imagePrompts, config }) {
-  const registry = new CommandRegistry();
+function createCommands({ bot, chats, skills, presets, imagePrompts, config, readCommand }) {
+  const registry = new CommandRegistry({ readCommand });
   const command = (definition, description) => registry.command(definition, description, groups[definition.split(' ')[0]] || 'advanced');
-  const manage = fn => ({ session }, value) => textMessage(fn(session.userId, conversation(session), value, defaultChatName(session)));
+  const manage = fn => ({ session }, value) => textMessage(fn(bot.owner(session), conversation(session), value, defaultChatName(session)));
   const context = { command, manage, bot, chats, skills, presets, imagePrompts, maxTextChars: config.maxTextChars,
     busy: bot.busy, currentJob: bot.currentJob, duplicateMessage: bot.duplicateMessage,
     notifications: bot.notifications, status: bot.status, forward: bot.forward };

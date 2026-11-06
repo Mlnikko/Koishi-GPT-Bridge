@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { toSegments, submissionText, imagesOf, isEmpty } = require('../../src/core/message.cjs');
+const { submissionText, imagesOf, isEmpty } = require('../../src/core/message.cjs');
+const { toSegments } = require('../../src/adapters/koishi/message.cjs');
 
 const text = value => ({ type: 'text', attrs: { content: value } });
 const img = source => ({ type: 'img', attrs: { src: source } });
@@ -77,7 +78,7 @@ test('an empty or unusable message produces no segments', () => {
   assert.equal(submissionText([]), '');
 });
 
-const { sessionSegments } = require('../../src/core/message.cjs');
+const { sessionSegments } = require('../../src/adapters/koishi/message.cjs');
 test('quoted text is separated from the request without leaking sender identifiers or nested quotes', () => {
   const segments = sessionSegments({ elements: [text('解释这段')], quote: {
     id: 'secret-id', user: { id: 'secret-user' }, elements: [text('原文'), at('secret-user')],

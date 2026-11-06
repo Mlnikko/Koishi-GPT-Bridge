@@ -2,12 +2,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { writeJson, writeAtomic } = require('../lib/state.cjs');
-const { submissionText } = require('../core/message.cjs');
-const { validatePresetSnapshot } = require('../core/presets.cjs');
-const { skillContext } = require('../core/skills.cjs');
-const { validateSegments, replyText } = require('../lib/reply.cjs');
-const { sniffImage, MAX_INPUT_BYTES } = require('../lib/image.cjs');
+const { writeJson, writeAtomic } = require('../../lib/state.cjs');
+const { submissionText } = require('../../core/message.cjs');
+const { validatePresetSnapshot } = require('../../core/presets.cjs');
+const { skillContext } = require('../../core/skills.cjs');
+const { validateSegments, replyText } = require('../../lib/reply.cjs');
+const { sniffImage, MAX_INPUT_BYTES } = require('../../lib/image.cjs');
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const cancelled = () => fail('cancelled', '本地模型任务已停止');

@@ -8,9 +8,15 @@ const { Preferences } = require('./core/preferences.cjs');
 const { Presets } = require('./core/presets.cjs');
 const { Skills } = require('./core/skills.cjs');
 const { ImagePrompts } = require('./core/image-prompts.cjs');
-const { WebBridge } = require('./bridge/web-bridge.cjs');
-const { LMStudioBridge } = require('./bridge/lmstudio-bridge.cjs');
+const { WebBridge } = require('./adapters/transports/web-bridge.cjs');
+const { LMStudioBridge } = require('./adapters/transports/lmstudio-bridge.cjs');
 const { createBot } = require('./app/bot.cjs');
+const { Platforms } = require('./core/platforms.cjs');
+const { Providers } = require('./core/providers.cjs');
+const { createChatGPTProvider } = require('./adapters/providers/chatgpt.cjs');
+const { createLMStudioProvider } = require('./adapters/providers/lmstudio.cjs');
+const { createQQPlatform } = require('./adapters/platforms/qq.cjs');
+const { toSegments } = require('./adapters/koishi/message.cjs');
 const { registerOnboarding } = require('./app/onboarding.cjs');
 const { accessFilter } = require('./app/session-scope.cjs');
 const { createCommands } = require('./commands/index.cjs');
@@ -72,9 +78,11 @@ exports.apply = (ctx, rawConfig) => {
     try { ctx.logger('codex-image-local')[level](message); } catch {}
   }]));
   if (storage.legacy) logger.warn('沿用旧版数据目录：' + root + '。迁移前请停止实例并完整复制数据，再显式配置 dataDir。');
-  const bot = createBot(config, { chats, presets, skills, preferences, web, local, logger });
-  const commands = createCommands({ bot, chats, skills, presets, imagePrompts, config });
-  const scope = ctx.intersect(accessFilter(config));
+  const platforms = new Platforms([createQQPlatform(config)]);
+  const providers = new Providers([createChatGPTProvider({ web, chats }), createLMStudioProvider({ local, version })]);
+  const bot = createBot(config, { chats, presets, skills, preferences, providers, platforms, logger });
+  const commands = createCommands({ bot, chats, skills, presets, imagePrompts, config, readCommand: toSegments });
+  const scope = ctx.intersect(accessFilter(platforms));
   scope.middleware((session, next) => commands.dispatch(session, next), true);
   scope.middleware((session, next) => next(() => bot.forward(session)));
   if (config.retentionDays > 0) {

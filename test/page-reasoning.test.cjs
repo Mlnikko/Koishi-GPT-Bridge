@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { el, createDocument } = require('./helpers/dom.cjs');
-const source = fs.readFileSync(path.join(__dirname, '../browser-extension/page.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../browser-extension/providers/chatgpt/page.js'), 'utf8');
 const labels = { instant: 'Instant', medium: 'Medium', high: 'High', xhigh: 'Extra High', pro: 'Pro' };
 
 function fixture({ levels = ['instant', 'medium', 'high', 'xhigh', 'pro'], selected = 'pro', labelNames = labels, modelNames, discardOnClose = false } = {}) {
@@ -44,7 +44,7 @@ function fixture({ levels = ['instant', 'medium', 'high', 'xhigh', 'pro'], selec
     KeyboardEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } } };
   vm.createContext(sandbox); vm.runInContext(source, sandbox);
   const step = async (target, extra = {}) => {
-    const result = await sandbox.pageStep('reasoning', { reasoningEffort: target, reasoningVerify: verifying,
+    const result = await sandbox.chatgptPageStep('reasoning', { reasoningEffort: target, reasoningVerify: verifying,
       reasoningFallback: fallback, reasoningSelection: selection, ...extra });
     verifying = !result.applied && (verifying || !!result.verify);
     fallback = result.applied ? undefined : result.fallback || fallback;

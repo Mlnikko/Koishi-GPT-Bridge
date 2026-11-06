@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { LMStudioBridge } = require('../../src/bridge/lmstudio-bridge.cjs');
+const { LMStudioBridge } = require('../../src/adapters/transports/lmstudio-bridge.cjs');
 const { JobQueue } = require('../../src/core/queue.cjs');
 const { visionPng } = require('../../scripts/vision-fixture.cjs');
 

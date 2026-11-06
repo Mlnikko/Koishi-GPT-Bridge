@@ -4,7 +4,7 @@ const { textMessage, safeReason } = require('../lib/feedback.cjs');
 const { MAX_PROMPT_CHARS } = require('../core/image-prompts.cjs');
 const { modeOf } = require('../core/modes.cjs');
 const { conversation } = require('../app/session-scope.cjs');
-function registerTemplates({ command, manage, chats, imagePrompts, maxTextChars, duplicateMessage, notifications, status, forward }) {
+function registerTemplates({ bot, command, manage, chats, imagePrompts, maxTextChars, duplicateMessage, notifications, status, forward }) {
   command('/prompt [模板名:text]', '图片模板；list/show/preview 查看，create/edit/delete 管理，名称选择，off 取消').action(manage((owner, chat, value, defaultName) => {
     const current = chats.current(owner, chat);
     const label = `当前图片模板：${current?.imagePrompt || '未选择'}。`;
@@ -77,7 +77,7 @@ function registerTemplates({ command, manage, chats, imagePrompts, maxTextChars,
     try {
       const duplicate = duplicateMessage(session);
       if (duplicate) return notifications(session) ? textMessage(status(duplicate)) : undefined;
-      const chat = chats.current(session.userId, conversation(session));
+      const chat = chats.current(bot.owner(session), conversation(session));
       if (!chat?.imagePrompt) return '请先用 /prompt 查看列表，再用 /prompt 模板名 选择图片模板。';
       if (modeOf(chat) === 'local') return '图片模板通过 ChatGPT 网页生成图片，请先发送 /mode 工作，再用 /draw 角色名。';
       return await forward(session, imagePrompts.render(chat.imagePrompt, request));

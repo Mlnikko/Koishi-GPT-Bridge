@@ -1,15 +1,15 @@
 'use strict';
-const { modeOf } = require('../core/modes.cjs');
+const { modeOf } = require('../../core/modes.cjs');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { timingSafeEqual } = require('node:crypto');
-const { bridgeToken } = require('../lib/bridge-token.cjs');
-const { failureInfo, safeReason } = require('../lib/feedback.cjs');
-const { saveAsset, replyAssetPath, ASSET_LIMIT, MAX_ASSETS } = require('../lib/reply-assets.cjs');
-const { validateSegments, replyText } = require('../lib/reply.cjs');
-const { imagesOf, submissionText } = require('../core/message.cjs');
-const { writeJson } = require('../lib/state.cjs');
+const { bridgeToken } = require('../../lib/bridge-token.cjs');
+const { failureInfo, safeReason } = require('../../lib/feedback.cjs');
+const { saveAsset, replyAssetPath, ASSET_LIMIT, MAX_ASSETS } = require('../../lib/reply-assets.cjs');
+const { validateSegments, replyText } = require('../../lib/reply.cjs');
+const { imagesOf, submissionText } = require('../../core/message.cjs');
+const { writeJson } = require('../../lib/state.cjs');
 
 const PROTOCOL_VERSION = 2;
 const JSON_BODY_LIMIT = 2 * 1024 * 1024;
@@ -95,7 +95,7 @@ class WebBridge {
   requestInfo() {
     const p=this.pending;
     if(!p)return null;
-    return {id:p.requestId,text:submissionText(p.job.input),mode:modeOf(p.job),threadId:p.threadId||'',cancelled:!!p.cancelled,
+    return {id:p.requestId,provider:'chatgpt',text:submissionText(p.job.input),mode:modeOf(p.job),threadId:p.threadId||'',cancelled:!!p.cancelled,
       // A native @ mention loads the skill already installed in ChatGPT. Never
       // put the local instruction snapshot into the webpage's user message.
       ...(p.job.skill ? {skill:{name:p.job.skill.name}} : {}),
@@ -237,6 +237,7 @@ class WebBridge {
     if(this.pending)throw error('bridge_busy','ChatGPT 网页连接器正在处理其他任务');
     if(threadId && !validThread(threadId))throw error('thread_invalid','ChatGPT 会话编号无效');
     if(signal?.aborted)throw error('cancelled','任务已取消');
+    if(job.provider && job.provider!=='chatgpt')throw error('provider_mismatch','网页供应商不匹配；本次未提交');
     if(modeOf(job)==='local')throw error('mode_mismatch','本地模型任务不能提交到网页');
     if(modeOf(job)==='chat'&&job.skill)throw error('mode_mismatch','聊天模式不调用技能');
     if(Date.now()-this.lastSeen>90000)throw error('browser_offline','ChatGPT 网页连接器未在线。请打开安装扩展的 Chrome 或 Edge 并启用扩展，等待连接后重试');

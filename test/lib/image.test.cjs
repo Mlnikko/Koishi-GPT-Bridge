@@ -56,7 +56,7 @@ test('loopback, private and reserved addresses are recognised', () => {
     assert.equal(isPrivateAddress(address), false, address);
 });
 
-// 消息元素 → 片段的归一化在 test/core/message.test.cjs 里，这里只管图片本身。
+// 消息元素 → 片段的归一化在 test/adapters/message.test.cjs 里，这里只管图片本身。
 
 test('inline data urls are decoded locally and written with owner-only permissions', async () => {
   const dir = temp();

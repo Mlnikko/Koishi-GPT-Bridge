@@ -1,5 +1,5 @@
 // Standalone page function: Chrome serializes it for injection, so all DOM helpers stay inside.
-async function pageStep(operation,job){
+async function chatgptPageStep(operation,job){
  try {
  const requestedMode=job.mode||(job.skill?'work':'chat');
  if(!['chat','work'].includes(requestedMode))throw Error('无效的网页模式；本次未提交');

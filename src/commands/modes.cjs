@@ -22,7 +22,7 @@ function registerModes({ command, bot, chats, manage }) {
       if (/\s/.test(id)) throw Error('用法：/model [模型编号]');
       return textMessage(await bot.switchMode(session, 'local', id));
     }
-    const models = await bot.models(), current = contextOf(bot.currentChat(session), 'local').model;
+    const models = await bot.models(session), current = contextOf(bot.currentChat(session), 'local').model;
     return textMessage('当前本地模型：' + (current || '未选择') + '。\n'
       + (models.map(model => model + (model === current ? ' [当前]' : '')).join('\n') || '尚无聊天模型，请在 LM Studio 加载模型。')
       + '\n/model 模型编号 选择；/mode 本地 切回已有本地对话。');

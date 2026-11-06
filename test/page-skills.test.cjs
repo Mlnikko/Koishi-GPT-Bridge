@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { el, img, createDocument } = require('./helpers/dom.cjs');
-const source = fs.readFileSync(path.join(__dirname, '../browser-extension/page.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../browser-extension/providers/chatgpt/page.js'), 'utf8');
 
 function fixture({ names = ['chatgpt jp portrait'], plain = '', clipboard = false, sectionId = 'skills', tokenKind = 'skill' } = {}) {
   const document = createDocument(), clicks = [], edits = [];
@@ -67,7 +67,7 @@ function fixture({ names = ['chatgpt jp portrait'], plain = '', clipboard = fals
   vm.createContext(sandbox); vm.runInContext(source, sandbox);
   const job = { skill: { name: 'chatgpt-jp-portrait' }, phase: 'skill', skillAttempts: 1 };
   const step = async (op, extra = {}) => {
-    const result = await sandbox.pageStep(op, { ...job, ...extra });
+    const result = await sandbox.chatgptPageStep(op, { ...job, ...extra });
     if(result.queryWritten)job.skillQueryWritten=true;
     return result;
   };

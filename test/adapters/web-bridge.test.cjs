@@ -1,7 +1,7 @@
 const { test }=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {WebBridge,webFailure,PROTOCOL_VERSION}=require('../../src/bridge/web-bridge.cjs');
+const {WebBridge,webFailure,PROTOCOL_VERSION}=require('../../src/adapters/transports/web-bridge.cjs');
 const {saveAsset}=require('../../src/lib/reply-assets.cjs');
 const {animatedGif}=require('../helpers/media.cjs');
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'web-bridge-test-'));

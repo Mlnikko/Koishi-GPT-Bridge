@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { WebBridge } = require('../src/bridge/web-bridge.cjs');
+const { WebBridge } = require('../src/adapters/transports/web-bridge.cjs');
 const { JobQueue } = require('../src/core/queue.cjs');
-const { toSegments, submissionText } = require('../src/core/message.cjs');
+const { submissionText } = require('../src/core/message.cjs');
+const { toSegments } = require('../src/adapters/koishi/message.cjs');
 const { toMessages } = require('../src/lib/reply.cjs');
 const { downloadImage } = require('../src/lib/image.cjs');
 

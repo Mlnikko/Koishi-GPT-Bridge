@@ -103,3 +103,9 @@
 - [架构与开发验证](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.4.6/files/docs/architecture.md)
 
 MIT License
+
+## 开发与扩展
+
+代码按应用、领域、供应商适配器和机器人平台适配器分层。新增网页后台或平台前，阅读仓库中的
+[架构总览](docs/architecture.md)、[扩展开发](docs/extending.md) 和 [运行机制](docs/runtime.md)。
+当前实际支持范围仍为 ChatGPT、LM Studio 与 QQ。

@@ -39,6 +39,8 @@ function sandboxOf({document=createDocument(),location={href:'https://chatgpt.co
   chrome:chrome||stubChrome(),location,document};
  vm.createContext(sandbox);
  vm.runInContext(WORKER,sandbox);
+ sandbox.pageStep=sandbox.chatgptPageStep;
+ sandbox.page=vm.runInContext('chatgptWorker.page',sandbox);
  return sandbox;
 }
 function worker({state=null,results={},storageSeed={}}={}){
@@ -2276,4 +2278,22 @@ test('a wrapper shared by user and assistant excludes the reference but keeps th
  const sandbox=sandboxOf({document});
  assert.equal((await sandbox.pageStep('read',{})).imageCount,1);
  const probe=await sandbox.pageStep('probe',{});assert.equal(probe.images[0].picked,false);assert.equal(probe.images[1].picked,true);
+});
+
+test('unknown webpage providers are rejected without opening or injecting a ChatGPT tab',async()=>{
+ const {sandbox,calls,storage}=worker({state:{id:'unknown-provider',provider:'fixture-web',text:'must not send',images:[]}});
+ let opened=0;sandbox.chrome.tabs.create=async()=>{opened++;return {id:1};};
+ await wait();await sandbox.tick();
+ assert.equal(opened,0);assert.equal(calls.filter(call=>call.op).length,0);
+ assert.ok(routeOf(calls,'/failure').some(call=>call.body.id==='unknown-provider'&&/未安装网页供应商/.test(call.body.message)));
+ assert.equal(storage.current,undefined);
+});
+
+test('a resumed task cannot change its provider and reuse another provider workflow',async()=>{
+ const current={id:'old-provider',provider:'fixture-web',tabId:1,phase:'waiting',sentAt:Date.now()};
+ const {calls,storage}=worker({state:{id:'old-provider',provider:'chatgpt',text:'original',images:[]},storageSeed:{current}});
+ await wait();
+ assert.deepEqual(storage.current,current);
+ assert.equal(calls.filter(call=>call.op).length,0);
+ assert.equal(routeOf(calls,'/failure').length,1);
 });

@@ -1,9 +1,12 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {QQDelivery}=require('../../src/bridge/qq-delivery.cjs');
+const {Delivery}=require('../../src/app/delivery.cjs');
+const {createQQPlatform}=require('../../src/adapters/platforms/qq.cjs');
+const {Platforms}=require('../../src/core/platforms.cjs');
+const platforms=new Platforms([createQQPlatform({allowedUsers:['alice']})]);
 
 const job=(id,conversation='qq:alice')=>({id,conversation,status:'ready',delivery:'pending',output:[{type:'text',text:id}]});
-const setup=()=>new QQDelivery({save:()=>{},status:()=>'',maxChars:16,maxTotal:1000,sendTimeoutMs:1000,mediaSendTimeoutMs:1000});
+const setup=()=>new Delivery({platforms,save:()=>{},status:()=>'',maxChars:16,maxTotal:1000,sendTimeoutMs:1000,mediaSendTimeoutMs:1000});
 const wait=()=>new Promise(setImmediate);
 
 test('retention cannot remove an old image reply waiting behind another delivery',async t=>{
@@ -20,8 +23,8 @@ test('retention cannot remove an old image reply waiting behind another delivery
  first.output=[{type:'text',text:'held'}];second.output=[{type:'image',asset:0}];
  const image=path.join(second.dir,'result-0.png');fs.writeFileSync(image,visionPng());
  let release;const held=new Promise(resolve=>{release=resolve;});t.after(()=>release());
- const delivery=new QQDelivery({save:j=>q.save(j),status:()=>'',maxChars:1500,maxTotal:6000,sendTimeoutMs:1000,mediaSendTimeoutMs:1000});
- const sent=[],session={timestamp:Date.now(),send:async text=>{sent.push(text);if(text==='held')await held;return ['ok'];}};
+ const delivery=new Delivery({platforms,save:j=>q.save(j),status:()=>'',maxChars:1500,maxTotal:6000,sendTimeoutMs:1000,mediaSendTimeoutMs:1000});
+ const sent=[],session={platform:'qq',timestamp:Date.now(),send:async text=>{sent.push(text);if(text==='held')await held;return ['ok'];}};
  const a=delivery.deliver(first,session);await wait();const b=delivery.deliver(second,session);
  const removed=q.prune(7),exists=fs.existsSync(image);release();await Promise.all([a,b]);
  assert.equal(removed,0);assert.equal(exists,true);assert.equal(second.delivery,'sent');
@@ -41,7 +44,7 @@ test('reply segments keep channel order while another channel can send independe
  const delivery=setup(),events=[];let release;
  const blocked=new Promise(resolve=>{release=resolve;});
  const first=job('first');first.output=[{type:'text',text:'a'.repeat(16)+'b'.repeat(16)}];
- const session={timestamp:Date.now(),send:async text=>{events.push(text);if(text.startsWith('a'))await blocked;return ['ok'];}};
+ const session={platform:'qq',timestamp:Date.now(),send:async text=>{events.push(text);if(text.startsWith('a'))await blocked;return ['ok'];}};
  const a=delivery.deliver(first,session);await wait();
  const second=job('second'),b=delivery.deliver(second,session);
  assert.match(await delivery.deliver(second,session),/正在发送/);
@@ -56,7 +59,7 @@ test('shutdown stops queued and later segments while preserving acknowledged del
  const delivery=setup(),events=[];let release;
  const blocked=new Promise(resolve=>{release=resolve;});
  const first=job('first');first.output=[{type:'text',text:'a'.repeat(16)+'b'.repeat(16)}];
- const session={timestamp:Date.now(),send:async text=>{events.push(text);await blocked;return ['ok'];}};
+ const session={platform:'qq',timestamp:Date.now(),send:async text=>{events.push(text);await blocked;return ['ok'];}};
  const second=job('second'),a=delivery.deliver(first,session);await wait();const b=delivery.deliver(second,session);
  delivery.close();release();await Promise.all([a,b]);
  assert.deepEqual(events,['a'.repeat(16)]);assert.equal(first.deliveryCursor,1);
@@ -68,7 +71,7 @@ test('a failed queued-delivery save cannot let a later reply overtake the curren
  const delivery=setup(),events=[];let release,failed=false;
  const held=new Promise(resolve=>{release=resolve;});
  delivery.save=j=>{if(j.id==='second'&&!failed){failed=true;throw Error('disk full');}};
- const session={timestamp:Date.now(),send:async text=>{events.push(text);if(text==='first')await held;return ['ok'];}};
+ const session={platform:'qq',timestamp:Date.now(),send:async text=>{events.push(text);if(text==='first')await held;return ['ok'];}};
  const a=delivery.deliver(job('first'),session);await wait();
  const b=delivery.deliver(job('second'),session),c=delivery.deliver(job('third'),session);
  await wait();const whileBlocked=[...events];release();await Promise.all([a,b,c]);

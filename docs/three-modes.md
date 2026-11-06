@@ -26,9 +26,12 @@ Chat/Work 能力以网页实际提供的功能为准。当前桥接支持文字�
 | `src/index.cjs` | 构造模块，绑定 Koishi 中间件和生命周期 | 具体命令、模式执行、网页操作 |
 | `src/commands/` | 路由、参数校验、分组帮助、管理用例 | 直接访问网页或模型连接器 |
 | `src/app/bot.cjs` | 入站准备、配置快照、任务与通知、模式切换 | 页面 DOM 或模型 HTTP 协议 |
-| `src/app/engines.cjs` | 按模式路由、截止时间、模式所属的网页绑定 | 命令解析、技能库发现 |
+| `src/app/engines.cjs` | 校验任务 mode/provider、平台期限并调用供应商 | 命令解析、技能库发现 |
 | `src/core/` | 模式定义、会话、队列、资源库和原子领域变更 | QQ、浏览器和模型 SDK |
-| `src/bridge/` | 网页协议、本地 HTTP、QQ 发送确认 | 当前话题选择、命令路由 |
+| `src/adapters/providers/` | 供应商能力、远端上下文和恢复 | 机器人发送、命令路由 |
+| `src/adapters/platforms/` | 平台授权、身份、回复期限和发送确认 | 模型执行和网页 DOM |
+| `src/adapters/transports/` | 网页协议、本地模型 HTTP | 命令路由 |
+| `src/app/delivery.cjs` | 共用的回复顺序、发送游标和重发 | 平台媒体编码 |
 | `src/lib/` | 下载、片段、媒体与原子文件工具 | 上层业务依赖 |
 
 模式定义统一放在 `core/modes.cjs`，包含产品名称、别名、传输方式及技能能力。

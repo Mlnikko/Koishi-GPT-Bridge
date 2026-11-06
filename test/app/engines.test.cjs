@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { adapters } = require('../helpers/adapters.cjs');
 const { createRunner } = require('../../src/app/engines.cjs');
 const { Conversations } = require('../../src/core/conversations.cjs');
 
@@ -24,13 +25,13 @@ function setup(t, { mode = 'chat', run, replyTimeoutMs = 300000, timestamp = Dat
     input: [{ type: 'text', text: '继续处理这张图' }, { type: 'image', file: 'input-0.png' }] };
   const calls = [], bindings = [], progress = [];
   const controller = new AbortController();
-  const runner = createRunner({ chats, replyTimeoutMs, getSession: () => ({ timestamp }),
+  const runner = createRunner({ chats, replyTimeoutMs, getSession: () => ({ platform: 'qq', timestamp }),
     onProgress: (current, phase) => { assert.equal(current, job); progress.push(phase); },
-    web: { run: async (current, options) => {
+    ...adapters({ chats, web: { run: async (current, options) => {
       calls.push({ job: current, options });
       if (options.threadId) options.onThread(options.threadId);
       return run({ current, options, calls, controller });
-    } }, local: { run: () => assert.fail('不能提交到本地模型') } });
+    } }, local: { run: () => assert.fail('不能提交到本地模型') } }) });
   return { chats, chat, job, calls, bindings, progress, controller,
     run: () => runner(job, controller.signal, id => bindings.push(id)) };
 }

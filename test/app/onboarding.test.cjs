@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const { unzipSync } = require('fflate');
 const { registerOnboarding } = require('../../src/app/onboarding.cjs');
 const { extensionPackage, exportExtension } = require('../../src/lib/extension-package.cjs');
-const { WebBridge } = require('../../src/bridge/web-bridge.cjs');
+const { WebBridge } = require('../../src/adapters/transports/web-bridge.cjs');
 const { version } = require('../../package.json');
 
 const packageRoot = path.resolve(__dirname, '../..');
@@ -46,7 +46,7 @@ test('download pairs the packaged extension with this instance, including port 0
   const archive = await listeners.get('chatgpt-bridge/download-extension').callback({ dataDir: '/ignored', port: 123 });
   assert.equal(archive.filename, `chatgpt-bridge-${version}.zip`);
   const files = unzipSync(Buffer.from(archive.base64, 'base64'));
-  assert.deepEqual(Object.keys(files).sort(), ['manifest.json', 'background.js', 'bridge-client.js', 'page.js', 'popup.html', 'popup.js', 'config.js'].sort());
+  assert.deepEqual(Object.keys(files).sort(), [...require('../../src/lib/extension-files.cjs').EXTENSION_FILES, 'config.js'].sort());
   const config = JSON.parse(vm.runInNewContext(Buffer.from(files['config.js']).toString() + '\nJSON.stringify(BRIDGE)'));
   assert.equal(config.token, web.token);
   assert.equal(config.url, `http://127.0.0.1:${web.port}`);

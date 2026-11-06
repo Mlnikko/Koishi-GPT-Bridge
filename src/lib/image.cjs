@@ -80,7 +80,7 @@ function decodeDataUrl(value) {
   } catch { throw imageError('image_invalid', '图片数据无法解码，未下载'); }
 }
 
-// 消息元素的归一化（文本与图片、顺序保留）由 core/message.cjs 负责：
+// 消息元素的归一化（文本与图片、顺序保留）由 adapters/koishi/message.cjs 负责：
 // 它属于领域逻辑，而这里只管「怎么安全地把一张图拿下来」。
 async function readCapped(response, maxBytes) {
   const declared = Number(response.headers.get('content-length') || 0);
