@@ -1,10 +1,10 @@
 # 运行机制与兼容性
 
-本文记录现有 ChatGPT / LM Studio 与 QQ 的行为边界。模块总览见 [架构](architecture.md)，新增适配器见 [扩展开发](extending.md)。
+本文记录 ChatGPT、Gemini、DeepSeek、LM Studio 与 QQ 的行为边界；Gemini 尚在开发分支，现场验收范围见 [Gemini 接入](gemini.md)。DeepSeek 能力与验收边界见 [DeepSeek 接入](deepseek.md)。模块总览见 [架构](architecture.md)，新增适配器见 [扩展开发](extending.md)。
 
 ## 数据模型
 
-### 入站片段（QQ → ChatGPT）
+### 入站片段（QQ → 供应商）
 
 ```js
 { type: 'text',  text }                    // 用户原文，段内空白与换行保留
@@ -19,7 +19,7 @@
 
 提交给网页时，正文 = 所有文本片段按顺序用 `\n` 连接，附件 = 所有图片片段按顺序注入文件选择器。
 
-### 出站片段（ChatGPT → QQ）
+### 出站片段（供应商 → QQ）
 
 ```js
 { type: 'text',  text }                    // Markdown 结构以纯文本保留
@@ -37,7 +37,7 @@ Work 的 copy-reference 资源占位符、尚未加载完成的资源图片会�
 
 ## 状态落盘
 
-市场安装的默认入口是控制台左侧的「ChatGPT Bridge 安装」。下载通过控制台的 WebSocket RPC 完成，
+市场安装的默认入口是控制台左侧的「Koishi AI Chat Bridge 安装」。下载通过控制台的 WebSocket RPC 完成，
 状态与下载接口均使用管理插件配置所需的 `authority: 4`；不新增匿名 HTTP 下载接口，也不改变原桥接接口的令牌认证。
 ZIP 仅包含`src/lib/extension-files.cjs` 白名单中的静态文件及生成的 `config.js`，配置使用当前 WebBridge 已就绪的实际端口与令牌。
 因此自定义数据目录、系统分配端口和源码链接均不要求用户推断路径或重新配对。状态响应和前端静态代码不携带令牌。
@@ -399,3 +399,16 @@ attaching/filling/filled 阶段：输入框短暂消失时等待恢复，15 秒�
 回复边界由最新用户消息的位置决定：聚合后续 assistant 容器和明确的 generated-image-gallery，排除位于用户消息之前的历史。根节点包含关系去重后按 DOM 顺序读取。生成图与空的末尾 assistant 块互为兄弟时，不再只读取空块。没有用户边界时保持末尾 assistant 的保守范围，不扫描全页图片。
 
 submission.json 保存首次网页提交证据（不含正文），dom-probe.json/result-probe.json 附 workerVersion、消息基线与选中的回复块信息。timing.json 与最终探针的 timing 记录首次可读文字/图片、首次可结束状态、最大检测间隔及读取/编码/上传时间；不记录额外正文或凭据，也不追加轮询日志。停止按钮只认当前输入区内可见的生成控件，隐藏、历史、侧栏及其他工具的同名按钮不参与结束判定。阅读故障记录时先区分“未确认提交”“未提取结果”“桥接接收失败”和“QQ 发送失败”，不要把这些阶段都视为 QQ 发送故障。
+
+
+### Gemini 网页工作流
+
+Gemini 后台标签页会暂停流式回复渲染，因此 worker 在打开任务时保存并激活浏览器窗口及专用标签页，完成、失败或取消时恢复原标签页与窗口焦点；用户中途切到其他页时不强制恢复。参考图上传确认仅检查输入区的 `uploader-file-preview` 图片是否加载完成，不依赖变化的 alt，也不读取侧栏进度条。
+
+Gemini 的 `providers/gemini/page.js` 仅解析任务最新的 `conversation-container`，使用其稳定 ID、`user-query .query-text-line` 正文和提交前基线确认本轮归属。无障碍标题不能参与提示词匹配。读取 `model-response message-content` 中的正文、表格、代码与生成图片，不扫描历史或全页图片。
+
+持久化阶段依次为 opening、attach-menu、attaching、filling、filled、sending、waiting、returning；失败保留 failing。发送意图在点击前写入，重启后无法确认提交则报错，不重复点击。图片上传也只执行一次，数量或加载状态不符时不会降为纯文字提交。回复须没有停止按钮、没有 busy 状态、完成控件出现、全部图片已加载，并连续四秒稳定。
+
+生成图片使用页面的“下载完整尺寸的图片”按钮：MAIN 世界中短暂捕获该操作生成的 Gemini 下载 blob；新版网页使用下载沙盒时，仅提取匹配生成图文件名的消息里的图片字节，保持原消息传递并恢复临时监听。只匹配当前轮次的指定图片及 Gemini 下载文件名；超时直接报错，不使用预览缩略图。结果先逐图上传，最后提交有序片段，网络重试不会重新提问。
+
+扩展声明 `provider-gemini-v1` 能力，Gemini 回调包含 `provider: gemini`，图片上传附 `x-bridge-provider: gemini`。旧扩展不支持时，桥接在下发任务前拒绝执行，防止旧扩展把 Gemini 请求送进 ChatGPT。`result.json` 保存 provider，队列只恢复同一后台的收据。

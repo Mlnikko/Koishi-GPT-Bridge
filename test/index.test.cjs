@@ -531,7 +531,7 @@ const slash = (app, text, options = {}) => dispatch(app, session({ ...options, e
 test('daily help lists only common commands and stays local and authorized', async () => {
   const app = apply({ allowedUsers: ['alice'], groupChat: true });
   const help = await slash(app, '/help');
-  assert.deepEqual(help.match(/^\/[a-z]+/gm), ['/help', '/mode', '/new', '/chat', '/status', '/stop']);
+  assert.deepEqual(help.match(/^\/[a-z]+/gm), ['/help', '/mode', '/new', '/chat', '/status', '/stop', '/provider']);
   assert.equal(app.stages.some(s => s.kind === 'command'), false, 'short commands must not register bare words in Koishi');
   assert.equal(await dispatch(app, session(), '/help'), help);
   assert.equal(await slash(app, '/help', { userId: 'bob' }), undefined);
@@ -545,7 +545,7 @@ test('mode help stays concise, advanced commands remain available, and invalid s
   assert.match(await slash(app, '/mode'), /当前模式：聊天/);
   assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
   assert.match(await slash(app, '/mode 工作'), /已切换到工作/);
-  assert.deepEqual((await slash(app, '/help')).match(/^\/[a-z]+/gm), ['/help', '/mode', '/new', '/chat', '/status', '/stop', '/skill']);
+  assert.deepEqual((await slash(app, '/help')).match(/^\/[a-z]+/gm), ['/help', '/mode', '/new', '/chat', '/status', '/stop', '/provider', '/skill']);
   assert.match(await slash(app, '/help all'), /\/backend[\s\S]*\/reasoning|\/reasoning[\s\S]*\/backend/);
   assert.match(await slash(app, '/model'), /local-chat/);
   assert.match(await slash(app, '/mode 本地'), /已切换到本地模型：local-chat/);
@@ -1597,7 +1597,7 @@ test('draw validates missing files and roles and refuses local backend without s
   assert.match(await slash(app, '/draw ' + '人'.repeat(100)), /替换后/);
   fs.writeFileSync(file, '生成{{角色名}}的图片');
   await slash(app, '/backend lmstudio');
-  assert.match(await slash(app, '/draw 英雄'), /先发送 \/mode 工作/);
+  assert.match(await slash(app, '/draw 英雄'), /先发送 \/mode 聊天/);
   assert.deepEqual(jobFiles(app.root), []);
   assert.equal(provider.requests.length, 0);
   await slash(app, '/backend web');
@@ -1629,4 +1629,61 @@ test('multi-variable previews preserve all parameters in page navigation and /dr
   assert.equal(job.input[0].text, job.imagePrompt.text);
   assert.match(job.input[0].text, /补充要求：水彩/);
   assert.ok(!job.input[0].text.includes('{{'));
+});
+
+test('Gemini commands route through real HTTP and retain its own context across provider switches',async()=>{
+ const app=apply({defaultWebProvider:'gemini',notifyProgress:false});
+ assert.match(await slash(app,'/provider'),/gemini/);assert.match(await slash(app,'/reasoning'),/仅适用于 ChatGPT/);
+ const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-gemini-v1,reasoning,web-modes','Content-Type':'application/json'};
+ const call=(route,body)=>fetch('http://127.0.0.1:'+port+route,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
+ await call('/state');assert.match(await slash(app,'/provider chatgpt'),/ChatGPT/);assert.match(await slash(app,'/reasoning high'),/已设为/);
+ assert.match(await slash(app,'/provider gemini'),/Gemini/);
+ const s=session({messageId:'gemini-real-pipeline',elements:[{type:'text',attrs:{content:'Gemini question'}}]});
+ await dispatch(app,s);await wait();const job=(await(await call('/state')).json()).job;
+ assert.equal(job.provider,'gemini');assert.equal(job.reasoningEffort,undefined);assert.equal(job.text,'Gemini question');
+ assert.match(await slash(app,'/provider chatgpt'),/正在处理任务/);
+ const thread='0123456789abcdef';assert.equal((await call('/result',{id:job.id,provider:'gemini',threadId:thread,segments:[{type:'text',text:'Gemini reply'}]})).status,200);
+ const jobs=await settle(app.root);assert.equal(jobs[0].delivery,'sent');assert.deepEqual(s.sent,['Gemini reply']);
+ const data=()=>JSON.parse(fs.readFileSync(path.join(app.root,'conversations.json')));
+ assert.equal(data().items[0].contexts.chat.providers.gemini.threadId,thread);
+ assert.equal(data().items[0].contexts.chat.webThreadId,undefined);
+ await slash(app,'/provider chatgpt');assert.match(await slash(app,'/reasoning'),/高/);
+ await slash(app,'/provider gemini');assert.match(await slash(app,'/new'),/gemini/);
+ assert.equal(data().items.at(-1).contexts.chat.providers.gemini.threadId,undefined);
+});
+
+test('DeepSeek commands route through real HTTP and retain its own context across provider switches',async()=>{
+ const app=apply({defaultWebProvider:'deepseek',notifyProgress:false});
+ assert.match(await slash(app,'/provider'),/deepseek/);assert.match(await slash(app,'/reasoning'),/仅适用于 ChatGPT/);
+ const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-deepseek-v1,reasoning,web-modes','Content-Type':'application/json'};
+ const call=(route,body)=>fetch('http://127.0.0.1:'+port+route,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
+ await call('/state');assert.match(await slash(app,'/provider chatgpt'),/ChatGPT/);assert.match(await slash(app,'/reasoning high'),/已设为/);
+ assert.match(await slash(app,'/provider deepseek'),/DeepSeek/);
+ const s=session({messageId:'deepseek-real-pipeline',elements:[{type:'text',attrs:{content:'DeepSeek question'}}]});
+ await dispatch(app,s);await wait();const job=(await(await call('/state')).json()).job;
+ assert.equal(job.provider,'deepseek');assert.equal(job.reasoningEffort,undefined);assert.equal(job.text,'DeepSeek question');
+ assert.match(await slash(app,'/provider chatgpt'),/正在处理任务/);
+ const thread='ca37877b-db66-4a69-a97a-337f3d15387d';assert.equal((await call('/result',{id:job.id,provider:'deepseek',threadId:thread,segments:[{type:'text',text:'DeepSeek reply'}]})).status,200);
+ const jobs=await settle(app.root);assert.equal(jobs[0].delivery,'sent');assert.deepEqual(s.sent,['DeepSeek reply']);
+ const data=()=>JSON.parse(fs.readFileSync(path.join(app.root,'conversations.json')));
+ assert.equal(data().items[0].contexts.chat.providers.deepseek.threadId,thread);
+ assert.equal(data().items[0].contexts.chat.webThreadId,undefined);
+ await slash(app,'/provider chatgpt');assert.match(await slash(app,'/reasoning'),/高/);
+ await slash(app,'/provider deepseek');assert.match(await slash(app,'/new'),/deepseek/);
+ assert.equal(data().items.at(-1).contexts.chat.providers.deepseek.threadId,undefined);
+});
+
+test('DeepSeek image templates reach the website as text and its capability explanation is delivered normally',async()=>{
+ const app=apply({defaultWebProvider:'deepseek',notifyProgress:false});
+ const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-deepseek-v1','Content-Type':'application/json'};
+ const call=(route,body)=>fetch('http://127.0.0.1:'+port+route,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
+ await call('/state');
+ await slash(app,'/prompt create ds-template\n画{{角色名}}');await slash(app,'/prompt ds-template');
+ const s=session({messageId:'deepseek-draw'});assert.equal(await dispatch(app,s,'/draw 星星'),undefined);await wait();
+ const job=(await(await call('/state')).json()).job;
+ assert.equal(job.provider,'deepseek');assert.equal(job.text,'画星星');assert.deepEqual(job.images,[]);
+ assert.equal(jobFiles(app.root)[0].imagePrompt.text,job.text);
+ const reply='我无法直接生成图片，但可以帮你编写提示词。';
+ assert.equal((await call('/result',{id:job.id,provider:'deepseek',threadId:'ca37877b-db66-4a69-a97a-337f3d15387d',segments:[{type:'text',text:reply}]})).status,200);
+ const jobs=await settle(app.root);assert.equal(jobs[0].status,'ready');assert.equal(jobs[0].delivery,'sent');assert.deepEqual(s.sent,[reply]);
 });

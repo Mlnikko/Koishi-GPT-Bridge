@@ -1,6 +1,8 @@
 // Only installed, audited site workflows are routable. Never derive a URL or
 // script path from a task. Missing IDs belong to the legacy ChatGPT protocol.
 const WEB_PROVIDERS = new Map([
+  ['deepseek', { id: 'deepseek', step: deepseekWorker.step }],
+  ['gemini', { id: 'gemini', step: geminiWorker.step }],
   ['chatgpt', { id: 'chatgpt', step: chatgptWorker.step }],
 ]);
 function webProvider(task) {

@@ -8,6 +8,7 @@ const { submissionText, imagesOf } = require('../core/message.cjs');
 const { skillContext } = require('../core/skills.cjs');
 const { MAX_PROMPT_CHARS } = require('../core/image-prompts.cjs');
 const { modeOf, contextOf, modeLabel, normalizeMode } = require('../core/modes.cjs');
+const { providerContextOf } = require('../core/providers.cjs');
 const { reasoningLabel } = require('../core/reasoning.cjs');
 const { textMessage, safeReason } = require('../lib/feedback.cjs');
 const { downloadImage } = require('../lib/image.cjs');
@@ -84,10 +85,10 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     let chat;
     try { chat = chats.ensure(owner(session), conversation(session), defaultChatName(session)); }
     catch (err) { return textMessage(safeReason(err.message)); }
-    const mode = modeOf(chat), settings = structuredClone(contextOf(chat));
+    const mode = modeOf(chat), settings = structuredClone(providerContextOf(chat));
     let provider;
     try { provider = providers.forRecord(chat); } catch (err) { return textMessage(safeReason(err.message)); }
-    if (imagePrompt && mode === 'local') return '图片模板通过 ChatGPT 网页生成图片，请先发送 /mode 工作，再用 /draw 角色名。';
+    if (imagePrompt && mode === 'local') return '图片模板通过网页后台提交，请先发送 /mode 聊天，再用 /draw 角色名。';
     let duplicate;
     try { duplicate = q.duplicate(owner(session), conversation(session), session.messageId); }
     catch (err) { return textMessage(safeReason(err.message)); }
@@ -157,7 +158,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
   async function connectionStatus(session, id) {
     const job = currentJob(session, id);
     if (id) return job ? status(job) : '未找到你的任务';
-    const chat = currentChat(session), mode = modeOf(chat), settings = contextOf(chat);
+    const chat = currentChat(session) || { contexts: { chat: { provider: config.defaultWebProvider } } }, mode = modeOf(chat), settings = providerContextOf(chat);
     let connection;
     try { connection = await providers.forRecord(chat).status(settings); }
     catch (err) { connection = safeReason(err.message); }

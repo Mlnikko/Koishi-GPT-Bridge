@@ -14,6 +14,9 @@ plugins:
 
     # 以下均为可选，不写即使用默认值。
 
+    # 新话题的网页后台，chatgpt、gemini 或 deepseek；已有话题用 /provider 切换。
+    # defaultWebProvider: chatgpt
+
     # 新安装默认 <实例>/data/codex-image-local；相对路径从 koishi.yml 所在目录解析。
     # 旧版源码部署切换 npm 安装前，先显式填入原数据目录绝对路径，避免另建空会话库。
     # dataDir: /绝对路径/原项目/data

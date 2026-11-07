@@ -10,6 +10,7 @@ const { JobStore, JOB_VERSION } = require('./job-store.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { validatePresetSnapshot } = require('./presets.cjs');
 const { validateSkillSnapshot } = require('./skills.cjs');
+const { providerOf } = require('./providers.cjs');
 const { modeOf, normalizeMode, MODES } = require('./modes.cjs');
 const { validateImagePrompt, MAX_PROMPT_CHARS } = require('./image-prompts.cjs');
 
@@ -43,7 +44,7 @@ class JobQueue {
           j.status = 'interrupted'; j.error = '服务重启，原任务状态待确认；未自动重试';
           try {
             const receipt = JSON.parse(fs.readFileSync(path.join(j.dir, 'result.json'), 'utf8'));
-            if (receipt.id === j.id) {
+            if (receipt.id === j.id && (receipt.provider ?? (j.backend === 'lmstudio' ? 'lmstudio' : 'chatgpt')) === providerOf(j)) {
               const assets = recoverAssets(j.dir);
               j.output = validateSegments(receipt.segments, { uploaded: assets.size, assets });
               j.threadId = receipt.threadId; j.status = 'ready'; delete j.error;
@@ -109,7 +110,7 @@ class JobQueue {
     const list = Array.isArray(segments) ? segments : [];
     const text = submissionText(list);
     if (imagePrompt !== undefined) {
-      if (mode === 'local') throw Error('图片提示词只适用于 ChatGPT 网页');
+      if (mode === 'local') throw Error('图片提示词只适用于网页后台');
       imagePrompt = validateImagePrompt(imagePrompt);
       if (list.length !== 1 || list[0].type !== 'text' || text !== imagePrompt.text)
         throw Error('图片提示词与任务正文不一致');

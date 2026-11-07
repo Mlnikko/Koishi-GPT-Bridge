@@ -83,8 +83,10 @@ test('legacy provider inference is read-only and an unknown or incompatible prov
 test('provider capabilities reject unsupported requests before any execution', () => {
   const providers = new Providers([provider({ run: () => assert.fail('must not execute') })]);
   for (const extra of [{ input: [{ type: 'image' }] }, { skill: { name: 'x' } },
-    { reasoningEffort: 'high' }, { imagePrompt: {} }, { preset: {} }])
+    { reasoningEffort: 'high' }, { preset: {} }])
     assert.throws(() => providers.forTask({ provider: 'fixture-web', mode: 'chat', ...extra }), /不支持/);
+  assert.equal(providers.forTask({ provider: 'fixture-web', mode: 'chat', imagePrompt: { text: '画星星' },
+    input: [{ type: 'text', text: '画星星' }] }).id, 'fixture-web');
 });
 
 test('queued provider changes, unknown platforms and expired QQ sessions do not reach the provider', async () => {

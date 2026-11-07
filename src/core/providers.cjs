@@ -7,6 +7,13 @@ function providerOf(record) {
   return record?.provider ?? contextOf(record).provider ?? definitionOf(record).provider;
 }
 
+// Preserve ChatGPT's existing settings in place; other providers own a
+// separate settings namespace, so switching never forwards an old thread ID.
+function providerContextOf(record, mode = modeOf(record), id = providerOf({ ...record, mode })) {
+  const context = contextOf(record, mode);
+  return id === 'chatgpt' || id === 'lmstudio' ? context : context.providers?.[id] || {};
+}
+
 class Providers {
   constructor(adapters) {
     this.adapters = new Map();
@@ -27,9 +34,10 @@ class Providers {
   }
   forTask(job) {
     const adapter = this.forRecord(job), capabilities = adapter.capabilities || {};
+    // Image templates expand to ordinary text. Whether a website can fulfil
+    // a generation request is answered by the website, not an admission gate.
     const needs = [
       [(job.input || []).some(item => item.type === 'image'), 'images', '图片输入'],
-      [job.imagePrompt, 'imageGeneration', '图片生成'],
       [job.reasoningEffort, 'reasoning', '推理程度选择'],
       [job.preset, 'presets', '预设'],
       [job.skill, modeOf(job) === 'local' ? 'localSkills' : 'nativeSkills', '技能'],
@@ -41,4 +49,4 @@ class Providers {
   close() { for (const adapter of this.adapters.values()) adapter.close?.(); }
 }
 
-module.exports = { Providers, providerOf };
+module.exports = { Providers, providerOf, providerContextOf };

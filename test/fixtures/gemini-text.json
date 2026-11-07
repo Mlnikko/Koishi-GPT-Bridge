@@ -1,0 +1,1498 @@
+[
+  {
+    "tag": "user-query",
+    "attrs": {
+      "class": ""
+    },
+    "children": [
+      {
+        "tag": "span",
+        "attrs": {
+          "class": ""
+        },
+        "children": [
+          {
+            "tag": "user-query-content",
+            "attrs": {
+              "class": ""
+            },
+            "children": [
+              {
+                "tag": "div",
+                "attrs": {
+                  "class": ""
+                },
+                "children": [
+                  {
+                    "tag": "div",
+                    "attrs": {
+                      "class": ""
+                    },
+                    "children": []
+                  },
+                  {
+                    "tag": "div",
+                    "attrs": {
+                      "class": ""
+                    },
+                    "children": [
+                      {
+                        "tag": "div",
+                        "attrs": {
+                          "class": ""
+                        },
+                        "children": [
+                          {
+                            "tag": "span",
+                            "attrs": {
+                              "class": ""
+                            },
+                            "children": [
+                              {
+                                "tag": "span",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": [
+                                  {
+                                    "tag": "div",
+                                    "attrs": {
+                                      "class": "query-text"
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "h5",
+                                        "attrs": {
+                                          "class": "cdk-visually-hidden"
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "span",
+                                            "attrs": {},
+                                            "children": [
+                                              {
+                                                "text": "你说"
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "text": " 这是网页接入测试。请记住校验码 G1106-5831，并回复一小段中文、一个包含两行数据的 Markdown 表格，以及一个 JavaScript 代码块，最后单独写出校验码。 "
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "tag": "p",
+                                        "attrs": {
+                                          "class": "query-text-line"
+                                        },
+                                        "children": [
+                                          {
+                                            "text": " 这是网页接入测试。请记住校验码 G1106-5831，并回复一小段中文、一个包含两行数据的 Markdown 表格，以及一个 JavaScript 代码块，最后单独写出校验码。 "
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "div",
+                    "attrs": {
+                      "class": ""
+                    },
+                    "children": [
+                      {
+                        "tag": "gem-icon-button",
+                        "attrs": {
+                          "data-test-id": "prompt-copy-button",
+                          "class": ""
+                        },
+                        "children": [
+                          {
+                            "tag": "button",
+                            "attrs": {
+                              "class": "",
+                              "aria-label": "复制提示"
+                            },
+                            "children": [
+                              {
+                                "tag": "span",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": []
+                              },
+                              {
+                                "tag": "gem-icon",
+                                "attrs": {},
+                                "children": [
+                                  {
+                                    "tag": "mat-icon",
+                                    "attrs": {
+                                      "role": "img",
+                                      "class": "",
+                                      "aria-hidden": "true"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              },
+                              {
+                                "tag": "span",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": []
+                              },
+                              {
+                                "tag": "span",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "gem-icon-button",
+                        "attrs": {
+                          "data-test-id": "prompt-edit-button",
+                          "class": ""
+                        },
+                        "children": [
+                          {
+                            "tag": "button",
+                            "attrs": {
+                              "class": "",
+                              "aria-label": "修改"
+                            },
+                            "children": [
+                              {
+                                "tag": "span",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": []
+                              },
+                              {
+                                "tag": "gem-icon",
+                                "attrs": {},
+                                "children": [
+                                  {
+                                    "tag": "mat-icon",
+                                    "attrs": {
+                                      "role": "img",
+                                      "class": "",
+                                      "aria-hidden": "true"
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              },
+                              {
+                                "tag": "span",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": []
+                              },
+                              {
+                                "tag": "span",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "tag": "model-response",
+    "attrs": {
+      "class": ""
+    },
+    "children": [
+      {
+        "tag": "div",
+        "attrs": {},
+        "children": [
+          {
+            "tag": "response-container",
+            "attrs": {
+              "class": ""
+            },
+            "children": [
+              {
+                "tag": "div",
+                "attrs": {
+                  "class": ""
+                },
+                "children": [
+                  {
+                    "tag": "div",
+                    "attrs": {
+                      "class": ""
+                    },
+                    "children": [
+                      {
+                        "tag": "div",
+                        "attrs": {
+                          "class": ""
+                        },
+                        "children": [
+                          {
+                            "tag": "div",
+                            "attrs": {
+                              "class": ""
+                            },
+                            "children": [
+                              {
+                                "tag": "div",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "div",
+                        "attrs": {
+                          "class": ""
+                        },
+                        "children": [
+                          {
+                            "tag": "div",
+                            "attrs": {
+                              "class": ""
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "div",
+                    "attrs": {
+                      "class": ""
+                    },
+                    "children": [
+                      {
+                        "tag": "div",
+                        "attrs": {
+                          "class": ""
+                        },
+                        "children": [
+                          {
+                            "tag": "div",
+                            "attrs": {
+                              "class": ""
+                            },
+                            "children": [
+                              {
+                                "tag": "thinking-overlay",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": []
+                              },
+                              {
+                                "tag": "div",
+                                "attrs": {
+                                  "class": "",
+                                  "aria-busy": "false"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "h6",
+                                    "attrs": {
+                                      "class": "cdk-visually-hidden"
+                                    },
+                                    "children": [
+                                      {
+                                        "text": "Gemini 说"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "tag": "model-response-content",
+                                "attrs": {},
+                                "children": [
+                                  {
+                                    "tag": "structured-content-container",
+                                    "attrs": {
+                                      "class": ""
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "div",
+                                        "attrs": {
+                                          "class": ""
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "message-content",
+                                            "attrs": {
+                                              "class": ""
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "div",
+                                                "attrs": {
+                                                  "class": "markdown",
+                                                  "aria-busy": "false"
+                                                },
+                                                "children": [
+                                                  {
+                                                    "tag": "p",
+                                                    "attrs": {
+                                                      "class": ""
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "span",
+                                                        "attrs": {
+                                                          "class": ""
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "text": "网页接入测试已收到，"
+                                                          }
+                                                        ]
+                                                      },
+                                                      {
+                                                        "tag": "span",
+                                                        "attrs": {
+                                                          "class": ""
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "text": "接口通信正常。"
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  },
+                                                  {
+                                                    "tag": "div",
+                                                    "attrs": {
+                                                      "class": ""
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "div",
+                                                        "attrs": {
+                                                          "class": ""
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "response-element",
+                                                            "attrs": {
+                                                              "class": ""
+                                                            },
+                                                            "children": [
+                                                              {
+                                                                "tag": "table-block",
+                                                                "attrs": {
+                                                                  "class": ""
+                                                                },
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "div",
+                                                                    "attrs": {
+                                                                      "class": ""
+                                                                    },
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "div",
+                                                                        "attrs": {
+                                                                          "class": ""
+                                                                        },
+                                                                        "children": [
+                                                                          {
+                                                                            "tag": "table",
+                                                                            "attrs": {},
+                                                                            "children": [
+                                                                              {
+                                                                                "tag": "thead",
+                                                                                "attrs": {},
+                                                                                "children": [
+                                                                                  {
+                                                                                    "tag": "tr",
+                                                                                    "attrs": {},
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "tag": "th",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "span",
+                                                                                            "attrs": {},
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "text": "项目"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "th",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "span",
+                                                                                            "attrs": {},
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "text": "状态"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "th",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "span",
+                                                                                            "attrs": {},
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "text": "延迟 (ms)"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      }
+                                                                                    ]
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "tag": "tbody",
+                                                                                "attrs": {},
+                                                                                "children": [
+                                                                                  {
+                                                                                    "tag": "tr",
+                                                                                    "attrs": {},
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "tag": "td",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "span",
+                                                                                            "attrs": {},
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "text": "API 端点"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "td",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "span",
+                                                                                            "attrs": {},
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "text": "正常"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "td",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "span",
+                                                                                            "attrs": {},
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "text": "24"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      }
+                                                                                    ]
+                                                                                  },
+                                                                                  {
+                                                                                    "tag": "tr",
+                                                                                    "attrs": {},
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "tag": "td",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "span",
+                                                                                            "attrs": {},
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "text": "数据通道"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "td",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "span",
+                                                                                            "attrs": {},
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "text": "畅通"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "td",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "span",
+                                                                                            "attrs": {},
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "text": "18"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      }
+                                                                                    ]
+                                                                                  }
+                                                                                ]
+                                                                              }
+                                                                            ]
+                                                                          }
+                                                                        ]
+                                                                      },
+                                                                      {
+                                                                        "tag": "div",
+                                                                        "attrs": {
+                                                                          "class": "hide-from-message-actions"
+                                                                        },
+                                                                        "children": [
+                                                                          {
+                                                                            "tag": "gem-icon-button",
+                                                                            "attrs": {
+                                                                              "class": ""
+                                                                            },
+                                                                            "children": [
+                                                                              {
+                                                                                "tag": "button",
+                                                                                "attrs": {
+                                                                                  "class": "",
+                                                                                  "aria-label": "更多选项"
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "tag": "span",
+                                                                                    "attrs": {
+                                                                                      "class": ""
+                                                                                    },
+                                                                                    "children": []
+                                                                                  },
+                                                                                  {
+                                                                                    "tag": "gem-icon",
+                                                                                    "attrs": {},
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "tag": "mat-icon",
+                                                                                        "attrs": {
+                                                                                          "role": "img",
+                                                                                          "class": "",
+                                                                                          "aria-hidden": "true"
+                                                                                        },
+                                                                                        "children": []
+                                                                                      }
+                                                                                    ]
+                                                                                  },
+                                                                                  {
+                                                                                    "tag": "span",
+                                                                                    "attrs": {
+                                                                                      "class": ""
+                                                                                    },
+                                                                                    "children": []
+                                                                                  },
+                                                                                  {
+                                                                                    "tag": "span",
+                                                                                    "attrs": {
+                                                                                      "class": ""
+                                                                                    },
+                                                                                    "children": []
+                                                                                  }
+                                                                                ]
+                                                                              }
+                                                                            ]
+                                                                          },
+                                                                          {
+                                                                            "tag": "gem-popover",
+                                                                            "attrs": {
+                                                                              "class": ""
+                                                                            },
+                                                                            "children": []
+                                                                          }
+                                                                        ]
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  },
+                                                  {
+                                                    "tag": "response-element",
+                                                    "attrs": {
+                                                      "class": ""
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "code-block",
+                                                        "attrs": {
+                                                          "class": ""
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "div",
+                                                            "attrs": {
+                                                              "class": ""
+                                                            },
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "attrs": {
+                                                                  "class": ""
+                                                                },
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "div",
+                                                                    "attrs": {
+                                                                      "class": ""
+                                                                    },
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "div",
+                                                                        "attrs": {
+                                                                          "class": "code-block-decoration"
+                                                                        },
+                                                                        "children": [
+                                                                          {
+                                                                            "tag": "span",
+                                                                            "attrs": {
+                                                                              "class": ""
+                                                                            },
+                                                                            "children": [
+                                                                              {
+                                                                                "text": "JavaScript"
+                                                                              }
+                                                                            ]
+                                                                          },
+                                                                          {
+                                                                            "tag": "div",
+                                                                            "attrs": {
+                                                                              "class": ""
+                                                                            },
+                                                                            "children": [
+                                                                              {
+                                                                                "tag": "gem-icon-button",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "tag": "button",
+                                                                                    "attrs": {
+                                                                                      "class": "",
+                                                                                      "aria-label": "下载代码"
+                                                                                    },
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "tag": "span",
+                                                                                        "attrs": {
+                                                                                          "class": ""
+                                                                                        },
+                                                                                        "children": []
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "gem-icon",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "mat-icon",
+                                                                                            "attrs": {
+                                                                                              "role": "img",
+                                                                                              "class": "",
+                                                                                              "aria-hidden": "true"
+                                                                                            },
+                                                                                            "children": []
+                                                                                          }
+                                                                                        ]
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "span",
+                                                                                        "attrs": {
+                                                                                          "class": ""
+                                                                                        },
+                                                                                        "children": []
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "span",
+                                                                                        "attrs": {
+                                                                                          "class": ""
+                                                                                        },
+                                                                                        "children": []
+                                                                                      }
+                                                                                    ]
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "tag": "gem-icon-button",
+                                                                                "attrs": {
+                                                                                  "data-test-id": "gem-copy-button",
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "tag": "button",
+                                                                                    "attrs": {
+                                                                                      "class": "",
+                                                                                      "aria-label": "复制代码"
+                                                                                    },
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "tag": "span",
+                                                                                        "attrs": {
+                                                                                          "class": ""
+                                                                                        },
+                                                                                        "children": []
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "gem-icon",
+                                                                                        "attrs": {},
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "tag": "mat-icon",
+                                                                                            "attrs": {
+                                                                                              "role": "img",
+                                                                                              "class": "",
+                                                                                              "aria-hidden": "true"
+                                                                                            },
+                                                                                            "children": []
+                                                                                          }
+                                                                                        ]
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "span",
+                                                                                        "attrs": {
+                                                                                          "class": ""
+                                                                                        },
+                                                                                        "children": []
+                                                                                      },
+                                                                                      {
+                                                                                        "tag": "span",
+                                                                                        "attrs": {
+                                                                                          "class": ""
+                                                                                        },
+                                                                                        "children": []
+                                                                                      }
+                                                                                    ]
+                                                                                  }
+                                                                                ]
+                                                                              }
+                                                                            ]
+                                                                          }
+                                                                        ]
+                                                                      },
+                                                                      {
+                                                                        "tag": "pre",
+                                                                        "attrs": {
+                                                                          "class": ""
+                                                                        },
+                                                                        "children": [
+                                                                          {
+                                                                            "tag": "code",
+                                                                            "attrs": {
+                                                                              "role": "text",
+                                                                              "data-test-id": "code-content",
+                                                                              "class": ""
+                                                                            },
+                                                                            "children": [
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "tag": "span",
+                                                                                    "attrs": {
+                                                                                      "class": ""
+                                                                                    },
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "text": "function"
+                                                                                      }
+                                                                                    ]
+                                                                                  },
+                                                                                  {
+                                                                                    "text": " "
+                                                                                  },
+                                                                                  {
+                                                                                    "tag": "span",
+                                                                                    "attrs": {
+                                                                                      "class": ""
+                                                                                    },
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "text": "verifyConnection"
+                                                                                      }
+                                                                                    ]
+                                                                                  },
+                                                                                  {
+                                                                                    "text": "("
+                                                                                  },
+                                                                                  {
+                                                                                    "tag": "span",
+                                                                                    "attrs": {
+                                                                                      "class": ""
+                                                                                    },
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "text": "code"
+                                                                                      }
+                                                                                    ]
+                                                                                  },
+                                                                                  {
+                                                                                    "text": ") "
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": "{\n  "
+                                                                              },
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "text": "const"
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": " timestamp = "
+                                                                              },
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "text": "new"
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": " "
+                                                                              },
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "text": "Date"
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": "().toISOString();\n  "
+                                                                              },
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "text": "console"
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": ".log("
+                                                                              },
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "text": "`["
+                                                                                  },
+                                                                                  {
+                                                                                    "tag": "span",
+                                                                                    "attrs": {
+                                                                                      "class": ""
+                                                                                    },
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "text": "${timestamp}"
+                                                                                      }
+                                                                                    ]
+                                                                                  },
+                                                                                  {
+                                                                                    "text": "] Verification successful: "
+                                                                                  },
+                                                                                  {
+                                                                                    "tag": "span",
+                                                                                    "attrs": {
+                                                                                      "class": ""
+                                                                                    },
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "text": "${code}"
+                                                                                      }
+                                                                                    ]
+                                                                                  },
+                                                                                  {
+                                                                                    "text": "`"
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": ");\n  "
+                                                                              },
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "text": "return"
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": " { "
+                                                                              },
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "text": "status"
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": ": "
+                                                                              },
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "text": "200"
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": ", code };\n}\n\nverifyConnection("
+                                                                              },
+                                                                              {
+                                                                                "tag": "span",
+                                                                                "attrs": {
+                                                                                  "class": ""
+                                                                                },
+                                                                                "children": [
+                                                                                  {
+                                                                                    "text": "\"G1106-5831\""
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "text": ");\n"
+                                                                              }
+                                                                            ]
+                                                                          }
+                                                                        ]
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  },
+                                                  {
+                                                    "tag": "p",
+                                                    "attrs": {},
+                                                    "children": [
+                                                      {
+                                                        "tag": "span",
+                                                        "attrs": {},
+                                                        "children": [
+                                                          {
+                                                            "text": "G1106-5831"
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "tag": "div",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": [
+                                  {
+                                    "tag": "sources-list",
+                                    "attrs": {
+                                      "class": ""
+                                    },
+                                    "children": []
+                                  },
+                                  {
+                                    "tag": "election-info-disclaimer",
+                                    "attrs": {
+                                      "class": ""
+                                    },
+                                    "children": []
+                                  },
+                                  {
+                                    "tag": "finance-info-disclaimer",
+                                    "attrs": {
+                                      "class": ""
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "sensitive-memories-banner",
+                            "attrs": {
+                              "class": ""
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "div",
+                    "attrs": {
+                      "class": ""
+                    },
+                    "children": [
+                      {
+                        "tag": "message-actions",
+                        "attrs": {
+                          "class": ""
+                        },
+                        "children": [
+                          {
+                            "tag": "div",
+                            "attrs": {
+                              "class": ""
+                            },
+                            "children": [
+                              {
+                                "tag": "div",
+                                "attrs": {
+                                  "class": ""
+                                },
+                                "children": [
+                                  {
+                                    "tag": "thumb-up-button",
+                                    "attrs": {
+                                      "class": ""
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "gem-icon-button",
+                                        "attrs": {
+                                          "data-test-id": "thumb-up-button",
+                                          "class": ""
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "button",
+                                            "attrs": {
+                                              "class": "",
+                                              "aria-label": "答得好"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "span",
+                                                "attrs": {
+                                                  "class": ""
+                                                },
+                                                "children": []
+                                              },
+                                              {
+                                                "tag": "gem-icon",
+                                                "attrs": {},
+                                                "children": [
+                                                  {
+                                                    "tag": "mat-icon",
+                                                    "attrs": {
+                                                      "role": "img",
+                                                      "class": "",
+                                                      "aria-hidden": "true"
+                                                    },
+                                                    "children": []
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "span",
+                                                "attrs": {
+                                                  "class": ""
+                                                },
+                                                "children": []
+                                              },
+                                              {
+                                                "tag": "span",
+                                                "attrs": {
+                                                  "class": ""
+                                                },
+                                                "children": []
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "tag": "thumb-down-button",
+                                    "attrs": {
+                                      "class": ""
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "gem-icon-button",
+                                        "attrs": {
+                                          "data-test-id": "thumb-down-button",
+                                          "class": ""
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "button",
+                                            "attrs": {
+                                              "class": "",
+                                              "aria-label": "答得不好"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "span",
+                                                "attrs": {
+                                                  "class": ""
+                                                },
+                                                "children": []
+                                              },
+                                              {
+                                                "tag": "gem-icon",
+                                                "attrs": {},
+                                                "children": [
+                                                  {
+                                                    "tag": "mat-icon",
+                                                    "attrs": {
+                                                      "role": "img",
+                                                      "class": "",
+                                                      "aria-hidden": "true"
+                                                    },
+                                                    "children": []
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "span",
+                                                "attrs": {
+                                                  "class": ""
+                                                },
+                                                "children": []
+                                              },
+                                              {
+                                                "tag": "span",
+                                                "attrs": {
+                                                  "class": ""
+                                                },
+                                                "children": []
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "tag": "copy-button",
+                                    "attrs": {
+                                      "class": ""
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "gem-icon-button",
+                                        "attrs": {
+                                          "class": ""
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "button",
+                                            "attrs": {
+                                              "class": "",
+                                              "aria-label": "复制"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "span",
+                                                "attrs": {
+                                                  "class": ""
+                                                },
+                                                "children": []
+                                              },
+                                              {
+                                                "tag": "gem-icon",
+                                                "attrs": {},
+                                                "children": [
+                                                  {
+                                                    "tag": "mat-icon",
+                                                    "attrs": {
+                                                      "role": "img",
+                                                      "class": "",
+                                                      "aria-hidden": "true"
+                                                    },
+                                                    "children": []
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "span",
+                                                "attrs": {
+                                                  "class": ""
+                                                },
+                                                "children": []
+                                              },
+                                              {
+                                                "tag": "span",
+                                                "attrs": {
+                                                  "class": ""
+                                                },
+                                                "children": []
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "tag": "mat-menu",
+                                        "attrs": {
+                                          "class": ""
+                                        },
+                                        "children": []
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "tag": "div",
+                                    "attrs": {
+                                      "class": ""
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "div",
+                                        "attrs": {
+                                          "class": ""
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "div",
+                                            "attrs": {
+                                              "class": ""
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "gem-icon-button",
+                                                "attrs": {
+                                                  "data-test-id": "more-menu-button",
+                                                  "class": ""
+                                                },
+                                                "children": [
+                                                  {
+                                                    "tag": "button",
+                                                    "attrs": {
+                                                      "class": "",
+                                                      "aria-label": "显示更多选项"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "span",
+                                                        "attrs": {
+                                                          "class": ""
+                                                        },
+                                                        "children": []
+                                                      },
+                                                      {
+                                                        "tag": "gem-icon",
+                                                        "attrs": {},
+                                                        "children": [
+                                                          {
+                                                            "tag": "mat-icon",
+                                                            "attrs": {
+                                                              "role": "img",
+                                                              "class": "",
+                                                              "aria-hidden": "true"
+                                                            },
+                                                            "children": []
+                                                          }
+                                                        ]
+                                                      },
+                                                      {
+                                                        "tag": "span",
+                                                        "attrs": {
+                                                          "class": ""
+                                                        },
+                                                        "children": []
+                                                      },
+                                                      {
+                                                        "tag": "span",
+                                                        "attrs": {
+                                                          "class": ""
+                                                        },
+                                                        "children": []
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "tag": "div",
+                                    "attrs": {
+                                      "class": ""
+                                    },
+                                    "children": []
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "tag": "mat-menu",
+                            "attrs": {
+                              "class": ""
+                            },
+                            "children": []
+                          },
+                          {
+                            "tag": "gem-popover",
+                            "attrs": {
+                              "class": ""
+                            },
+                            "children": []
+                          },
+                          {
+                            "tag": "mat-menu",
+                            "attrs": {
+                              "class": ""
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "freemium-rag-disclaimer",
+            "attrs": {
+              "class": ""
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+]

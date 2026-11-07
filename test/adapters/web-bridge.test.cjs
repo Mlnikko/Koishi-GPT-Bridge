@@ -438,3 +438,89 @@ test('progress timing snapshots overwrite bounded state without breaking failure
  assert.equal((await result).code,'browser_interaction');
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(job.dir,'dom-probe.json'))).timing,updated);
 });
+
+test('Gemini transport gates old workers and rejects cross-provider result callbacks',async t=>{
+ const {b,job,call}=await setup(t);job.provider='gemini';job.mode='chat';await call('/state');
+ await assert.rejects(b.run(job),err=>err.code==='browser_upgrade');
+ const cap=()=>b.handle({method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':'provider-gemini-v1'}},{writeHead(){},end(){}});
+ await cap();const result=b.run(job);await new Promise(setImmediate);
+ assert.equal(b.requestInfo().provider,'gemini');
+ const payload={id:job.id,threadId:'0123456789abcdef',segments:[{type:'text',text:'Gemini response'}]};
+ assert.equal((await call('/result',payload)).status,409);
+ assert.equal((await call('/result',{...payload,provider:'chatgpt'})).status,409);
+ assert.ok(b.pending);assert.equal((await call('/result',{...payload,provider:'gemini'})).status,200);
+ assert.equal((await result)[0].text,'Gemini response');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(job.dir,'result.json'))).provider,'gemini');
+});
+
+test('Gemini reports an offline browser before missing worker capabilities',async t=>{
+ const {b,job}=await setup(t);job.provider='gemini';job.mode='chat';
+ for(const lastSeen of [0,Date.now()-91000]){
+  b.lastSeen=lastSeen;
+  await assert.rejects(b.run(job),err=>err.code==='browser_offline');
+  assert.equal(b.pending,null);
+ }
+});
+
+test('explicit foreign-provider image uploads cannot contaminate ChatGPT, while legacy uploads still work',async t=>{
+ const {b,job,call,asset}=await setup(t);await call('/state');
+ const result=b.run(job).catch(err=>err);await new Promise(setImmediate);
+ const response=await fetch(`http://127.0.0.1:${b.port}/result-asset?id=${job.id}&i=0`,{
+  method:'POST',headers:{'x-bridge-token':b.token,'Content-Type':'image/png','x-bridge-provider':'gemini'},body:png(),
+ });
+ assert.equal(response.status,409);
+ assert.equal(b.pending.assets.size,0);
+ assert.equal(fs.existsSync(path.join(job.dir,'result-0.png')),false);
+ assert.equal((await asset(`/result-asset?id=${job.id}&i=0`,png())).status,200);
+ assert.equal((await call('/result',{id:job.id,threadId:id,segments:[{type:'image',asset:0}]})).status,200);
+ assert.equal((await result)[0].asset,0);
+});
+test('a worker capability downgrade cannot execute a queued Gemini request as ChatGPT',async t=>{
+ const {b,job,call}=await setup(t);job.provider='gemini';job.mode='chat';
+ b.lastSeen=Date.now();b.geminiSupported=true;
+ const result=b.run(job).catch(err=>err);await new Promise(setImmediate);
+ assert.equal((await(await call('/state')).json()).job,null);assert.equal((await result).code,'browser_upgrade');
+});
+
+test('a closed Gemini tab is reported under the selected provider',()=>{
+ const failure=webFailure('No tab with id: 123','gemini');
+ assert.equal(failure.code,'browser_interaction');assert.match(failure.message,/Gemini/);assert.doesNotMatch(failure.message,/ChatGPT/);
+});
+
+test('an invisible Gemini task is classified as a browser interaction failure',()=>{
+ const failure=webFailure('Gemini 任务页仍不可见，请保持浏览器窗口在前台；本次未提交','gemini');
+ assert.equal(failure.code,'browser_interaction');assert.match(failure.message,/本次未提交/);assert.doesNotMatch(failure.message,/ChatGPT/);
+});
+
+test('DeepSeek transport gates old workers and rejects cross-provider result callbacks',async t=>{
+ const {b,job,call}=await setup(t);job.provider='deepseek';job.mode='chat';await call('/state');
+ await assert.rejects(b.run(job),err=>err.code==='browser_upgrade');
+ const cap=()=>b.handle({method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':'provider-deepseek-v1'}},{writeHead(){},end(){}});
+ await cap();const result=b.run(job);await new Promise(setImmediate);
+ assert.equal(b.requestInfo().provider,'deepseek');
+ const payload={id:job.id,threadId:'ca37877b-db66-4a69-a97a-337f3d15387d',segments:[{type:'text',text:'DeepSeek response'}]};
+ assert.equal((await call('/result',payload)).status,409);
+ assert.equal((await call('/result',{...payload,provider:'chatgpt'})).status,409);
+ assert.ok(b.pending);assert.equal((await call('/result',{...payload,provider:'deepseek'})).status,200);
+ assert.equal((await result)[0].text,'DeepSeek response');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(job.dir,'result.json'))).provider,'deepseek');
+});
+
+test('DeepSeek reports an offline browser before missing worker capabilities',async t=>{
+ const {b,job}=await setup(t);job.provider='deepseek';job.mode='chat';
+ for(const lastSeen of [0,Date.now()-91000]){
+  b.lastSeen=lastSeen;
+  await assert.rejects(b.run(job),err=>err.code==='browser_offline');
+  assert.equal(b.pending,null);
+ }
+});
+
+test('a worker capability downgrade cannot execute a queued DeepSeek request as ChatGPT',async t=>{
+ const {b,job,call}=await setup(t);job.provider='deepseek';job.mode='chat';
+ b.lastSeen=Date.now();b.deepseekSupported=true;
+ const result=b.run(job).catch(err=>err);await new Promise(setImmediate);
+ assert.equal((await(await call('/state')).json()).job,null);assert.equal((await result).code,'browser_upgrade');
+});
+
+
+test('DeepSeek server busy is actionable and provider-specific',()=>{const e=webFailure('服务器繁忙，请稍后重试','deepseek');assert.equal(e.code,'unavailable');assert.match(e.message,/DeepSeek.*服务器繁忙/);});

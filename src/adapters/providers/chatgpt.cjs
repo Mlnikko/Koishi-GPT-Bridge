@@ -5,7 +5,7 @@ const { contextOf, modeOf } = require('../../core/modes.cjs');
 function createChatGPTProvider({ web, chats }) {
   return {
     id: 'chatgpt', label: 'ChatGPT 网页', modes: ['chat', 'work'],
-    capabilities: { images: true, imageGeneration: true, nativeSkills: true, reasoning: true },
+    capabilities: { images: true, nativeSkills: true, reasoning: true },
     async run(job, { chat, signal, remaining, onProgress, onThread }) {
       const mode = modeOf(job);
       for (let recovered = false; ; recovered = true) {

@@ -21,8 +21,10 @@ const clientCheck = spawnSync(process.execPath, ['--input-type=module', '--check
 });
 if (clientCheck.status !== 0) throw Error('控制台入口语法无效：' + clientCheck.stderr);
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
+const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json')));
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'browser-extension/manifest.json')));
 if (pkg.version !== manifest.version) throw Error('插件与扩展版本不一致');
+if (pkg.version !== lock.version || pkg.version !== lock.packages[''].version) throw Error('插件与依赖锁文件版本不一致');
 for (const reference of [pkg.main, 'browser-extension/' + manifest.background.service_worker,
   'browser-extension/' + manifest.action.default_popup]) {
   if (!fs.existsSync(path.join(root, reference))) throw Error('入口文件缺失：' + reference);

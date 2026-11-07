@@ -1,4 +1,5 @@
 'use strict';
+const { normalizeWebProvider } = require('./web-providers.cjs');
 const path = require('node:path');
 
 // Validate the whole configuration before opening files, sockets or timers.
@@ -39,6 +40,7 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
     allowedUsers: [...new Set(config.allowedUsers.map(user => user.trim()))],
     dataDir: path.resolve(baseDir, config.dataDir || defaultRoot),
     skillsDir: config.skillsDir == null ? undefined : path.resolve(baseDir, config.skillsDir),
+    defaultWebProvider: normalizeWebProvider(config.defaultWebProvider ?? 'chatgpt'),
     webBridgePort: integer('webBridgePort', 5141, 0, 65535),
     lmStudioBaseUrl: lmStudioUrl.href.replace(/\/$/, ''),
     lmStudioModel: config.lmStudioModel?.trim() || '',

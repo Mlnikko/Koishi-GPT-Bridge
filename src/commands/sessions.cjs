@@ -1,15 +1,16 @@
 'use strict';
 const { modeOf, contextOf, modeLabel } = require('../core/modes.cjs');
+const { providerOf, providerContextOf } = require('../core/providers.cjs');
 const { reasoningLabel } = require('../core/reasoning.cjs');
 function registerSessions({ command, manage, chats, busy }) {
   command('/new [名称:text]', '开启新对话；名称默认使用用户名').action(manage((owner, chat, name, defaultName) => {
     const previous = chats.current(owner, chat);
     const s = chats.create(owner, chat, name || defaultName, { from: previous });
     return `已开启：${s.name}（${s.id}）。旧会话保留，可用 /chat 切回。`
-      + `\n当前模式：${modeLabel(s)}。`
+      + `\n当前模式：${modeLabel(s)} / ${providerOf(s)}。`
       + (contextOf(s, 'local').preset ? `\n沿用本地预设：${contextOf(s, 'local').preset}。` : '')
       + (contextOf(s).skill ? `\n沿用技能：${contextOf(s).skill}。` : '')
-      + (s.imagePrompt ? `\n沿用图片模板：${s.imagePrompt}，/draw 角色名 生成图片。` : '');
+      + (s.imagePrompt ? `\n沿用图片模板：${s.imagePrompt}，/draw 角色名 发送模板内容。` : '');
   }));
   command('/chat [会话编号:string]', '会话列表；带编号切换').action(manage((owner, chat, id) => {
     if (id) {
@@ -18,7 +19,7 @@ function registerSessions({ command, manage, chats, busy }) {
     const current = chats.current(owner, chat);
     const list = chats.list(owner, chat);
     return `当前：${current ? current.name + '（' + current.id + '）' : '暂无（发消息自动创建）'}\n`
-      + (list.map(s => `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)}]${busy(s.id) ? ' [处理中]' : ''}${modeOf(s) === 'local' ? ' [LM Studio：' + contextOf(s, 'local').model + ']' : ''}${contextOf(s, 'local').preset ? ' [本地预设：' + contextOf(s, 'local').preset + ']' : ''}${contextOf(s).skill ? ' [技能：' + contextOf(s).skill + ']' : ''}${contextOf(s).reasoningEffort && modeOf(s) !== 'local' ? ' [推理：' + reasoningLabel(contextOf(s).reasoningEffort, modeOf(s)) + ']' : ''}`).join('\n') || '暂无会话');
+      + (list.map(s => `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${providerOf(s)}]${busy(s.id) ? ' [处理中]' : ''}${modeOf(s) === 'local' ? ' [LM Studio：' + contextOf(s, 'local').model + ']' : ''}${contextOf(s, 'local').preset ? ' [本地预设：' + contextOf(s, 'local').preset + ']' : ''}${contextOf(s).skill ? ' [技能：' + contextOf(s).skill + ']' : ''}${providerContextOf(s).reasoningEffort && modeOf(s) !== 'local' ? ' [推理：' + reasoningLabel(providerContextOf(s).reasoningEffort, modeOf(s)) + ']' : ''}`).join('\n') || '暂无会话');
   }));
   command('/rename [名称:text]', '重命名当前会话；最多 40 字').action(manage((owner, chat, name) => {
     if (!name?.trim()) throw Error('用法：/rename 新名称');

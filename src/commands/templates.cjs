@@ -22,7 +22,7 @@ function registerTemplates({ bot, command, manage, chats, imagePrompts, maxTextC
       return label + `\n图片模板：${names.length} 个，第 ${page}/${pages} 页。\n`
         + (entries.join('\n') || '暂无模板，发送 /prompt create 名称 后换行填写正文创建。')
         + (page < pages ? `\n/prompt list ${page + 1} 查看下一页。` : '')
-        + '\n/prompt 模板名 选择；/prompt show 查看正文；/prompt preview 角色名 预览替换；/draw 角色名 发送到 GPT 生成图片。可追加 | 参数名=内容。'
+        + '\n/prompt 模板名 选择；/prompt show 查看正文；/prompt preview 角色名 预览替换；/draw 角色名 发送到当前网页。可追加 | 参数名=内容。'
         + '\n/prompt create/edit 名称 后换行填写完整正文；/prompt delete 名称 删除。仅创建者可修改、删除。';
     }
     if (action === 'create' || action === 'edit') {
@@ -69,17 +69,17 @@ function registerTemplates({ bot, command, manage, chats, imagePrompts, maxTextC
     chats.setImagePrompt(s.id, owner, chat, template.name);
     const required = template.fields.filter(f => f.name !== '角色名' && f.name !== '补充要求' && f.fallback === undefined).map(f => f.name);
     const optional = [...new Set([...template.fields.filter(f => f.name !== '角色名' && f.fallback !== undefined).map(f => f.name), '补充要求'])];
-    return `已选择图片模板：${template.name}。\n/draw 角色名 发送到 GPT；/prompt preview 角色名 仅预览。`
+    return `已选择图片模板：${template.name}。\n/draw 角色名 发送到当前网页；/prompt preview 角色名 仅预览。`
       + (required.length ? `\n必填参数：${required.join('、')}。` : '')
       + `\n可选参数：${optional.join('、')}。\n追加参数：角色名 | 参数名=内容。/prompt show 查看默认值和适配规则。普通消息仍正常聊天。`;
   }));
-  command('/draw [角色名:text]', '图片模板生图：角色名，可追加 | 参数名=内容').action(async ({ session }, request) => {
+  command('/draw [角色名:text]', '图片模板：角色名，可追加 | 参数名=内容').action(async ({ session }, request) => {
     try {
       const duplicate = duplicateMessage(session);
       if (duplicate) return notifications(session) ? textMessage(status(duplicate)) : undefined;
       const chat = chats.current(bot.owner(session), conversation(session));
       if (!chat?.imagePrompt) return '请先用 /prompt 查看列表，再用 /prompt 模板名 选择图片模板。';
-      if (modeOf(chat) === 'local') return '图片模板通过 ChatGPT 网页生成图片，请先发送 /mode 工作，再用 /draw 角色名。';
+      if (modeOf(chat) === 'local') return '图片模板通过网页后台提交，请先发送 /mode 聊天，再用 /draw 角色名。';
       return await forward(session, imagePrompts.render(chat.imagePrompt, request));
     } catch (err) { return textMessage(safeReason(err.message)); }
   });

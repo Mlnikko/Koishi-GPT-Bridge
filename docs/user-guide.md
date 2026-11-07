@@ -1,5 +1,8 @@
 # 使用手册
 
+0.5.0 支持 `/provider chatgpt` / `/provider gemini` / `/provider deepseek`，网页历史分别保留；详见 [Gemini 接入](gemini.md) 与 [DeepSeek 接入](deepseek.md)。`/draw` 会把模板展开为文字提交给当前网页；DeepSeek 网页本身不提供生图、改图，桥接仍照常回传它的答复。下文的 Work、原生 @技能与 `/reasoning` 仍属于 ChatGPT。
+
+
 完整功能、命令参数和进阶配置。首次安装请先阅读[安装说明](installation.md)。
 
 ### 本地技能库
@@ -114,7 +117,7 @@ P03 + C04，白色陶瓷杯、浅粉针织袖口，只要手部特写提示词�
 - `/prompt show [模板名]`：查看原文，不指定名称则查看当前模板。
 - `/prompt preview 角色名`：只预览替换后的完整文本，不请求 GPT。
   长正文分页；`/prompt show --page 2 [模板名]` 和 `/prompt preview --page 2 角色名` 查看后续页。
-- `/draw 角色名`：使用当前模板，把所有 `{{角色名}}` 替换为输入的角色名，将展开后的文本直接作为一条消息发送给 GPT。
+- `/draw 角色名`：使用当前模板，把所有 `{{角色名}}` 替换为输入的角色名，将展开后的文本直接作为一条消息发送给当前网页后台。
   模板原文不会被修改，也不会增加一轮模型调用来润色提示词。
 - `/prompt off`：取消当前模板选择；普通聊天本来就不套用模板，发「把背景改成蓝色」仍可接着改图。
 
@@ -145,7 +148,7 @@ QQ 创建的文件首行注释记录创建者，本地编辑时保留该首行�
 直接生成图片，不要只输出提示词。
 ```
 
-随后发送 `/prompt 水彩肖像` 和 `/draw 角色名` 即可使用。正文就是发给 GPT 的内容，不需要 YAML 文件头。
+随后发送 `/prompt 水彩肖像` 和 `/draw 角色名` 即可使用。正文就是发给当前网页后台的内容，不需要 YAML 文件头。
 旧模板仍可直接使用。模板须包含 `{{角色名}}`，还支持任意自定义变量：
 
 | 写法 | 含义 |
@@ -193,7 +196,7 @@ QQ 创建的文件首行注释记录创建者，本地编辑时保留该首行�
 本地模板及任务快照随 `data/` 被 Git 忽略。
 
 此功能使用现有网页生成和图片回传流程，沿用 `/status`、`/stop`、`/retry`；`/retry` 只重发已有结果，不重新生成。
-当前会话若选择了 LM Studio，`/draw` 会提示先用 `/mode 工作` 切回网页。
+当前会话若选择了 LM Studio，`/draw` 会提示先用 `/mode 聊天` 切回网页。
 GPT 实际返回的文字或图片均按现有方式回传；模板不会保证模型一定返回图片。每次生成会进入当前网页聊天历史，
 希望不受之前图片影响时，先用 `/new` 开启新会话。
 
@@ -333,7 +336,7 @@ cp examples/presets/角色扮演.md data/presets/角色扮演.md
 | `/skill [名称\|list\|show\|off]` | 查看、选择或关闭技能；聊天中选择会进入工作模式，本地选择独立保存 |
 | `/preset [名称\|show\|list\|create\|edit\|delete\|off]` | 公共预设查看、选择或管理；编辑/删除限创建者；新会话沿用 |
 | `/prompt [模板名\|list\|show\|preview\|create\|edit\|delete\|off]` | 查看、选择、预览或管理公共图片模板；编辑/删除限创建者 |
-| `/draw 角色名` | 将当前模板替换角色名后发送到 GPT 网页生成图片 |
+| `/draw 角色名` | 将当前模板替换角色名后发送到当前网页后台 |
 | `/close [会话编号]` | 关闭当前或指定会话，保留历史记录 |
 | `/status [任务编号]` | 查看连接与任务状态；带编号查询指定任务 |
 | `/stop [任务编号]` | 取消排队，或请求停止生成 |
@@ -477,20 +480,20 @@ cp examples/presets/角色扮演.md data/presets/角色扮演.md
 新版本收录可能延迟；独立 npm 实例也可按 [安装说明](installation.md) 从 npm 安装。
 在插件配置表单中填写 `allowedUsers`，确认 QQ 适配器已连接，再启用插件。
 
-网页模式：启用插件后，点击插件说明上方的 **ChatGPT Bridge 安装** 页面链接（也可从左侧进入），选择 Chrome 或 Edge。
+网页模式：启用插件后，点击插件说明上方的 **Koishi AI Chat Bridge 安装** 页面链接（也可从左侧进入），选择 Chrome 或 Edge。
 Koishi Desktop 中点击 **在本机生成扩展文件夹**，复制显示的路径；也可点击 **下载 Chrome / Edge 扩展 ZIP**，解压到固定文件夹。
 在 Chrome 的 `chrome://extensions` 开启「开发者模式」，点击「加载未打包的扩展程序」；Edge 则在 `edge://extensions` 开启「开发人员模式」，点击「加载解压缩的扩展」，
 选择其中直接包含 `manifest.json` 的文件夹，并在同一浏览器用户配置中登录 ChatGPT。回到向导确认 **浏览器已连接**。
 两种浏览器共用一份扩展；切换前先停用原浏览器中的此扩展，同一 Koishi 实例同时只启用一份扩展。
-生成内容已与当前运行实例配对，使用实际端口和数据目录；插件和扩展版本应均为 `0.4.6`。
+生成内容已与当前运行实例配对，使用实际端口和数据目录；插件和扩展版本应均为 `0.5.0`。
 只使用 LM Studio 本地模式无需安装扩展。
 
 新安装默认数据目录为 `<Koishi 实例>/data/codex-image-local/`。控制台向导会自动使用自定义目录或端口。
 未使用 Koishi 控制台时，可按 [手动导出步骤](installation.md#无控制台时手动导出扩展) 运行安装命令；此时须传入同一配置：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-setup --data-dir "/实际路径/Koishi 数据目录" --port 5141
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-doctor "/实际路径/Koishi 数据目录"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.0 koishi-gpt-bridge-setup --data-dir "/实际路径/Koishi 数据目录" --port 5141
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.0 koishi-gpt-bridge-doctor "/实际路径/Koishi 数据目录"
 ```
 
 Windows 路径同样需要加引号。端口未指定时优先读取运行中插件的端口记录，无记录时使用 5141。

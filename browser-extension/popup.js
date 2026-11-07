@@ -13,8 +13,9 @@ async function refresh(){
 document.querySelector('#open-failure').onclick=async()=>{
  try{
   const tab=await chrome.tabs.get(lastFailure.tabId);
-  if(!tab.url?.startsWith('https://chatgpt.com/'))throw Error('not a task tab');
+  const origin=({gemini:'https://gemini.google.com/',deepseek:'https://chat.deepseek.com/',chatgpt:'https://chatgpt.com/'})[lastFailure.provider||'chatgpt'];
+  if(!tab.url?.startsWith(origin))throw Error('not a task tab');
   await chrome.tabs.update(tab.id,{active:true});
- }catch{document.querySelector('#status').textContent='故障标签页已关闭或已离开 ChatGPT，请查看本机任务记录。';}
+ }catch{document.querySelector('#status').textContent='故障标签页已关闭或已离开对应网页，请查看本机任务记录。';}
 };
 document.querySelector('#check').onclick=refresh;refresh();

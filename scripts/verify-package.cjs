@@ -70,6 +70,13 @@ async function verifyExportedWorker(outputDir) {
   assert.ok(loaded.includes('providers/chatgpt/page.js'));
   assert.ok(loaded.includes('providers/chatgpt/worker.js'));
   assert.ok(loaded.includes('providers.js'));
+  assert.ok(loaded.includes('providers/deepseek/page.js'));
+  assert.ok(loaded.includes('providers/deepseek/worker.js'));
+  assert.ok(loaded.includes('providers/gemini/page.js'));
+  assert.ok(loaded.includes('providers/gemini/worker.js'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(outputDir, 'manifest.json'), 'utf8'));
+  assert.ok(manifest.host_permissions.includes('https://gemini.google.com/*'));
+  assert.ok(manifest.host_permissions.includes('https://chat.deepseek.com/*'));
 }
 
 async function verifyConsole(app, local, dataDir, token, bridgePort) {

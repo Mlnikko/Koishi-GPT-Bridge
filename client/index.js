@@ -21,7 +21,7 @@ const SetupPage = {
       if (loading.value) return;
       loading.value = true;
       try { info.value = await send('chatgpt-bridge/setup'); statusError.value = ''; }
-      catch { statusError.value = '无法读取插件状态，请确认 ChatGPT Bridge 已启用，并以管理员身份打开控制台。'; }
+      catch { statusError.value = '无法读取插件状态，请确认 Koishi AI Chat Bridge 已启用，并以管理员身份打开控制台。'; }
       finally { loading.value = false; }
     };
     const start = () => { refresh(); clearInterval(timer); timer = setInterval(refresh, 5000); };
@@ -74,8 +74,8 @@ const SetupPage = {
     }, [h('h2', { style: 'font-size: 18px; margin: 0 0 12px;' }, `${number}. ${title}`), ...children]);
     return () => h(resolveComponent('k-layout'), {}, {
       default: () => h('main', { style: 'max-width: 800px; padding: 28px 32px; margin: 0 auto; line-height: 1.8;' }, [
-        h('h1', { style: 'font-size: 26px; margin: 0 0 8px;' }, 'ChatGPT Bridge 安装向导'),
-        h('p', '在运行 Koishi 的同一台电脑上，完成以下步骤即可使用 ChatGPT 网页模式。'),
+        h('h1', { style: 'font-size: 26px; margin: 0 0 8px;' }, 'Koishi AI Chat Bridge 安装向导'),
+        h('p', '在运行 Koishi 的同一台电脑上，完成以下步骤即可使用 ChatGPT / Gemini / DeepSeek 网页模式。'),
         info.value && h('p', { role: 'status' }, `插件已启用 · 版本 ${info.value.version} · 浏览器扩展${info.value.browserOnline ? '已连接' : '待连接'}`),
         (error.value || statusError.value) && h('p', { role: 'alert', style: 'color: var(--el-color-danger, #c33);' }, error.value || statusError.value),
         step(1, '获取配套扩展', [
@@ -96,7 +96,7 @@ const SetupPage = {
           button(pathCopied.value ? '路径已复制' : '复制文件夹路径', copyPath),
           h('p', '请保留此文件夹；更新插件后再次生成，再到所用浏览器的扩展管理页点击重新加载。'),
         ] : [
-          h('p', '点击“在本机生成扩展文件夹”可直接获得加载路径。若下载了 ZIP，请先解压到方便保留的位置，例如“文档/ChatGPT Bridge”。'),
+          h('p', '点击“在本机生成扩展文件夹”可直接获得加载路径。若下载了 ZIP，请先解压到方便保留的位置，例如“文档/Koishi AI Chat Bridge”。'),
           h('p', '加载的文件夹须直接包含 manifest.json。请保留此文件夹，浏览器后续会继续从这里加载扩展。'),
         ]),
         step(3, `在 ${browser.value} 中加载`, [
@@ -105,7 +105,7 @@ const SetupPage = {
           h('p', browser.value === 'Edge'
             ? '开启“开发人员模式” → 点击“加载解压缩的扩展” → 选择上一步的扩展文件夹。'
             : '开启“开发者模式” → 点击“加载未打包的扩展程序”（或“加载已解压的扩展程序”） → 选择上一步的扩展文件夹。'),
-          h('p', `在安装扩展的同一 ${browser.value} 用户配置中打开 ChatGPT，并登录你的账号。`),
+          h('p', `在安装扩展的同一 ${browser.value} 用户配置中打开需要使用的 ChatGPT 或 Gemini，并登录你的账号。`),
           h('p', '切换浏览器前，请先停用原浏览器中的此扩展；同一 Koishi 实例同时只启用一份扩展。'),
         ]),
         step(4, '确认连接并开始使用', [
@@ -121,5 +121,5 @@ const SetupPage = {
 };
 
 export default ctx => {
-  ctx.page({ name: 'ChatGPT Bridge 安装', path: '/chatgpt-bridge/setup', authority: 4, component: SetupPage });
+  ctx.page({ name: 'Koishi AI Chat Bridge 安装', path: '/chatgpt-bridge/setup', authority: 4, component: SetupPage });
 };
