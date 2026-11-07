@@ -136,7 +136,12 @@ async function verify() {
     assert.notEqual(pkg.private, true);
     assert.ok(pkg.peerDependencies.koishi);
     assert.equal(pkg.license, 'MIT');
-    const [pack] = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', temp]));
+    // Release verification installs the bytes fetched back from npm. Regular
+    // checks still build from the checkout, keeping both paths on one validator.
+    const source = process.env.PACKAGE_ARCHIVE ? [path.resolve(process.env.PACKAGE_ARCHIVE)] : [];
+    const [pack] = JSON.parse(npm(['pack', ...source, '--ignore-scripts', '--json', '--pack-destination', temp]));
+    assert.equal(pack.name, pkg.name, '发行包名称不匹配');
+    assert.equal(pack.version, pkg.version, '发行包版本不匹配');
     const files = pack.files.map(file => file.path);
     for (const file of files) {
       assert.ok(!/(^|\/)(?:data|probe|node_modules|test|\.github|dist)(\/|$)/.test(file), '打包了开发或运行数据：' + file);

@@ -485,15 +485,15 @@ Koishi Desktop 中点击 **在本机生成扩展文件夹**，复制显示的路
 在 Chrome 的 `chrome://extensions` 开启「开发者模式」，点击「加载未打包的扩展程序」；Edge 则在 `edge://extensions` 开启「开发人员模式」，点击「加载解压缩的扩展」，
 选择其中直接包含 `manifest.json` 的文件夹，并在同一浏览器用户配置中登录 ChatGPT。回到向导确认 **浏览器已连接**。
 两种浏览器共用一份扩展；切换前先停用原浏览器中的此扩展，同一 Koishi 实例同时只启用一份扩展。
-生成内容已与当前运行实例配对，使用实际端口和数据目录；插件和扩展版本应均为 `0.5.0`。
+生成内容已与当前运行实例配对，使用实际端口和数据目录；插件和扩展版本应均为 `0.5.1`。
 只使用 LM Studio 本地模式无需安装扩展。
 
 新安装默认数据目录为 `<Koishi 实例>/data/codex-image-local/`。控制台向导会自动使用自定义目录或端口。
 未使用 Koishi 控制台时，可按 [手动导出步骤](installation.md#无控制台时手动导出扩展) 运行安装命令；此时须传入同一配置：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.0 koishi-gpt-bridge-setup --data-dir "/实际路径/Koishi 数据目录" --port 5141
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.0 koishi-gpt-bridge-doctor "/实际路径/Koishi 数据目录"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.1 koishi-gpt-bridge-setup --data-dir "/实际路径/Koishi 数据目录" --port 5141
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.1 koishi-gpt-bridge-doctor "/实际路径/Koishi 数据目录"
 ```
 
 Windows 路径同样需要加引号。端口未指定时优先读取运行中插件的端口记录，无记录时使用 5141。
