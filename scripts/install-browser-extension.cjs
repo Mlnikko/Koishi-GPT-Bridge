@@ -8,7 +8,7 @@ const { setup, validatePort } = require('./setup-web-bridge.cjs');
 const { resolveDataDir } = require('../src/core/data-paths.cjs');
 const pkg = require('../package.json');
 
-const FILES = ['manifest.json', 'background.js', 'bridge-client.js', 'page.js', 'popup.html', 'popup.js'];
+const { EXTENSION_FILES: FILES } = require('../src/lib/extension-files.cjs');
 const MARKER = '.koishi-gpt-bridge.json';
 const within = (parent, child) => {
   const rel = path.relative(parent, child);
@@ -59,7 +59,10 @@ function install({ instanceDir, dataDir, outputDir, port, projectRoot = path.joi
   const backup = output + '.previous-' + randomBytes(6).toString('hex');
   let backedUp = false;
   try {
-    for (const file of FILES) fs.copyFileSync(path.join(projectRoot, 'browser-extension', file), path.join(stage, file));
+    for (const file of FILES) {
+      fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true, mode: 0o700 });
+      fs.copyFileSync(path.join(projectRoot, 'browser-extension', file), path.join(stage, file));
+    }
     const result = setup({ projectRoot, dataDir: root, port, extensionDir: stage });
     fs.writeFileSync(path.join(stage, MARKER), JSON.stringify({ name: pkg.name, version: pkg.version }) + '\n', { mode: 0o600 });
     if (exists) { fs.renameSync(output, backup); backedUp = true; }

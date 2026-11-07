@@ -9,20 +9,12 @@ const path = require('node:path');
 const projectRoot = path.join(__dirname, '..');
 const srcDir = path.join(projectRoot, 'src');
 
-// 分层：数字越小越底层。只允许上层依赖下层或同层，禁止反向。
-//   lib/    通用工具，不依赖项目内任何模块
-//   core/   领域逻辑，可用 lib
-//   bridge/ 本机 HTTP 桥接，可用 core 与 lib
-//   app/    应用编排，注入会话、连接器与 QQ 回传
-//   commands/ 命令及帮助，只调用应用和领域接口
-//   index   插件装配入口
-const LAYERS = { lib: 0, core: 1, bridge: 2, app: 3, commands: 4 };
-const ENTRY = 'index.cjs';
-const layerOf = rel => {
-  const first = rel.split('/')[0];
-  if (first === ENTRY) return 5;
-  return LAYERS[first];
+const LAYERS = {
+  lib: ['lib'], core: ['core', 'lib'], adapters: ['adapters', 'core', 'lib'],
+  app: ['app', 'core', 'lib'], commands: ['commands', 'app', 'core', 'lib'],
 };
+const ENTRY = 'index.cjs';
+const layerOf = rel => rel === ENTRY ? 'entry' : rel.split('/')[0];
 
 function listModules(dir = srcDir, base = '') {
   const found = [];
@@ -55,7 +47,7 @@ for (const rel of modules) {
 
 test('每个运行时模块都归属已知分层', () => {
   // 新增目录时这里会失败，提醒把新分层补进 LAYERS，而不是让规则静默失效。
-  const unknown = modules.filter(rel => layerOf(rel) === undefined);
+  const unknown = modules.filter(rel => layerOf(rel) !== 'entry' && !LAYERS[layerOf(rel)]);
   assert.deepEqual(unknown, [], `未识别的分层：${unknown.join(', ')}（请更新 LAYERS）`);
 });
 
@@ -63,7 +55,7 @@ test('依赖方向只能自上而下', () => {
   const violations = [];
   for (const [rel, deps] of graph) {
     for (const dep of deps) {
-      if (layerOf(dep) > layerOf(rel)) violations.push(`${rel}（层 ${layerOf(rel)}）→ ${dep}（层 ${layerOf(dep)}）`);
+      if (layerOf(rel) !== 'entry' && !LAYERS[layerOf(rel)]?.includes(layerOf(dep))) violations.push(`${rel}（层 ${layerOf(rel)}）→ ${dep}（层 ${layerOf(dep)}）`);
     }
   }
   assert.deepEqual(violations, [], `存在反向依赖：\n${violations.join('\n')}`);
@@ -71,7 +63,7 @@ test('依赖方向只能自上而下', () => {
 
 test('命令模块不得直接依赖传输适配器', () => {
   const leaks = [...graph].flatMap(([module, deps]) => module.startsWith('commands/')
-    ? deps.filter(dep => dep.startsWith('bridge/')).map(dep => module + ' → ' + dep) : []);
+    ? deps.filter(dep => dep.startsWith('adapters/')).map(dep => module + ' → ' + dep) : []);
   assert.deepEqual(leaks, []);
 });
 
@@ -90,8 +82,8 @@ test('运行时模块没有循环依赖', () => {
 test('lib 层不依赖项目内任何其他分层', () => {
   const leaks = [];
   for (const [rel, deps] of graph) {
-    if (layerOf(rel) !== LAYERS.lib) continue;
-    for (const dep of deps) if (dep.startsWith('core/') || dep.startsWith('bridge/')) leaks.push(`${rel} → ${dep}`);
+    if (layerOf(rel) !== 'lib') continue;
+    for (const dep of deps) if (dep.startsWith('core/') || dep.startsWith('adapters/')) leaks.push(`${rel} → ${dep}`);
   }
   assert.deepEqual(leaks, [], `lib 层出现了向上依赖：\n${leaks.join('\n')}`);
 });
@@ -131,4 +123,17 @@ test('入口导出 Koishi 需要的 name 与 apply', () => {
   assert.equal(typeof entry.apply, 'function');
   assert.equal(typeof entry.name, 'string');
   assert.ok(entry.name.length > 0);
+});
+
+test('供应商与机器人平台适配器不能互相依赖', () => {
+  const leaks = [...graph].flatMap(([rel, deps]) => deps.filter(dep =>
+    rel.startsWith('adapters/providers/') && dep.startsWith('adapters/platforms/')
+    || rel.startsWith('adapters/platforms/') && dep.startsWith('adapters/providers/'))
+    .map(dep => rel + ' → ' + dep));
+  assert.deepEqual(leaks, []);
+});
+
+test('扩展轮询入口不包含站点 URL、DOM 或 ChatGPT 工作流阶段', () => {
+  const source = fs.readFileSync(path.join(projectRoot, 'browser-extension/background.js'), 'utf8');
+  assert.doesNotMatch(source, /chatgpt\.com|querySelector|executeScript|phase\s*[=:]/);
 });

@@ -1,7 +1,7 @@
 # 发行包准备与发布
 
 本项目是独立 npm 插件包，无需转换为 Koishi 模板工作区或编译 TypeScript。
-入口为 `src/index.cjs`，当前版本为 0.4.6，插件市场标记为「开发中」。
+入口为 `src/index.cjs`，当前版本为 0.5.0，插件市场标记为「开发中」。
 遵循 [Koishi 发布规范](https://koishi.chat/zh-CN/guide/develop/publish) 和
 [npm 包文件规范](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#files)。
 
@@ -9,6 +9,7 @@
 
 - 包名 `koishi-plugin-chatgpt-bridge`，市场名称及新安装配置键为 `chatgpt-bridge`。
   旧版源码链接切换时改用新配置键，数据迁移见安装说明。
+- 对外名称为 `Koishi AI Chat Bridge`，扩展名为 `Koishi AI Chat Bridge 网页连接器`。仅更新展示文案；包名、插件内部名称、配置键、控制台路由/RPC、CLI 命令、ZIP 文件名及数据路径保持兼容。
 - Koishi peer 依赖 `^4.18.0`；开发验证依赖锁定于 4.18.11，Node 要求 20+。
 - MIT 许可证、作者、源码仓库元数据、npm 主页和搜索关键词。
 - 通过 `files` 白名单只分发运行代码、扩展静态文件、安装/诊断脚本、示例和用户文档。
@@ -35,7 +36,7 @@ npm run check:package
 
 通过后生成：
 
-- `dist/koishi-plugin-chatgpt-bridge-0.4.6.tgz`：已验收的发行包。
+- `dist/koishi-plugin-chatgpt-bridge-0.5.0.tgz`：已验收的发行包。
 - `dist/package-validation.json`：版本、Koishi/Node 版本、文件数、大小、SHA-256 和验证范围。
 
 可用 `KOISHI_VERSION` 环境变量指定打包验收所使用的 Koishi 版本。
@@ -57,7 +58,7 @@ Chrome / Edge 扩展通过开发者模式手动加载，升级说明必须包含
 4. 发布已验证的同一 tarball：
 
    ```bash
-   npm publish "./dist/koishi-plugin-chatgpt-bridge-0.4.6.tgz" --access public --registry=https://registry.npmjs.org
+   npm publish "./dist/koishi-plugin-chatgpt-bridge-0.5.0.tgz" --access public --registry=https://registry.npmjs.org
    ```
 
 5. 查询 npm 的版本与 dist 信息，待 Koishi 插件市场收录后，再从市场安装至全新实例复验。

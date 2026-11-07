@@ -1,14 +1,26 @@
 'use strict';
+const { providerOf } = require('../core/providers.cjs');
+const { normalizeWebProvider, webProvider, WEB_PROVIDERS } = require('../core/web-providers.cjs');
 const { MODES, normalizeMode, modeOf, contextOf, modeLabel } = require('../core/modes.cjs');
 const { normalizeReasoning, reasoningLabel, reasoningUsage } = require('../core/reasoning.cjs');
 const { textMessage } = require('../lib/feedback.cjs');
 
-function registerModes({ command, bot, chats, manage }) {
+function registerModes({ command, bot, chats, manage, defaultWebProvider }) {
+  const providerChoices = Object.keys(WEB_PROVIDERS);
+  const providerUsage = providerChoices.map(id => '/provider ' + id).join(' 或 ');
+  command('/provider [后台:string]', '网页后台 ' + providerChoices.join(' / ') + '；各自保留历史').action(({ session }, value) => {
+    const current = bot.currentChat(session) || { contexts: { chat: { provider: defaultWebProvider } } };
+    if (!value) return '当前后台：' + providerOf(current) + '。\n' + providerUsage + ' 切换到该网页聊天；/mode 工作 使用 ChatGPT Work。';
+    const id = normalizeWebProvider(value), chat = bot.ensureChat(session);
+    if (bot.busy(chat.id)) throw Error('当前会话正在处理任务，请等待完成或用 /stop 停止后再切换后台');
+    chats.setProvider(chat, id);
+    return '已切换到 ' + webProvider(id).label + ' 网页聊天。各后台历史分别保留；/new 开启新话题。';
+  });
   command('/mode [模式:text]', '切换聊天、工作、本地；各自保留上下文').action(async ({ session }, value) => {
     if (!value) {
       const chat = bot.currentChat(session), local = contextOf(chat, 'local');
       return textMessage('当前模式：' + modeLabel(chat) + (modeOf(chat) === 'local' ? '（' + (local.model || '未选择模型') + '）' : '')
-        + '\n/mode 聊天：ChatGPT 聊天模式，直接对话。'
+        + '\n/mode 聊天：当前网页后台聊天，/provider 切换 ChatGPT、Gemini 或 DeepSeek。'
         + '\n/mode 工作：ChatGPT 工作模式，可调用已安装的原生技能。'
         + '\n/mode 本地 [模型编号]：使用本机 LM Studio 对话。'
         + '\n切换模式会恢复各自历史；/new 开启新话题。');
@@ -22,14 +34,14 @@ function registerModes({ command, bot, chats, manage }) {
       if (/\s/.test(id)) throw Error('用法：/model [模型编号]');
       return textMessage(await bot.switchMode(session, 'local', id));
     }
-    const models = await bot.models(), current = contextOf(bot.currentChat(session), 'local').model;
+    const models = await bot.models(session), current = contextOf(bot.currentChat(session), 'local').model;
     return textMessage('当前本地模型：' + (current || '未选择') + '。\n'
       + (models.map(model => model + (model === current ? ' [当前]' : '')).join('\n') || '尚无聊天模型，请在 LM Studio 加载模型。')
       + '\n/model 模型编号 选择；/mode 本地 切回已有本地对话。');
   });
   command('/backend [target:text]', '兼容旧版 web/lmstudio；推荐使用 /mode').action(async ({ session }, target) => {
     const chat = bot.ensureChat(session);
-    if (!target) return textMessage('当前后端：' + (MODES[modeOf(chat)].backend === 'web' ? 'ChatGPT 网页' : 'LM Studio')
+    if (!target) return textMessage('当前后端：' + (MODES[modeOf(chat)].backend === 'web' ? webProvider(providerOf(chat)).label + ' 网页' : 'LM Studio')
       + '；当前模式：' + modeLabel(chat) + '。\n请使用 /mode 聊天、/mode 工作 或 /mode 本地。');
     const [backend, ...args] = target.split(/\s+/);
     if (!['web', 'lmstudio'].includes(backend) || args.length > 1 || (backend === 'web' && args.length))
@@ -39,11 +51,12 @@ function registerModes({ command, bot, chats, manage }) {
     const selected = bot.currentChat(session);
     return textMessage(mode === 'local'
       ? '已切换到 LM Studio：' + contextOf(selected, 'local').model + '。直接发消息即可。'
-      : '当前会话已切回 ChatGPT 网页（' + modeLabel(selected) + '）。直接发消息即可。');
+      : '当前会话已切回 ' + webProvider(providerOf(selected)).label + ' 网页（' + modeLabel(selected) + '）。直接发消息即可。');
   });
   command('/reasoning [程度:string]', '网页推理程度；工作模式可按网页档位编号选择').action(manage((owner, chat, value, defaultName) => {
-    const current = chats.current(owner, chat);
+    const current = chats.current(owner, chat) || { contexts: { chat: { provider: defaultWebProvider } } };
     if (modeOf(current) === 'local') return 'LM Studio 使用本地模型设置；/reasoning 适用于聊天、工作模式。';
+    if (providerOf(current) !== 'chatgpt') return webProvider(providerOf(current)).label + ' 使用网页当前选择的模式；/reasoning 仅适用于 ChatGPT。';
     const mode = modeOf(current);
     if (!value) return '当前会话推理程度：' + reasoningLabel(contextOf(current).reasoningEffort, mode) + '（' + modeLabel(current) + '）。\n' + reasoningUsage(mode);
     const level = normalizeReasoning(value, mode), s = chats.ensure(owner, chat, defaultName);

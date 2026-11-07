@@ -288,3 +288,11 @@ test('failed state writes cannot leave a false full or busy slot after disk reco
  assert.equal(first.status,'failed');assert.equal(q.busy('same'),false);
  assert.ok(q.enqueue({...input('m2'),sessionId:'same'}).job);q.close();
 });
+
+for(const provider of [undefined,'chatgpt','gemini'])test('Gemini restart accepts only a matching provider receipt: '+provider,()=>{
+ const dir=root(),queue=new JobQueue(dir,()=>assert.fail('must not run'));
+ const job=queue.enqueue({...input('gemini-receipt'),provider:'gemini',mode:'chat'}).job;job.status='running';queue.save(job);
+ fs.writeFileSync(path.join(job.dir,'result.json'),JSON.stringify({id:job.id,provider,threadId:'0123456789abcdef',segments:[{type:'text',text:'reply'}]}));
+ const recovered=new JobQueue(dir,()=>assert.fail('must not resubmit'));
+ assert.equal(recovered.jobs[0].status,provider==='gemini'?'ready':'interrupted');queue.close();recovered.close();fs.rmSync(dir,{recursive:true,force:true});
+});

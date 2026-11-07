@@ -1,16 +1,18 @@
 # 安装、扩展配对与数据迁移
 
 需要 Koishi 4.18.x（声明兼容 `^4.18.0`）、Node 20+，以及已连接的 QQ 适配器。
-网页模式还需要同机 Chrome / Edge 120+ 和已登录的 ChatGPT；工作模式的原生技能须先在网页账号安装。
+网页模式还需要同机 Chrome / Edge 120+ 和已登录的 ChatGPT、Gemini 或 DeepSeek；工作模式的原生技能须先在网页账号安装。
 LM Studio 模式直接访问同机模型服务，无需网页登录。插件不启动浏览器或模型进程。
 
 ## 从市场或 npm 安装
 
 在 Koishi 插件市场搜索 `chatgpt-bridge`，包名为 `koishi-plugin-chatgpt-bridge`。
+
+0.5.0 起对外名称为 **Koishi AI Chat Bridge**，浏览器扩展名为 **Koishi AI Chat Bridge 网页连接器**。包名、配置键、命令和数据路径保持兼容。
 首次发布或新版本收录可能延迟。独立 npm 管理的 Koishi 实例也可在实例目录安装：
 
 ```bash
-npm install koishi-plugin-chatgpt-bridge@0.4.6 --registry=https://registry.npmjs.org
+npm install koishi-plugin-chatgpt-bridge@0.5.0 --registry=https://registry.npmjs.org
 ```
 
 Koishi Desktop 实例的依赖由其插件市场管理，等待市场收录后安装。
@@ -35,14 +37,14 @@ npm test
 npm run check:package
 ```
 
-最后一条命令会生成 `dist/koishi-plugin-chatgpt-bridge-0.4.6.tgz` 和验证记录。
+最后一条命令会生成 `dist/koishi-plugin-chatgpt-bridge-0.5.0.tgz` 和验证记录。
 它在临时目录安装该 tarball 和真实 Koishi，验证加载、配置约束、HTTP 健康检查、扩展生成与配对。
 不向网页或 QQ 提交消息。
 
 手动验收时，在一个独立的 Koishi 测试实例目录安装发行包，路径换为本机实际位置：
 
 ```bash
-npm install "/绝对路径/koishi-plugin-chatgpt-bridge-0.4.6.tgz"
+npm install "/绝对路径/koishi-plugin-chatgpt-bridge-0.5.0.tgz"
 ```
 
 此命令用于隔离的 npm 测试实例；已有 Koishi Desktop 实例的依赖应由其插件市场管理。
@@ -53,7 +55,7 @@ npm install "/绝对路径/koishi-plugin-chatgpt-bridge-0.4.6.tgz"
 从插件市场安装后，默认通过 Koishi 控制台完成安装，无需终端命令：
 
 1. 填写私聊白名单、保存配置并启用插件。
-2. 点击插件说明上方的 **ChatGPT Bridge 安装** 页面链接（也可从左侧菜单进入）。在 Koishi Desktop 中，点击 **在本机生成扩展文件夹**，再复制显示的文件夹路径，无需下载或解压。
+2. 点击插件说明上方的 **Koishi AI Chat Bridge 安装** 页面链接（也可从左侧菜单进入）。在 Koishi Desktop 中，点击 **在本机生成扩展文件夹**，再复制显示的文件夹路径，无需下载或解压。
 3. 在向导中选择 Chrome 或 Edge。若使用 ZIP 安装，在独立浏览器中打开控制台，点击 **下载 Chrome / Edge 扩展 ZIP**。在下载记录选择「在文件夹中显示」，找到 ZIP 并解压到固定文件夹。两种方式得到的文件夹均直接包含 `manifest.json`；请保留此文件夹。
 4. 在同机 Chrome 地址栏打开 `chrome://extensions`，开启「开发者模式」并点击「加载未打包的扩展程序」（部分版本称「加载已解压的扩展程序」）；Edge 则打开 `edge://extensions`，开启「开发人员模式」并点击「加载解压缩的扩展」。选择上一步的文件夹。
 5. 在安装扩展的同一浏览器用户配置中登录 ChatGPT。回到安装向导，确认 **浏览器已连接**，然后在 QQ 私聊机器人发送 `/help`。
@@ -91,7 +93,7 @@ Koishi Desktop 内置窗口保存 ZIP 失败时，优先使用 **在本机生成
 先启动 Koishi 插件，再在 **实例目录（koishi.yml 所在目录）**运行：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-setup
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.0 koishi-gpt-bridge-setup
 ```
 
 默认生成目录为 `<实例>/data/codex-image-local/browser-extension/`。
@@ -105,13 +107,13 @@ npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-setup
 从其他目录运行时，指定实例位置（`koishi.yml` 所在目录）：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-setup --instance-dir "/实际路径/Koishi 实例"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.0 koishi-gpt-bridge-setup --instance-dir "/实际路径/Koishi 实例"
 ```
 
 macOS Koishi Desktop 的默认实例通常位于以下位置；如果使用其他实例，替换最后的 `default`：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-setup --instance-dir "$HOME/Library/Application Support/Koishi/Desktop/data/instances/default"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.0 koishi-gpt-bridge-setup --instance-dir "$HOME/Library/Application Support/Koishi/Desktop/data/instances/default"
 ```
 
 插件已经安装在实例中时，也可以直接运行实例内的脚本，复用已安装版本，无需 npm 下载：
@@ -123,8 +125,8 @@ node "/实际路径/Koishi 实例/node_modules/koishi-plugin-chatgpt-bridge/scri
 自定义配置须与 Koishi 一致；相对 `dataDir`、`skillsDir` 均从实例目录解析：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-setup --data-dir "data/my-gpt" --port 5142
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.4.6 koishi-gpt-bridge-doctor "data/my-gpt"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.0 koishi-gpt-bridge-setup --data-dir "data/my-gpt" --port 5142
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.0 koishi-gpt-bridge-doctor "data/my-gpt"
 ```
 
 `--output` 可指定另一个空目录或由本工具生成的目录。扩展不得导出到 npm 管理的插件包目录。
@@ -187,7 +189,7 @@ npm run setup:extension -- --instance-dir "/实际路径/Koishi 实例"
 
 ## 安装后验收
 
-1. doctor 显示插件为 0.4.6、浏览器在线且空闲；所用浏览器的扩展弹窗确认扩展也为 0.4.6。
+1. doctor 显示插件为 0.5.0、浏览器在线且空闲；所用浏览器的扩展弹窗确认扩展也为 0.5.0。
 2. QQ 私聊验证普通文字、图片、同一会话续聊及 `/new`；群聊启用时验证 @ 门槛。
 3. 工作模式验证网页原生技能；本地模式验证模型选择和上下文保存。
 4. 重启后确认原会话及令牌保持，升级包后扩展目录仍可重新加载。

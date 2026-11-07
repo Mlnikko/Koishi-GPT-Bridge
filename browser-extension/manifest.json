@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "QQ ChatGPT 网页桥接",
-  "version": "0.4.6",
+  "name": "Koishi AI Chat Bridge 网页连接器",
+  "version": "0.5.0",
   "minimum_chrome_version": "120",
-  "description": "把 QQ 消息送进 ChatGPT 聊天或工作页面，支持原生 @技能，并将网页回复送回。",
+  "description": "把消息送进 ChatGPT、Gemini 或 DeepSeek 网页，并将回复送回机器人。",
   "permissions": [
     "alarms",
     "storage",
@@ -11,6 +11,8 @@
   ],
   "host_permissions": [
     "https://chatgpt.com/*",
+    "https://gemini.google.com/*",
+    "https://chat.deepseek.com/*",
     "http://127.0.0.1/*"
   ],
   "background": {

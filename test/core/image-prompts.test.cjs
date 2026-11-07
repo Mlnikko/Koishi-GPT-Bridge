@@ -143,7 +143,7 @@ test('queue freezes rendered content across edits, deduplication and restart; lo
   const request = { owner: 'alice', conversation: 'qq:alice', messageId: 'draw1', imagePrompt: snapshot,
     segments: [{ type: 'text', text: snapshot.text }] };
   assert.throws(() => q.enqueue({ ...request, imagePrompt: undefined }), /文字最多 1500/);
-  assert.throws(() => q.enqueue({ ...request, backend: 'lmstudio' }), /只适用于 ChatGPT/);
+  assert.throws(() => q.enqueue({ ...request, backend: 'lmstudio' }), /只适用于网页后台/);
   assert.throws(() => q.enqueue({ ...request, segments: [{ type: 'text', text: 'other' }] }), /正文不一致/);
   assert.throws(() => q.enqueue({ ...request, imagePrompt: { ...snapshot, template: 'modified {{角色名}}' } }), /快照/);
   const first = q.enqueue(request).job;

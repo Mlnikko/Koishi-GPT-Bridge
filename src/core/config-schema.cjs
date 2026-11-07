@@ -1,5 +1,6 @@
 'use strict';
 const { Schema } = require('koishi');
+const { WEB_PROVIDERS } = require('./web-providers.cjs');
 
 const integer = (min, max = Number.MAX_SAFE_INTEGER) => Schema.number().min(min).max(max).step(1);
 
@@ -17,9 +18,10 @@ const Config = Schema.intersect([
     retentionDays: integer(0).default(0).description('已结束任务保留天数；0 表示永久保留。会话历史另行保存。'),
   }).description('本机数据'),
   Schema.object({
+    defaultWebProvider: Schema.union(Object.keys(WEB_PROVIDERS)).default('chatgpt').description('新话题的默认网页后台；已有话题使用 /provider 切换。'),
     webBridgePort: integer(0, 65535).default(5141).description('浏览器桥接端口。只监听 127.0.0.1，须与扩展配置一致；0 为系统分配，先启动实例再生成扩展。'),
     replyTimeoutMs: integer(1, 2147483647).default(300000).description('模型回复超时（毫秒）；QQ 回复窗口仍会限制实际等待时间。'),
-  }).description('ChatGPT 网页桥接'),
+  }).description('网页桥接（ChatGPT / Gemini / DeepSeek）'),
   Schema.object({
     lmStudioBaseUrl: Schema.string().default('http://127.0.0.1:1234/v1').description('LM Studio 本机 HTTP 服务，只接受回环地址和 /v1 路径。'),
     lmStudioApiKey: Schema.string().role('secret').description('LM Studio 认证令牌；未启用认证时留空。'),

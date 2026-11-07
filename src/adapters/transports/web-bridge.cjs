@@ -1,15 +1,16 @@
 'use strict';
-const { modeOf } = require('../core/modes.cjs');
+const { webProvider, WEB_PROVIDERS } = require('../../core/web-providers.cjs');
+const { modeOf } = require('../../core/modes.cjs');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { timingSafeEqual } = require('node:crypto');
-const { bridgeToken } = require('../lib/bridge-token.cjs');
-const { failureInfo, safeReason } = require('../lib/feedback.cjs');
-const { saveAsset, replyAssetPath, ASSET_LIMIT, MAX_ASSETS } = require('../lib/reply-assets.cjs');
-const { validateSegments, replyText } = require('../lib/reply.cjs');
-const { imagesOf, submissionText } = require('../core/message.cjs');
-const { writeJson } = require('../lib/state.cjs');
+const { bridgeToken } = require('../../lib/bridge-token.cjs');
+const { failureInfo, safeReason } = require('../../lib/feedback.cjs');
+const { saveAsset, replyAssetPath, ASSET_LIMIT, MAX_ASSETS } = require('../../lib/reply-assets.cjs');
+const { validateSegments, replyText } = require('../../lib/reply.cjs');
+const { imagesOf, submissionText } = require('../../core/message.cjs');
+const { writeJson } = require('../../lib/state.cjs');
 
 const PROTOCOL_VERSION = 2;
 const JSON_BODY_LIMIT = 2 * 1024 * 1024;
@@ -23,12 +24,20 @@ const PHASES = {
   reading: '正在读取回复内容',
 };
 
-const validThread = id => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id || '');
+const validThread = id => webProvider('chatgpt').validThread(id);
+const siteOf = job => webProvider(job?.provider || 'chatgpt');
+// Legacy ChatGPT workers omit provider IDs. An explicit ID must always match,
+// including binary assets, so one backend cannot supply another's images.
+function matchesProvider(job, declared) {
+  const expected = siteOf(job).id;
+  return declared === expected || (expected === 'chatgpt' && declared == null);
+}
 
 function error(code, message) { return Object.assign(new Error(message), { code }); }
 
 function bindThread(p, id) {
-  if(!validThread(id) || (p.threadId && id!==p.threadId)) throw error('thread_mismatch','ChatGPT 会话不匹配，已停止');
+  const site = siteOf(p.job);
+  if(!site.validThread(id) || (p.threadId && id!==p.threadId)) throw error('thread_mismatch',site.label+' 会话不匹配，已停止');
   if(p.threadId)return;
   try { p.onThread(id); }
   catch { throw error('state_write_failed','网页会话绑定保存失败，请检查本机状态目录后重试'); }
@@ -37,20 +46,22 @@ function bindThread(p, id) {
 
 // 网页侧报上来的原因。只做技术归类：模型的内容拒绝是正常回复，不是失败，
 // 它走 /result 回传给用户，绝不会走到这里。
-function webFailure(reply) {
+function webFailure(reply, provider = 'chatgpt') {
+  const label = webProvider(provider).label;
   const text = String(reply || '');
-  if (/登录|log in|sign in/i.test(text)) return error('authentication', 'ChatGPT 网页需要登录，请在安装扩展的浏览器中登录后重试');
-  if (/上限|限额|额度|rate.limit|usage.limit|too many requests/i.test(text)) return error('rate_limit', 'ChatGPT 网页额度或速率受限：' + safeReason(text));
+  if (/登录|log in|sign in/i.test(text)) return error('authentication', label+' 网页需要登录，请在安装扩展的浏览器中登录后重试');
+  if (/上限|限额|额度|rate.limit|usage.limit|too many requests/i.test(text)) return error('rate_limit', label+' 网页额度或速率受限：' + safeReason(text));
+  if (/服务器繁忙|server.*busy|服务暂不可用|service unavailable/i.test(text)) return error('unavailable', label+' 网页暂时不可用：'+safeReason(text));
   // 调用方据此解绑失效编号；确认尚未提交的任务可以在新会话上恢复一次。
   if (/会话已不存在|会话无法打开|会话已被删除|conversation not found|thread not found/i.test(text))
-    return error('thread_gone', '原 ChatGPT 网页会话已不存在或无法打开。');
+    return error('thread_gone', '原 '+label+' 网页会话已不存在或无法打开。');
   if (/会话不匹配|会话与任务不一致/.test(text))
-    return error('thread_mismatch', 'ChatGPT 网页没有停在任务指定的会话上，本次未提交：' + safeReason(text));
-  if (/推理程度|强度档位|技能|模式/.test(text))return error('browser_interaction','ChatGPT 网页操作未完成：'+safeReason(text));
-  if (/页面加载|标签页|输入框|发送按钮|无法填写|提交状态|页面脚本|人工验证|参考图片|图片上传|无法附加|回复文件|文件预览/.test(text))
-    return error('browser_interaction', 'ChatGPT 网页操作未完成：' + safeReason(text));
+    return error('thread_mismatch', label+' 网页没有停在任务指定的会话上，本次未提交：' + safeReason(text));
+  if (/推理程度|强度档位|技能|模式/.test(text))return error('browser_interaction',label+' 网页操作未完成：'+safeReason(text));
+  if (/页面加载|标签页|任务页|浏览器窗口|输入框|发送按钮|无法填写|提交状态|页面脚本|人工验证|参考图片|图片上传|解析失败|无法附加|回复文件|文件预览/.test(text))
+    return error('browser_interaction', label+' 网页操作未完成：' + safeReason(text));
   const info = failureInfo({ technical: text });
-  return error(info.code, info.message);
+  return error(info.code, info.message.replace('ChatGPT', label));
 }
 
 async function readBody(req, limit) {
@@ -92,10 +103,14 @@ class WebBridge {
       online:!this.closed&&this.lastSeen>0&&Date.now()-this.lastSeen<=90000,
       lastSeen:this.lastSeen,busy:!!this.pending,uptimeMs:Date.now()-this.startedAt };
   }
+  supportsProvider(id) {
+    const site = webProvider(id);
+    return !site.capability || this[site.id + 'Supported'] === true;
+  }
   requestInfo() {
     const p=this.pending;
     if(!p)return null;
-    return {id:p.requestId,text:submissionText(p.job.input),mode:modeOf(p.job),threadId:p.threadId||'',cancelled:!!p.cancelled,
+    return {id:p.requestId,provider:siteOf(p.job).id,text:submissionText(p.job.input),mode:modeOf(p.job),threadId:p.threadId||'',cancelled:!!p.cancelled,
       // A native @ mention loads the skill already installed in ChatGPT. Never
       // put the local instruction snapshot into the webpage's user message.
       ...(p.job.skill ? {skill:{name:p.job.skill.name}} : {}),
@@ -118,6 +133,11 @@ class WebBridge {
         this.reasoningSupported=capabilities.includes('reasoning');
         this.nativeSkillsSupported=capabilities.includes('native-skills');
         this.webModesSupported=capabilities.includes('web-modes');
+        for(const site of Object.values(WEB_PROVIDERS))
+          if(site.capability)this[site.id+'Supported']=capabilities.includes(site.capability);
+        const site=this.pending&&siteOf(this.pending.job);
+        if(site&&!this.supportsProvider(site.id))
+          this.pending.finish(error('browser_upgrade',site.label+' 需要更新并重载浏览器扩展；本次未提交网页'));
         // Older extensions ignore unknown task fields. Never let one submit a
         // request with an explicitly selected effort that it cannot apply.
         if(this.pending?.job.reasoningEffort&&!this.reasoningSupported)
@@ -148,6 +168,7 @@ class WebBridge {
       if(url.pathname==='/result-asset') {
         const p=this.pending, id=url.searchParams.get('id');
         if(!p || id!==p.requestId) return send(409,{error:'job is no longer active'});
+        if(!matchesProvider(p.job,req.headers['x-bridge-provider']))return send(409,{error:'provider mismatch'});
         requestPending=p;
         const index=Number(url.searchParams.get('i'));
         // Assets are uploaded in order, so the running count is also the next index.
@@ -172,6 +193,7 @@ class WebBridge {
         if(url.pathname==='/result' && body.id===this.lastResult) return send(200,{ok:true});
         return send(409,{error:'job is no longer active'});
       }
+      if(!matchesProvider(p.job,body.provider))return send(409,{error:'provider mismatch'});
       requestPending=p;
       if(url.pathname==='/progress') {
         if(body.phase==='submitted'||body.phase==='reading')p.submitted=true;
@@ -184,7 +206,7 @@ class WebBridge {
         // Overwrite a bounded timing snapshot, rather than appending one log
         // line per poll. It remains useful if the browser disappears or times out.
         saveProbe(p.job.dir,'timing.json',body.timing);
-        const phase=PHASES[body.phase];
+        const phase=PHASES[body.phase]?.replaceAll('ChatGPT',siteOf(p.job).label);
         if(phase)p.onProgress(phase);
         return send(200,{ok:true,cancelled:!!p.cancelled});
       }
@@ -193,7 +215,7 @@ class WebBridge {
         // the reply. Keep it beside the job so the selectors can be corrected from
         // real markup instead of guesswork; never let it break the failure report.
         saveProbe(p.job.dir, 'dom-probe.json', body.probe);
-        const failure=p.cancelled || webFailure(String(body.message||'网页未返回明确原因'));
+        const failure=p.cancelled || webFailure(String(body.message||'网页未返回明确原因'),siteOf(p.job).id);
         if(failure.code==='thread_gone')
           failure.beforeSubmission=body.beforeSubmission===true&&!p.submitted&&!p.assets.size;
         p.finish(failure);return send(200,{ok:true});
@@ -210,7 +232,7 @@ class WebBridge {
         // Commit the structured reply before acknowledging receipt. Queue startup
         // can recover this if the process dies before job.json reaches ready.
         const receipt=path.join(p.job.dir,'result.json');
-        writeJson(receipt,{id:p.job.id,threadId:body.threadId,segments});
+        writeJson(receipt,{id:p.job.id,provider:siteOf(p.job).id,threadId:body.threadId,segments});
         // Keep a plain-text copy so a truncated QQ delivery can be replayed and so
         // a bad reply can be inspected without re-reading the web page.
         try { fs.writeFileSync(path.join(p.job.dir,'reply.md'),replyText(segments),{mode:0o600}); } catch {}
@@ -232,18 +254,21 @@ class WebBridge {
     finally {release();}
   }
   async runActive(job,{threadId,requestId=job.id,onThread=()=>{},onProgress=()=>{},signal,timeoutMs=this.timeoutMs}={}) {
-    try {await this.ready;}catch {throw error('bridge_unavailable','ChatGPT 网页连接器无法监听本机端口，请检查 5141 端口');}
+    const site=siteOf(job);
+    try {await this.ready;}catch {throw error('bridge_unavailable',site.label+' 网页连接器无法监听本机端口，请检查 5141 端口');}
     if(this.closed)throw error('interrupted','网页连接器已关闭，任务未提交');
-    if(this.pending)throw error('bridge_busy','ChatGPT 网页连接器正在处理其他任务');
-    if(threadId && !validThread(threadId))throw error('thread_invalid','ChatGPT 会话编号无效');
+    if(this.pending)throw error('bridge_busy',site.label+' 网页连接器正在处理其他任务');
+    if(threadId && !site.validThread(threadId))throw error('thread_invalid',site.label+' 会话编号无效');
     if(signal?.aborted)throw error('cancelled','任务已取消');
     if(modeOf(job)==='local')throw error('mode_mismatch','本地模型任务不能提交到网页');
+    if(!site.modes.includes(modeOf(job)))throw error('mode_mismatch',site.label+' 不支持当前模式');
     if(modeOf(job)==='chat'&&job.skill)throw error('mode_mismatch','聊天模式不调用技能');
-    if(Date.now()-this.lastSeen>90000)throw error('browser_offline','ChatGPT 网页连接器未在线。请打开安装扩展的 Chrome 或 Edge 并启用扩展，等待连接后重试');
+    if(!this.health().online)throw error('browser_offline',site.label+' 网页连接器未在线。请打开安装扩展的 Chrome 或 Edge 并启用扩展，等待连接后重试');
+    if(!this.supportsProvider(site.id))throw error('browser_upgrade',site.label+' 需要更新并重载浏览器扩展；本次未提交网页');
     if(job.reasoningEffort&&!this.reasoningSupported)throw error('browser_upgrade','切换推理程度需要重新加载新版浏览器扩展；本次未提交网页');
     if(job.skill&&!this.nativeSkillsSupported)throw error('browser_upgrade','原生 @技能需要重新加载新版浏览器扩展；本次未提交网页');
     if(modeOf(job)==='work'&&!this.webModesSupported)throw error('browser_upgrade','工作模式需要重新加载新版浏览器扩展；本次未提交网页');
-    if(threadId)bindThread({onThread},threadId);
+    if(threadId)bindThread({onThread,job},threadId);
     if(this.closed)throw error('interrupted','网页连接器已关闭，任务未提交');
     if(signal?.aborted)throw error('cancelled','任务已取消');
     const report=onProgress;
@@ -265,9 +290,9 @@ class WebBridge {
       }};
       this.pending=p;
       signal?.addEventListener('abort',abort,{once:true});
-      timer=setTimeout(()=>cancel(error('execution_stopped','ChatGPT 网页处理超时，请稍后重试')),timeoutMs);
+      timer=setTimeout(()=>cancel(error('execution_stopped',site.label+' 网页处理超时，请稍后重试')),timeoutMs);
       if(signal?.aborted)abort();
-      else onProgress('等待 ChatGPT 网页接收任务');
+      else onProgress('等待 '+site.label+' 网页接收任务');
     });
   }
   close(){this.closed=true;this.pending?.finish(error('interrupted','网页连接器已关闭，任务未自动重试'));this.server.close();}

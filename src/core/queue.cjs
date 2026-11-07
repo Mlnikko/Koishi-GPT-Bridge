@@ -10,6 +10,7 @@ const { JobStore, JOB_VERSION } = require('./job-store.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { validatePresetSnapshot } = require('./presets.cjs');
 const { validateSkillSnapshot } = require('./skills.cjs');
+const { providerOf } = require('./providers.cjs');
 const { modeOf, normalizeMode, MODES } = require('./modes.cjs');
 const { validateImagePrompt, MAX_PROMPT_CHARS } = require('./image-prompts.cjs');
 
@@ -43,7 +44,7 @@ class JobQueue {
           j.status = 'interrupted'; j.error = '服务重启，原任务状态待确认；未自动重试';
           try {
             const receipt = JSON.parse(fs.readFileSync(path.join(j.dir, 'result.json'), 'utf8'));
-            if (receipt.id === j.id) {
+            if (receipt.id === j.id && (receipt.provider ?? (j.backend === 'lmstudio' ? 'lmstudio' : 'chatgpt')) === providerOf(j)) {
               const assets = recoverAssets(j.dir);
               j.output = validateSegments(receipt.segments, { uploaded: assets.size, assets });
               j.threadId = receipt.threadId; j.status = 'ready'; delete j.error;
@@ -87,13 +88,14 @@ class JobQueue {
     if (existing) Object.assign(existing, metadata);
     if (pending(j)) this.pendingJobs.add(j); else this.pendingJobs.delete(j);
   }
-  // `segments` 是 core/message.cjs 产出的有序片段；图片片段此时还指向下载暂存目录，
+  // `segments` 是入站适配器产出的有序片段；图片片段此时还指向下载暂存目录，
   // 任务目录建好之后统一搬进来，这样重启也能解析出每一张参考图。
-  enqueue({ owner, conversation, messageId, sessionId, mode, reasoningEffort, backend, model, preset, skill, imagePrompt, segments = [] }) {
+  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, backend, model, preset, skill, imagePrompt, segments = [] }) {
     const duplicate = this.duplicate(owner, conversation, messageId);
     if (duplicate) return { job: duplicate, duplicate: true };
     if (this.closed) throw new Error('桥接服务正在关闭');
     mode = mode === undefined ? modeOf({ backend, skill }) : normalizeMode(mode);
+    if (provider !== undefined && (typeof provider !== 'string' || !/^[a-z][a-z0-9-]*$/.test(provider))) throw Error('无效的模型供应商编号');
     if (backend !== undefined && backend !== MODES[mode].backend) throw Error('任务模式与执行后端不一致');
     if (mode === 'chat' && skill) throw Error('聊天模式不调用技能，请切换到工作模式');
     if (reasoningEffort !== undefined) reasoningEffort = normalizeReasoning(reasoningEffort, mode);
@@ -108,7 +110,7 @@ class JobQueue {
     const list = Array.isArray(segments) ? segments : [];
     const text = submissionText(list);
     if (imagePrompt !== undefined) {
-      if (mode === 'local') throw Error('图片提示词只适用于 ChatGPT 网页');
+      if (mode === 'local') throw Error('图片提示词只适用于网页后台');
       imagePrompt = validateImagePrompt(imagePrompt);
       if (list.length !== 1 || list[0].type !== 'text' || text !== imagePrompt.text)
         throw Error('图片提示词与任务正文不一致');
@@ -132,7 +134,7 @@ class JobQueue {
         index++;
       }
     } catch (err) { fs.rmSync(dir, { recursive: true, force: true }); throw err; }
-    const j = { version: JOB_VERSION, id, owner, conversation, messageId, sessionId, input, mode,
+    const j = { version: JOB_VERSION, id, owner, conversation, messageId, sessionId, input, mode, ...(provider === undefined ? {} : { provider }),
       ...(mode === 'local' ? { backend: 'lmstudio', model } : {}),
       ...(preset ? { preset } : {}),
       ...(skill ? { skill } : {}),

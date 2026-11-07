@@ -5,7 +5,7 @@ const { randomBytes } = require('node:crypto');
 const { zipSync } = require('fflate');
 const { name } = require('../../package.json');
 
-const EXTENSION_FILES = ['manifest.json', 'background.js', 'bridge-client.js', 'page.js', 'popup.html', 'popup.js'];
+const { EXTENSION_FILES } = require('./extension-files.cjs');
 const MARKER = '.koishi-gpt-bridge.json';
 
 // Only the installed extension code and this running bridge's configuration
@@ -47,8 +47,10 @@ function exportExtension({ outputDir, ...options }) {
   const backup = outputDir + '.previous-' + randomBytes(6).toString('hex');
   let backedUp = false;
   try {
-    for (const [file, bytes] of Object.entries(files))
+    for (const [file, bytes] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true, mode: 0o700 });
       fs.writeFileSync(path.join(stage, file), bytes, { mode: 0o600 });
+    }
     fs.writeFileSync(path.join(stage, MARKER), JSON.stringify({ name, version: options.version }) + '\n', { mode: 0o600 });
     if (exists) { fs.renameSync(outputDir, backup); backedUp = true; }
     try { fs.renameSync(stage, outputDir); }

@@ -1,41 +1,27 @@
 'use strict';
-const { modeOf, contextOf } = require('../core/modes.cjs');
+const { modeOf } = require('../core/modes.cjs');
+const { providerOf } = require('../core/providers.cjs');
 
-// The application owns the reply deadline and durable context binding. The
-// transports know HTTP/browser protocols, never QQ commands or current mode.
-function createRunner({ chats, web, local, replyTimeoutMs, getSession, onProgress }) {
+// One execution path for every provider. Platform policy supplies its reply
+// window; provider adapters own remote context and recovery semantics.
+function createRunner({ chats, providers, platforms, replyTimeoutMs, getSession, onProgress }) {
   return async (job, signal, onThread) => {
     const chat = job.sessionId && chats.get(job.sessionId, job.owner, job.conversation);
     if (job.sessionId && !chat) throw Error('会话已关闭或不存在');
-    const mode = modeOf(job), context = contextOf(chat, mode);
+    const mode = modeOf(job);
     if (chat && modeOf(chat) !== mode) throw Error('会话模式已变化，任务未提交');
+    if (chat && providerOf(chat) !== providerOf(job)) throw Error('会话供应商已变化，任务未提交');
+    const provider = providers.forTask(job);
     const session = getSession(job.id);
-    const deadline = Math.min(Date.now() + replyTimeoutMs, session ? session.timestamp + 270000 : Infinity);
-    const options = () => {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw Object.assign(Error('消息等待过久，QQ 回复窗口即将到期；本次未提交' + (mode === 'local' ? '本地模型' : '网页') + '，请重新发送。'), { code: 'reply_expired' });
-      return { signal, timeoutMs: remaining, onProgress: phase => onProgress(job, phase) };
+    const platform = session && platforms.forSession(session);
+    const deadline = Math.min(Date.now() + replyTimeoutMs, platform ? platform.generationDeadline(session) : Infinity);
+    const remaining = () => {
+      const ms = deadline - Date.now();
+      if (ms <= 0) throw Object.assign(Error(platform ? platform.expiredMessage(mode) : '任务等待超时，本次未提交'), { code: 'reply_expired' });
+      return ms;
     };
-    if (mode === 'local') {
-      if (context.model !== job.model) throw Error('本地会话配置已变化，任务未提交');
-      return local.run(job, options());
-    }
-    for (let recovered = false; ; recovered = true) {
-      const threadId = contextOf(chat, mode).webThreadId;
-      try {
-        return await web.run(job, { ...options(), threadId,
-          // A separate transport ID keeps a lost failure acknowledgement from
-          // applying the old attempt's failure or result to the replacement.
-          requestId: recovered ? job.id + '-recovery' : job.id,
-          onThread: id => { if (chat) chats.bindWeb(chat, id, mode); onThread(id); } });
-      } catch (err) {
-        if (err.code !== 'thread_gone') throw err;
-        if (contextOf(chat, mode).webThreadId) chats.unbindWeb(chat, mode);
-        if (recovered || !threadId || err.beforeSubmission !== true || signal?.aborted) throw err;
-        onThread(undefined);
-        onProgress(job, '原网页会话已失效，正在新建会话并自动重试本条消息（仅一次）');
-      }
-    }
+    remaining();
+    return provider.run(job, { chat, signal, remaining, onThread, onProgress: phase => onProgress(job, phase) });
   };
 }
 module.exports = { createRunner };

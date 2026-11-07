@@ -1,7 +1,7 @@
 {
   "name": "koishi-plugin-chatgpt-bridge",
-  "version": "0.4.6",
-  "description": "QQ 中的 ChatGPT 网页与 LM Studio 助手：连续对话、图片问答、网页生图和改图、原生技能、图片模板及多话题管理。",
+  "version": "0.5.0",
+  "description": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图和改图、原生技能及多话题管理。",
   "main": "src/index.cjs",
   "author": "Mlnikko",
   "homepage": "https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge#readme",
@@ -12,9 +12,11 @@
   "keywords": [
     "koishi",
     "chatgpt",
+    "gemini",
     "qq",
     "lmstudio",
-    "ai"
+    "ai",
+    "deepseek"
   ],
   "files": [
     "src/**/*.cjs",
@@ -22,7 +24,11 @@
     "browser-extension/manifest.json",
     "browser-extension/background.js",
     "browser-extension/bridge-client.js",
-    "browser-extension/page.js",
+    "browser-extension/providers/gemini/page.js",
+    "browser-extension/providers/gemini/worker.js",
+    "browser-extension/providers.js",
+    "browser-extension/providers/chatgpt/page.js",
+    "browser-extension/providers/chatgpt/worker.js",
     "browser-extension/popup.html",
     "browser-extension/popup.js",
     "examples/",
@@ -36,7 +42,14 @@
     "docs/user-guide.md",
     "docs/three-modes.md",
     "docs/publishing.md",
-    "docs/architecture.md"
+    "docs/architecture.md",
+    "docs/extending.md",
+    "docs/runtime.md",
+    "docs/gemini.md",
+    "browser-extension/providers/deepseek/page.js",
+    "browser-extension/providers/deepseek/worker.js",
+    "docs/deepseek.md",
+    "docs/release-readiness.md"
   ],
   "bin": {
     "koishi-gpt-bridge-setup": "scripts/install-browser-extension.cjs",
@@ -52,7 +65,7 @@
   },
   "koishi": {
     "description": {
-      "zh": "将 ChatGPT 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图、原生技能和多话题管理。网页模式需同机 Chrome / Edge 扩展。"
+      "zh": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图和原生技能。网页模式需同机 Chrome / Edge 扩展。"
     },
     "preview": true
   },
@@ -71,13 +84,15 @@
     "validate:portrait": "node scripts/validate-portrait-live.cjs",
     "validate:thread-recovery": "node scripts/validate-thread-recovery-live.cjs",
     "setup:bridge": "node scripts/setup-web-bridge.cjs",
-    "setup:extension": "node scripts/install-browser-extension.cjs"
+    "setup:extension": "node scripts/install-browser-extension.cjs",
+    "validate:gemini": "node scripts/validate-gemini-live.cjs",
+    "validate:deepseek": "node scripts/validate-deepseek-live.cjs"
   },
   "engines": {
     "node": ">=20"
   },
   "license": "MIT",
   "dependencies": {
-    "fflate": "0.8.2"
+    "fflate": "0.8.3"
   }
 }

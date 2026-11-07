@@ -39,6 +39,8 @@ function sandboxOf({document=createDocument(),location={href:'https://chatgpt.co
   chrome:chrome||stubChrome(),location,document};
  vm.createContext(sandbox);
  vm.runInContext(WORKER,sandbox);
+ sandbox.pageStep=sandbox.chatgptPageStep;
+ sandbox.page=vm.runInContext('chatgptWorker.page',sandbox);
  return sandbox;
 }
 function worker({state=null,results={},storageSeed={}}={}){
@@ -595,7 +597,7 @@ test('missing config keeps the worker registered and reports setup steps without
  const sandbox=sandboxOf({chrome,importScripts:()=>{throw Error('NetworkError');},
   fetch:async()=>{requests++;throw Error('must not fetch');}});
  await wait();await sandbox.tick();
- assert.match(storage.status,/config.js.*ChatGPT Bridge 安装.*下载.*解压/);
+ assert.match(storage.status,/config.js.*Koishi AI Chat Bridge 安装.*下载.*解压/);
  assert.ok(!storage.status.includes('npx'));
  assert.equal(storage.current.id,'pending');
  assert.equal(requests,0);
@@ -2276,4 +2278,53 @@ test('a wrapper shared by user and assistant excludes the reference but keeps th
  const sandbox=sandboxOf({document});
  assert.equal((await sandbox.pageStep('read',{})).imageCount,1);
  const probe=await sandbox.pageStep('probe',{});assert.equal(probe.images[0].picked,false);assert.equal(probe.images[1].picked,true);
+});
+
+test('unknown webpage providers are rejected without opening or injecting a ChatGPT tab',async()=>{
+ const {sandbox,calls,storage}=worker({state:{id:'unknown-provider',provider:'fixture-web',text:'must not send',images:[]}});
+ let opened=0;sandbox.chrome.tabs.create=async()=>{opened++;return {id:1};};
+ await wait();await sandbox.tick();
+ assert.equal(opened,0);assert.equal(calls.filter(call=>call.op).length,0);
+ assert.ok(routeOf(calls,'/failure').some(call=>call.body.id==='unknown-provider'&&/未安装网页供应商/.test(call.body.message)));
+ assert.equal(storage.current,undefined);
+});
+
+test('a resumed task cannot change its provider and reuse another provider workflow',async()=>{
+ const current={id:'old-provider',provider:'fixture-web',tabId:1,phase:'waiting',sentAt:Date.now()};
+ const {calls,storage}=worker({state:{id:'old-provider',provider:'chatgpt',text:'original',images:[]},storageSeed:{current}});
+ await wait();
+ assert.deepEqual(storage.current,current);
+ assert.equal(calls.filter(call=>call.op).length,0);
+ assert.equal(routeOf(calls,'/failure').length,1);
+});
+
+for(const previous of ['chatgpt','gemini','deepseek'])for(const next of ['chatgpt','gemini','deepseek']){
+ if(previous===next)continue;
+ test('a new '+next+' task retires stale '+previous+' state through its own workflow',async()=>{
+  const urls={chatgpt:'https://chatgpt.com/c/'+THREAD,gemini:'https://gemini.google.com/app/0123456789abcdef',deepseek:'https://chat.deepseek.com/a/chat/s/'+THREAD};
+  const storage={current:{id:'old-task',provider:previous,mode:'chat',tabId:1,phase:'waiting',sentAt:Date.now()}},calls=[];
+  const task={id:'new-task',provider:next,mode:'chat',text:'new question',images:[]};
+  sandboxOf({chrome:{...stubChrome(),storage:{local:{get:async()=>storage,set:async value=>Object.assign(storage,plain(value))}},
+   tabs:{create:async options=>{calls.push({created:options});return {id:2};},get:async id=>({url:urls[previous],id}),remove:async()=>{}},
+   scripting:{executeScript:async({func,args:[op,job],target})=>{calls.push({op,provider:func.name,job:plain(job),tabId:target.tabId});return [{result:{stopped:true}}];}}},
+   fetch:async(url,options)=>{const route=new URL(url).pathname;calls.push({route,body:options?.body?JSON.parse(options.body):null});return {ok:true,json:async()=>route==='/state'?{job:task}:{ok:true}};}});
+  for(let i=0;i<30&&!calls.some(c=>c.route==='/progress'||c.route==='/failure');i++)await wait();
+  assert.equal(routeOf(calls,'/failure').length,0);
+  assert.deepEqual(calls.filter(c=>c.op).map(c=>[c.op,c.provider,c.tabId]),[['stop',previous==='chatgpt'?'chatgptPageStep':previous==='gemini'?'geminiPageStep':'deepseekPageStep',1]]);
+  assert.equal(calls.filter(c=>c.created).length,1);assert.equal(storage.current.id,'new-task');assert.equal(storage.current.provider,next);
+  assert.equal(storage.current.phase,'opening');assert.ok(calls.find(c=>c.created).created.url.startsWith(new URL(urls[next]).origin+'/'));
+ });
+}
+
+test('the actual extension entry routes Gemini to its own URL and advertises its capability',async()=>{
+ const calls=[],storage={};const task={id:'gemini-dispatch',provider:'gemini',mode:'chat',text:'test',images:[],threadId:'0123456789abcdef'};
+ sandboxOf({chrome:{...stubChrome(),storage:{local:{get:async()=>storage,set:async value=>Object.assign(storage,plain(value))}},
+  tabs:{create:async options=>{calls.push({created:options});return {id:9};},get:async()=>({active:false,windowId:1}),query:async()=>[{id:7}],update:async id=>{calls.push({activated:id});}}},
+  fetch:async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>String(url).endsWith('/state')?{job:task}:{ok:true}};}});
+ for(let i=0;i<20&&!calls.some(c=>c.url?.endsWith('/progress'));i++)await wait();
+ assert.ok(calls.find(c=>c.url?.endsWith('/state')).options.headers['x-bridge-capabilities'].includes('provider-gemini-v1'));
+ assert.deepEqual(plain(calls.find(c=>c.created).created),{url:'https://gemini.google.com/app/0123456789abcdef',active:false});
+ assert.equal(storage.current.provider,'gemini');assert.equal(storage.current.phase,'opening');
+ assert.equal(storage.current.previousResourceTab,7);assert.equal(calls.find(c=>c.activated).activated,9);
+ assert.equal(JSON.parse(calls.find(c=>c.url?.endsWith('/progress')).options.body).provider,'gemini');
 });

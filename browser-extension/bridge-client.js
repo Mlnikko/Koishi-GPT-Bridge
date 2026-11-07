@@ -33,15 +33,15 @@ async function loadInputs(task){
  inputs.set(task.id,list);return list;
 }
 async function api(route,body){
- const response=await bridgeFetch(bridgeConfig.url+route,{method:body?'POST':'GET',headers:{'x-bridge-token':bridgeConfig.token,'x-bridge-capabilities':'reasoning,native-skills,web-modes','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(10000)});
+ const response=await bridgeFetch(bridgeConfig.url+route,{method:body?'POST':'GET',headers:{'x-bridge-token':bridgeConfig.token,'x-bridge-capabilities':'reasoning,native-skills,web-modes,provider-gemini-v1,provider-deepseek-v1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(10000)});
  try{return await response.json();}catch(err){err.retryable=true;throw err;}
 }
 // Reply images travel as raw bytes: base64 inside the JSON result would inflate
 // every picture by a third and blow the bridge body limit on a multi-image answer.
-async function uploadAsset(id,index,base64,mime='image/png'){
+async function uploadAsset(id,index,base64,mime='image/png',provider='chatgpt'){
  const binary=atob(base64);
  const bytes=new Uint8Array(binary.length);
  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
  await bridgeFetch(bridgeConfig.url+'/result-asset?id='+encodeURIComponent(id)+'&i='+index,
-  {method:'POST',headers:{'x-bridge-token':bridgeConfig.token,'Content-Type':mime},body:bytes,signal:AbortSignal.timeout(60000)});
+  {method:'POST',headers:{'x-bridge-token':bridgeConfig.token,'Content-Type':mime,'x-bridge-provider':provider},body:bytes,signal:AbortSignal.timeout(60000)});
 }

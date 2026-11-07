@@ -1,10 +1,10 @@
 'use strict';
 const { modeOf, modeLabel, normalizeMode } = require('../core/modes.cjs');
-const { toSegments, submissionText } = require('../core/message.cjs');
+const { submissionText } = require('../core/message.cjs');
 const { textMessage, safeReason } = require('../lib/feedback.cjs');
 
 class CommandRegistry {
-  constructor() { this.items = new Map(); }
+  constructor({ readCommand }) { this.items = new Map(); this.readCommand = readCommand; }
   command(definition, description, group = 'advanced') {
     const name = definition.split(' ')[0];
     if (this.items.has(name)) throw Error('重复命令：' + name);
@@ -25,7 +25,7 @@ class CommandRegistry {
       + '\n三种模式分别保留上下文，切换不会混用聊天记录。');
   }
   async dispatch(session, next) {
-    const segments = toSegments(session.elements);
+    const segments = this.readCommand(session.elements);
     if (segments.some(segment => segment.type === 'image')) return next();
     const text = (session.stripped?.content ?? submissionText(segments)).trim();
     if (/^桥接(?:帮助|连接|日志|状态|取消|重发|新建会话|会话列表|切换会话|重命名会话|关闭会话|记录|重开会话)(?:\s|$)/.test(text))

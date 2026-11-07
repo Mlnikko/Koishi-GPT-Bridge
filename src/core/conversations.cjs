@@ -8,6 +8,8 @@ const { promptName } = require('./image-prompts.cjs');
 const { skillName } = require('./skills.cjs');
 const { normalizeMode, modeOf, contextOf } = require('./modes.cjs');
 
+const { webProvider, normalizeWebProvider } = require('./web-providers.cjs');
+
 const DEFAULT_NAME = '默认会话';
 const FORMAT_VERSION = 2;
 const validThread = id => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id || '');
@@ -42,12 +44,16 @@ function migrateConversation(source) {
 }
 function inheritedSettings(source) {
   const contexts = structuredClone(source?.contexts || {});
-  for (const context of Object.values(contexts)) delete context.webThreadId;
+  for (const context of Object.values(contexts)) {
+    delete context.webThreadId;
+    for (const settings of Object.values(context.providers || {})) delete settings.threadId;
+  }
   return { mode: source ? modeOf(source) : 'chat', contexts, imagePrompt: source?.imagePrompt };
 }
 
 class Conversations {
-  constructor(file) {
+  constructor(file, { defaultWebProvider = 'chatgpt' } = {}) {
+    this.defaultWebProvider = normalizeWebProvider(defaultWebProvider);
     this.file = file;
     const original = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
     const data = original === undefined ? { items: [], current: {} } : JSON.parse(original);
@@ -100,6 +106,7 @@ class Conversations {
     };
     const contexts = settings.contexts;
     for (const mode of ['chat', 'work', 'local']) contexts[mode] ||= {};
+    if (!options.from && this.defaultWebProvider !== 'chatgpt') contexts.chat.provider = this.defaultWebProvider;
     if (options.model) contexts.local.model = options.model;
     if (options.preset !== undefined) contexts.local.preset = presetName(options.preset);
     if (options.skill !== undefined) contexts[settings.mode === 'local' ? 'local' : 'work'].skill = skillName(options.skill);
@@ -140,6 +147,8 @@ class Conversations {
   setReasoning(id, owner, chat, value) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
     if (modeOf(s) === 'local') throw Error('本地模型使用自己的推理设置');
+    const provider = contextOf(s).provider;
+    if (provider && provider !== 'chatgpt') throw Error(webProvider(provider).label + ' 使用网页当前模式，不支持 /reasoning');
     const level = normalizeReasoning(value, modeOf(s));
     return this.updateContext(id, owner, chat, modeOf(s), context => {
       if (level === 'default') delete context.reasoningEffort;
@@ -202,6 +211,29 @@ class Conversations {
   unbindWeb(s, mode = modeOf(s)) {
     if (!contextOf(s, mode).webThreadId) return s;
     return this.updateContext(s.id, s.owner, s.chat, mode, context => { delete context.webThreadId; });
+  }
+  setProvider(s, value) {
+    const id = normalizeWebProvider(value);
+    return this.updateContext(s.id, s.owner, s.chat, 'chat', (context, item) => {
+      context.provider = id; item.mode = 'chat';
+    });
+  }
+  bindProvider(s, id, threadId, mode = modeOf(s)) {
+    const definition = webProvider(id);
+    if (!definition.modes.includes(mode) || !definition.validThread(threadId)) throw Error('无效的 ' + definition.label + ' 会话编号');
+    if (id === 'chatgpt') return this.bindWeb(s, threadId, mode);
+    const context = contextOf(s, mode).providers?.[id];
+    if (context?.threadId && context.threadId !== threadId) throw Error(definition.label + ' 会话编号发生变化');
+    if (context?.threadId === threadId) return s;
+    return this.updateContext(s.id, s.owner, s.chat, mode, target => {
+      target.providers ||= {}; target.providers[id] ||= {}; target.providers[id].threadId = threadId;
+    });
+  }
+  unbindProvider(s, id, mode = modeOf(s)) {
+    webProvider(id);
+    if (id === 'chatgpt') return this.unbindWeb(s, mode);
+    if (!contextOf(s, mode).providers?.[id]?.threadId) return s;
+    return this.updateContext(s.id, s.owner, s.chat, mode, context => { delete context.providers[id].threadId; });
   }
   setBackend(s, backend, model) {
     if (!['web', 'lmstudio'].includes(backend)) throw Error('无效的对话后端');

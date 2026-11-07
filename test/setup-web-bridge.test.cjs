@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { setup } = require('../scripts/setup-web-bridge.cjs');
-const { WebBridge } = require('../src/bridge/web-bridge.cjs');
+const { WebBridge } = require('../src/adapters/transports/web-bridge.cjs');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-setup-'));

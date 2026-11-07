@@ -1,5 +1,26 @@
 # 更新记录
 
+## 0.5.0 · 2026-11-07
+
+- 对外名称调整为 **Koishi AI Chat Bridge**，扩展名为 **Koishi AI Chat Bridge 网页连接器**。npm 包名 `koishi-plugin-chatgpt-bridge`、配置键、命令、配对令牌和数据目录保持兼容。
+- 新增 Gemini、DeepSeek 网页后台。通过 `/provider chatgpt`、`/provider gemini`、`/provider deepseek` 手动切换，各后台分别保留会话；`defaultWebProvider` 设置新话题默认后台。
+- Gemini 支持文字、代码、表格、图片问答，以及网页账号支持的生图、改图；生成图片读取完整尺寸文件。
+- DeepSeek 支持文字、代码、表格、图片问答和续聊。`/draw` 将模板展开为文字照常提交，由网页决定如何回答；不会因网页不支持生图而提前拦截，也不把 SVG 代码视作生成图片。
+- 将网页供应商、机器人平台、传输、队列和回传职责分离。新增网页后台复用现有任务与回传流程；机器人平台目前仍为 QQ，Telegram 尚未实现。
+- 修复后台任务交接：旧任务结束或取消后，新任务可直接切换到另一后台；旧任务由原适配器清理，同一任务编号不能改变供应商。
+- 修复 Gemini 长时间图片生成被误判为页面加载超时、列表段落产生多余空行，以及旧扩展能力和离线提示顺序；强化图片回调的供应商隔离。
+- ZIP 依赖 `fflate` 升级至 0.8.3，保持扩展导出与下载流程兼容。
+
+### 用户升级步骤
+
+1. 等待当前任务结束，在 Koishi 插件市场更新至 0.5.0，并重启实例。
+2. 打开 **Koishi AI Chat Bridge 安装**，重新生成扩展文件夹，或下载配对 ZIP 后覆盖原扩展目录。
+3. 在 Chrome 的 `chrome://extensions` 或 Edge 的 `edge://extensions` 重新加载原扩展。同一实例只启用一份连接扩展，无需额外安装第二份。
+4. 在同一浏览器用户配置中登录所需网页，回到安装向导确认连接。在 QQ 发送 `/provider gemini` 或 `/provider deepseek` 开始使用，`/provider chatgpt` 切回。
+
+保留原数据目录即可继续使用已有话题、模板、技能、预设与任务结果。仅使用 LM Studio 的用户无需更新浏览器扩展。
+Work、原生 @技能和 `/reasoning` 仍属于 ChatGPT；Gemini 与 DeepSeek 使用网页当前模式。真实验收范围与限制见 [Gemini](gemini.md)、[DeepSeek](deepseek.md) 和 [发布审查](release-readiness.md)。
+
 ## 0.4.6 · 2026-11-05
 
 - 增加 Chromium 版 Edge 支持：安装向导可选择 Chrome / Edge，在 Edge 中默认使用 `edge://extensions`；扩展兼容 Edge 新标签页跳转，共用原有 ZIP 和配对目录。连接、登录与升级提示同步适配两种浏览器。

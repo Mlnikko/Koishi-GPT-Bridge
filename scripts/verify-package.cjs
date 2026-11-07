@@ -41,6 +41,44 @@ async function npx(args, cwd) {
   });
 }
 
+// Execute the installed, exported entry with a browser API stub. This catches
+// missing nested scripts and bootstrap errors that syntax checks cannot see.
+async function verifyExportedWorker(outputDir) {
+  const values = {}, loaded = [], listener = { addListener() {} };
+  const sandbox = vm.createContext({ URL, AbortSignal, setTimeout, fetch,
+    setInterval() {}, console,
+    chrome: {
+      alarms: { create() {}, onAlarm: listener },
+      runtime: { onStartup: listener, onInstalled: listener, onMessage: listener,
+        getManifest: () => ({ version: pkg.version }) },
+      storage: { local: {
+        get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).map(key => [key, values[key]])),
+        set: async update => Object.assign(values, update),
+      } },
+      tabs: { create: () => assert.fail('安装验证不能打开网页任务') },
+    },
+    importScripts(...files) {
+      for (const file of files) {
+        loaded.push(file);
+        vm.runInContext(fs.readFileSync(path.join(outputDir, file), 'utf8'), sandbox, { filename: file });
+      }
+    },
+  });
+  vm.runInContext(fs.readFileSync(path.join(outputDir, 'background.js'), 'utf8'), sandbox);
+  for (let i = 0; i < 100 && !values.status; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(values.status, '已连接本机 Koishi，等待任务', '导出扩展不能从真实入口完成本机轮询');
+  assert.ok(loaded.includes('providers/chatgpt/page.js'));
+  assert.ok(loaded.includes('providers/chatgpt/worker.js'));
+  assert.ok(loaded.includes('providers.js'));
+  assert.ok(loaded.includes('providers/deepseek/page.js'));
+  assert.ok(loaded.includes('providers/deepseek/worker.js'));
+  assert.ok(loaded.includes('providers/gemini/page.js'));
+  assert.ok(loaded.includes('providers/gemini/worker.js'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(outputDir, 'manifest.json'), 'utf8'));
+  assert.ok(manifest.host_permissions.includes('https://gemini.google.com/*'));
+  assert.ok(manifest.host_permissions.includes('https://chat.deepseek.com/*'));
+}
+
 async function verifyConsole(app, local, dataDir, token, bridgePort) {
   const WebSocket = local('ws');
   const port = app.server.port;
@@ -195,6 +233,8 @@ async function verify() {
     assert.equal(diagnosis.status, 2, diagnosis.stderr); // The isolated browser is intentionally offline.
     assert.ok(diagnosis.stdout.includes(pkg.version));
     assert.ok(!diagnosis.stdout.includes(token));
+    await verifyExportedWorker(extension);
+    assert.equal((await inspect({ baseDir: instance })).online, true, '导出扩展应成功发送认证心跳');
     stage('诊断通过，正在关闭隔离 Koishi');
     await serverFork.dispose(); serverFork = undefined;
     await app.stop(); app = undefined;
@@ -205,6 +245,7 @@ async function verify() {
         'loopback health endpoint', 'extension CLI pairing and version', 'npx explicit package and both binaries',
         'console setup entry with custom uiPath', 'console paired ZIP download', 'Desktop paired folder export', 'console administrator boundary',
         'standalone npx tarball from empty cwd', 'wrong cwd fails without creating pairing data', 'doctor',
+        'exported worker bootstrap and authenticated polling (browser stub)',
         'packaged documentation links', 'no local data in package'],
       liveBrowserOrQQTested: false };
     const destination = path.join(root, 'dist');

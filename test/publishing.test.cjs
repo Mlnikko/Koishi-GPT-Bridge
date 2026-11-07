@@ -48,7 +48,7 @@ test('extension export is complete, isolated from source credentials and repeata
   assert.equal(config.token, fs.readFileSync(path.join(first.dataDir, 'web-bridge-token'), 'utf8'));
   assert.equal(first.dataDir, path.join(input.instanceDir, 'data', plugin.name));
   const manifest = JSON.parse(fs.readFileSync(path.join(first.outputDir, 'manifest.json')));
-  for (const file of [manifest.background.service_worker, manifest.action.default_popup, 'bridge-client.js', 'page.js', 'popup.js'])
+  for (const file of [manifest.background.service_worker, manifest.action.default_popup, 'bridge-client.js', 'providers.js', 'providers/chatgpt/page.js', 'providers/chatgpt/worker.js', 'popup.js'])
     assert.equal(fs.existsSync(path.join(first.outputDir, file)), true);
   fs.writeFileSync(path.join(first.dataDir, 'web-bridge-port'), '55123');
   install(input);
@@ -115,7 +115,7 @@ test('export refuses invalid ports and existing unrelated output without creatin
 test('a failed extension copy keeps the existing generated extension and token unchanged', t => {
   const input = fixture(t), first = install(input);
   const before = fs.readFileSync(path.join(first.outputDir, 'config.js'));
-  fs.unlinkSync(path.join(input.projectRoot, 'browser-extension', 'page.js'));
+  fs.unlinkSync(path.join(input.projectRoot, 'browser-extension', 'providers/chatgpt/page.js'));
   assert.throws(() => install(input), /ENOENT/);
   assert.deepEqual(fs.readFileSync(path.join(first.outputDir, 'config.js')), before);
   assert.equal(fs.readdirSync(path.dirname(first.outputDir)).some(name => name.startsWith('.bridge-extension-')), false);
