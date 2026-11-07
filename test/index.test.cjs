@@ -875,8 +875,10 @@ test('a stuck QQ acknowledgement times out and the job still reaches the browser
  const remote=await(await fetch(`http://127.0.0.1:${port}/state`,{headers})).json();
  assert.ok(remote.job);
  await fetch(`http://127.0.0.1:${port}/failure`,{method:'POST',headers,body:JSON.stringify({id:remote.job.id,message:'页面加载失败'})});
- await new Promise(resolve=>setTimeout(resolve,40));
- assert.equal(jobFiles(app.root)[0].feedbackDelivery,'failed');
+ // Both the acceptance acknowledgement and failure feedback can time out.
+ // Wait for the persisted receipt, not a fixed number of timer turns on CI.
+ const [failed]=await settle(app.root);
+ assert.equal(failed.feedbackDelivery,'failed');
 });
 
 test('GIF upload confirmation can outlast the text budget without a false failed delivery',async()=>{
