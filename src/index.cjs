@@ -21,6 +21,8 @@ const { createQQPlatform } = require('./adapters/platforms/qq.cjs');
 const { toSegments } = require('./adapters/koishi/message.cjs');
 const { registerOnboarding } = require('./app/onboarding.cjs');
 const { accessFilter } = require('./app/session-scope.cjs');
+const { GroupMemory } = require('./core/group-memory.cjs');
+const { GroupFriend } = require('./app/group-friend.cjs');
 const { createCommands } = require('./commands/index.cjs');
 const { version } = require('../package.json');
 
@@ -33,17 +35,21 @@ exports.usage = `## Koishi AI Chat Bridge
 
 ### 功能与使用场景
 
-- **网页后台**：/provider chatgpt、/provider gemini 或 /provider deepseek 切换聊天后台，各自保留历史；Gemini / DeepSeek 使用网页当前模式；生图、改图请求照常提交，结果由网页决定。
-- **日常问答**：默认直接聊天，可翻译、润色、解释代码片段；用 /new 新建话题、/chat 切回旧话题。
+- **网页后台**：/admin provider chatgpt、/admin provider gemini 或 /admin provider deepseek 切换聊天后台，各自保留历史；Gemini / DeepSeek 使用网页当前模式；生图、改图请求照常提交，结果由网页决定。
+- **日常问答**：默认直接聊天，可翻译、润色、解释代码片段；用 /chat new 新建话题、/chat use 编号 切回旧话题。
 - **看图与创作**：发送图片提问，或使用网页账号支持的生图、改图能力制作插画和海报；图片模板可复用提示词。
 - **专项技能**：/mode 工作 使用 ChatGPT Work，/skill 名称 调用网页已安装的同名原生技能，适合固定规则的整理、写作和创作任务。
 - **本地模型**：/mode 本地 使用 LM Studio，支持模型选择、角色预设和本机 SKILL.md 文字规则；视觉模型可看图，回复为文字。
 
-三种模式分别保留上下文与设置。任务统一排队，可用 /status 查看、/stop 停止、/retry 取回已有结果。
+三种模式分别保留上下文与设置。任务统一排队，可用 /task 查看、/task stop 停止、/task retry 取回已有结果。
+发送 /help 查看常用入口，/help 会话、/help 任务、/help 资源 查看分类用法；管理设置用 /admin，个人过程通知用 /notify on 或 /notify off。旧命令继续兼容。
 
 ### 开始使用
 
-先填写私聊用户白名单，确认 QQ 适配器已连接。群聊默认关闭，开启后群内任何成员 @ 机器人均可使用。
+先填写私聊用户白名单，确认 QQ 适配器已连接。普通群聊默认关闭，开启后群内任何成员 @ 机器人均可使用。
+命令权限默认分级：在 adminUsers 填写开发/管理账号的 QQ openid。普通用户可日常聊天、管理个人话题和使用资源；后台/具体模型/推理设置、公共库维护和共享群会话管理需管理权限。commandPermissions 设为 false 恢复旧版开放模式。/help all 仅显示当前账号可用操作。
+groupChatShared 控制群内会话共享：默认关闭，各成员独立；开启后同群共用当前话题、上下文和设置，/chat new、/chat、/task stop 对全群生效。切换时保留各自历史，私聊不受影响。
+群友模式通过 groupFriendGroups 指定群单独启用，支持共享文本记忆与随机插话；需 QQ 开启全量消息。群内 @ 机器人发送 /groupfriend 查看状态，管理员可 clear 清空记忆。
 
 **首次使用网页模式：**
 
@@ -85,15 +91,24 @@ exports.apply = (ctx, rawConfig) => {
   if (storage.legacy) logger.warn('沿用旧版数据目录：' + root + '。迁移前请停止实例并完整复制数据，再显式配置 dataDir。');
   const platforms = new Platforms([createQQPlatform(config)]);
   const providers = new Providers([createChatGPTProvider({ web, chats }), createGeminiProvider({ web, chats }), createDeepSeekProvider({ web, chats }), createLMStudioProvider({ local, version })]);
-  const bot = createBot(config, { chats, presets, skills, preferences, providers, platforms, logger });
+  const groupMemory = new GroupMemory(path.join(root, 'group-memory'), config);
+  const groupFriend = new GroupFriend(config, { memory: groupMemory, platforms, logger,
+    submit: (...args) => bot.forwardGroup(...args), cancel: key => bot.cancelGroup(key) });
+  const bot = createBot(config, { chats, presets, skills, preferences, providers, platforms, logger, groupFriend });
   const commands = createCommands({ bot, chats, skills, presets, imagePrompts, config, readCommand: toSegments });
-  const scope = ctx.intersect(accessFilter(platforms));
-  scope.middleware((session, next) => commands.dispatch(session, next), true);
-  scope.middleware((session, next) => next(() => bot.forward(session)));
+  const authorized = accessFilter(platforms);
+  const scope = ctx.intersect(session => authorized(session) || groupFriend.accepts(session));
+  scope.middleware((session, next) => groupFriend.accepts(session)
+    ? groupFriend.handle(session, fallback => commands.dispatch(session, fallback), () => bot.forward(session), next)
+    : commands.dispatch(session, next), true);
+  scope.middleware((session, next) => groupFriend.accepts(session) ? next() : next(() => bot.forward(session)));
   if (config.retentionDays > 0) {
     bot.prune();
     ctx.setInterval(() => bot.prune(), 6 * 60 * 60 * 1000);
   }
   ctx.setInterval(() => bot.notifyProgress(), 10000);
+  if (config.groupFriendGroups.length) ctx.setInterval(() => {
+    try { groupMemory.prune(); } catch (err) { logger.warn('群记忆清理失败：' + err.message); }
+  }, 60000);
   ctx.on('dispose', () => bot.close());
 };

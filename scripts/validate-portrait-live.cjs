@@ -119,7 +119,7 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
     plugin.apply({ intersect: filter => ({ middleware: fn => stages.push({ filter, fn }) }),
       setInterval: () => {}, on: (event, fn) => { if (event === 'dispose') disposes.push(fn); },
       logger: () => ({ info: () => {}, warn: () => {} }),
-    }, { allowedUsers: ['portrait-live-validation'], dataDir: root, skillsDir: library,
+    }, { allowedUsers: ['portrait-live-validation'], adminUsers: ['portrait-live-validation'], dataDir: root, skillsDir: library,
       webBridgePort: port, notifyProgress: false });
     console.log('验收记录：' + report); save();
     const connectedAt = Date.now();

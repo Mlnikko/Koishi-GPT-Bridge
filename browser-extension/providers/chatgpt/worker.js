@@ -23,7 +23,7 @@ function timings(current){
 }
 // Keep one bounded snapshot, including across worker restarts. These timestamps
 // distinguish a visible-but-still-streaming answer from polling/upload delays.
-function observeReply(current,info,{ownsReply,busy,empty,pendingImage,waited}){
+function observeReply(current,info,{ownsReply,busy,empty,pendingImage,expired}){
  const now=Date.now(),timing=timings(current);
  timing.sentAt=current.sentAt;timing.submittedAt=timing.submittedAt||now;
  timing.maxPollGapMs=Math.max(timing.maxPollGapMs||0,timing.lastObservedAt?now-timing.lastObservedAt:0);
@@ -31,7 +31,7 @@ function observeReply(current,info,{ownsReply,busy,empty,pendingImage,waited}){
  if(ownsReply&&info.replyLength)timing.firstTextAt=timing.firstTextAt||now;
  if(ownsReply&&info.images&&!info.imageLoading)timing.firstImageAt=timing.firstImageAt||now;
  timing.waitReason=info.stopping?'generating':!ownsReply?'reply-missing':pendingImage?'image-loading':
-  empty?'content-empty':busy&&waited<=240000?'busy-status':'settling';
+  empty?'content-empty':busy&&!expired?'busy-status':'settling';
  timing.state={stopping:!!info.stopping,busyStatus:busy,replyLength:info.replyLength||0,images:info.images||0,
   imageLoading:!!info.imageLoading,pendingGallery:!!info.pendingGallery,pendingMedia:!!info.pendingMedia};
  if(timing.waitReason==='settling')timing.firstIdleAt=timing.firstIdleAt||now;
@@ -272,9 +272,13 @@ async function step(remote){
   // before inspecting the composer again, including after worker suspension.
   if(current.phase==='reasoning'){await applyReasoning(current);return;}
   if(current.phase==='skill'){await applySkill(current);return;}
+  // New bridges publish the actual attempt deadline, including page preparation
+  // and prior recovery time. Older bridges keep the legacy four-minute fallback.
+  const deadlineAt=Number.isFinite(task.deadlineAt)?task.deadlineAt:(current.sentAt||Date.now())+240000;
+  const expired=Date.now()>=deadlineAt;
   const info=await page(current.tabId,'inspect',current);
   if(info.loading){
-   if(Date.now()-(current.sentAt||current.openedAt)> (current.sentAt?240000:60000))throw Error('ChatGPT 页面加载超时，请检查专用标签页');
+   if(current.sentAt?expired:Date.now()-current.openedAt>60000)throw Error('ChatGPT 页面加载超时，请检查专用标签页');
    return;
   }
   if(info.login)throw Error('ChatGPT 网页需要登录，请在专用标签页登录');
@@ -426,7 +430,8 @@ async function step(remote){
   const empty=!info.replyLength && !info.images;
   const pendingImage=info.imageLoading || info.pendingGallery || info.pendingMedia || (info.gallery && !info.images);
   if(!info.pendingMedia)await restoreResourceFocus(current);
-  observeReply(current,info,{ownsReply,busy,empty,pendingImage,waited});
+  if(!ownsReply||info.stopping)current.stableAt=Date.now();
+  observeReply(current,info,{ownsReply,busy,empty,pendingImage,expired});
   await store(current,info.stopping||busy||empty||pendingImage?'ChatGPT 正在生成回复':'正在等待网页回复结束');
   if(info.threadId){
    await api('/progress',{id:task.id,threadId:info.threadId,phase:'submitted',evidence:{
@@ -443,14 +448,14 @@ async function step(remote){
    if(!current.threadId){current.threadId=info.threadId;await store(current,'已绑定本轮 ChatGPT 网页会话');}
   }
   if((info.assistants<=current.baseline && !newAssistant&&!boundedReply) || info.stopping){
-   if(waited>240000)throw Object.assign(Error('等待网页回复超时，生成未结束或尚未出现本轮回复'),{probe:info.probe});
+   if(expired)throw Object.assign(Error('等待网页回复超时，生成未结束或尚未出现本轮回复'),{probe:info.probe});
    return;
   }
   // 双重确认：最新 assistant 轮次必须不是提交前那一条。计数只说明「轮次变多了」，
   // 说明不了「多出来的是我这一轮」；message id 直接回答这个问题。读不到属性时
   // assistantId 是空串，这条自动跳过，退回纯计数判定。
   if(!boundedReply&&current.assistantId && info.assistantId===current.assistantId){
-   if(waited>240000)throw Object.assign(Error('等待网页回复超时，尚未出现本轮回复'),{probe:info.probe});
+   if(expired)throw Object.assign(Error('等待网页回复超时，尚未出现本轮回复'),{probe:info.probe});
    return;
   }
   // ChatGPT renders the empty assistant turn long before the answer exists, and a
@@ -460,15 +465,15 @@ async function step(remote){
   // 「没有任何可读内容」和「图还在画」都算没完成。ChatGPT 会先渲染一个空的
   // assistant 轮次（只有无障碍标题），图片要几十秒后才出现；在这里提前收工，
   // 后面的 chrome.tabs.remove 会把还在生成的图片一起关掉。
-  // The hard cap rejects only a reply that still has no usable content. A complete
+  // The deadline rejects only a reply that still has no usable content. A complete
   // image or text can become visible on the boundary tick; throwing before this
-  // check discarded that valid result (job d4a2a235d1c0). At the cap, stale busy
+  // check discarded that valid result (job d4a2a235d1c0). At the deadline, stale busy
   // wording is ignored and the normal signature-stability check decides instead.
-  if(waited>240000 && (empty||pendingImage))throw Object.assign(
+  if(expired && (empty||pendingImage))throw Object.assign(
    Error(info.pendingMedia?'等待回复文件加载超时，未读取到完整图片或文件':info.gallery&&!info.images?'等待网页出图超时，未检测到本轮图片':'等待网页回复超时，未读取到内容'),
    {probe:info.probe});
   if(info.pendingMedia&&!info.stopping&&!current.resourceFocusTried){await focusReplyResources(current);return;}
-  if((busy&&waited<=240000)||empty||pendingImage){current.stableAt=Date.now();await store(current,'ChatGPT 正在生成回复');return;}
+  if((busy&&!expired)||empty||pendingImage){current.stableAt=Date.now();await store(current,'ChatGPT 正在生成回复');return;}
   if(current.lastSignature!==info.replySignature){current.lastSignature=info.replySignature;current.stableAt=Date.now();await store(current,'正在等待网页回复结束');return;}
   if(Date.now()-current.stableAt<3000)return;
   current.timing.waitReason='reading';current.timing.readStartedAt=Date.now();

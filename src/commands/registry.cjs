@@ -2,27 +2,86 @@
 const { modeOf, modeLabel, normalizeMode } = require('../core/modes.cjs');
 const { submissionText } = require('../core/message.cjs');
 const { textMessage, safeReason } = require('../lib/feedback.cjs');
+const { CommandPermissions, COMMAND_ROLES } = require('../core/command-permissions.cjs');
+const { COMMAND_CATALOG, HELP_SECTIONS, ROOT_ORDER, DAILY_COMMANDS } = require('./catalog.cjs');
+
+const rootOf = item => item.path.split(' ')[0];
+const displayDefinition = item => {
+  const definition = (item.helpDefinition || item.definition).replace(/:string|:text/g, '');
+  return item.required ? definition.replace(/\[([^\]]+)\]/g, '$1') : definition;
+};
+const pathOrder = Object.values(COMMAND_CATALOG).flatMap(item => [item.path, ...(item.routes || []).map(route => route.path)]);
+const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 class CommandRegistry {
-  constructor({ readCommand }) { this.items = new Map(); this.readCommand = readCommand; }
-  command(definition, description, group = 'advanced') {
+  constructor({ readCommand, permissions = new CommandPermissions({}), groupFriendGroups = [] }) {
+    this.items = new Map(); this.routes = []; this.readCommand = readCommand; this.permissions = permissions;
+    this.groupFriendGroups = new Set(groupFriendGroups);
+  }
+  command(definition, description) {
     const name = definition.split(' ')[0];
+    if (!Object.hasOwn(COMMAND_ROLES, name)) throw Error('未声明命令权限：' + name);
     if (this.items.has(name)) throw Error('重复命令：' + name);
-    return { action: handler => this.items.set(name, { name, definition, description, group, handler }) };
+    return { action: handler => {
+      const metadata = COMMAND_CATALOG[name], suffix = definition.slice(name.length);
+      const item = { name, ...metadata, definition: metadata.path + suffix, description, handler };
+      this.items.set(name, item);
+      const routes = [item, ...(metadata.routes || []).map(route => ({ ...item, helpDefinition: undefined,
+        ...route, definition: route.path + (route.noValue ? '' : suffix) }))];
+      if (metadata.path !== name) routes.push({ ...item, path: name, hidden: true });
+      for (const route of routes) {
+        route.pattern = new RegExp('^' + route.path.split(' ').map(escapePattern).join('\\s+') + '(?:\\s+([\\s\\S]*))?$', 'i');
+        this.routes.push(route);
+      }
+      // Match subcommands before their roots, without consuming any of the body.
+      this.routes.sort((a, b) => b.path.length - a.path.length);
+      return this;
+    } };
+  }
+  visibleRoutes(session) {
+    return this.routes.filter(item => !item.hidden
+      && (item.name !== '/groupfriend' || (session.platform === 'qq' && session.isDirect === false && this.groupFriendGroups.has(session.channelId)))
+      && !this.permissions.denial(session, item.name, item.required ? 'ID' : undefined))
+      .map(item => this.permissions.helpItem(session, item)).filter(Boolean)
+      .sort((a, b) => ROOT_ORDER.indexOf(rootOf(a)) - ROOT_ORDER.indexOf(rootOf(b))
+        || pathOrder.indexOf(a.path) - pathOrder.indexOf(b.path));
+  }
+  summaries(items, daily = false) {
+    const roots = [...new Set(items.map(rootOf))];
+    return roots.map(root => {
+      const item = items.find(item => item.path === root), children = items.filter(item => rootOf(item) === root && item.path !== root);
+      if (!item) return '';
+      const description = daily && item.section === 'resource' ? item.description.split('；')[0] : item.description;
+      return displayDefinition(item) + '：' + description
+        + (children.length ? '；' + children.map(child => child.summary).join('，') : '');
+    }).filter(Boolean).join('\n');
   }
   help(session, chat, topic) {
-    const all = topic?.toLowerCase() === 'all';
-    let mode;
-    try { mode = topic && !all ? normalizeMode(topic) : modeOf(chat); }
-    catch { throw Error('用法：/help [聊天|工作|本地|all]'); }
-    const items = [...this.items.values()].filter(item => all || item.group === 'common' || [item.group].flat().includes(mode));
-    const common = ['/help', '/mode', '/new', '/chat', '/status', '/stop'];
-    items.sort((a, b) => (common.includes(a.name) ? common.indexOf(a.name) : common.length)
-      - (common.includes(b.name) ? common.indexOf(b.name) : common.length));
-    return textMessage('当前模式：' + modeLabel(chat) + '。直接发文字、图片或引用即可对话；群聊需 @ 机器人。\n'
-      + items.map(item => item.definition.replace(/:string|:text/g, '') + '：' + item.description).join('\n')
-      + (all ? '\n旧版 /backend 仍可使用，日常请用 /mode。' : '\n发送 /help all 查看模板、推理设置、通知和其他命令。')
-      + '\n三种模式分别保留上下文，切换不会混用聊天记录。');
+    const key = topic?.trim().toLowerCase(), all = ['all', '全部'].includes(key);
+    const section = HELP_SECTIONS.find(section => section.aliases.includes(key));
+    let mode = modeOf(chat);
+    if (key && !all && !section) {
+      try { mode = normalizeMode(key); }
+      catch { throw Error('用法：/help [会话|任务|资源|通知|管理|群友|all]'); }
+    }
+    const items = this.visibleRoutes(session);
+    const header = '当前模式：' + modeLabel(chat) + '；命令权限：' + this.permissions.label(session) + '。\n';
+    if (section) {
+      const selected = items.filter(item => item.section === section.id && item.name !== '/admin');
+      return textMessage(header + section.label + '命令：\n'
+        + (selected.map(item => displayDefinition(item) + '：' + item.description).join('\n') || '此处没有当前账号可用的操作。')
+        + (section.id === 'admin' && this.permissions.canManage(session)
+          ? '\n公共资源维护：/preset 或 /prompt 的 create/edit 名称 后换行填写正文，delete 名称 删除。' : ''));
+    }
+    if (all) return textMessage(header + HELP_SECTIONS.map(section => {
+      const content = this.summaries(items.filter(item => item.section === section.id));
+      return content ? section.label + '：\n' + content : '';
+    }).filter(Boolean).join('\n') + '\n发送 /help 会话、/help 任务、/help 资源 查看详细用法。');
+    const daily = items.filter(item => DAILY_COMMANDS[mode].includes(rootOf(item)) || item.section === 'group');
+    return textMessage(header + '直接发文字、图片或引用即可对话；群内命令需 @ 机器人。\n'
+      + this.summaries(daily, true)
+      + '\n详细用法：/help 会话、/help 任务、/help 资源；/help all 查看全部。'
+      + (this.permissions.canManage(session) ? '\n管理设置：/admin。' : ''));
   }
   async dispatch(session, next) {
     const segments = this.readCommand(session.elements);
@@ -30,13 +89,16 @@ class CommandRegistry {
     const text = (session.stripped?.content ?? submissionText(segments)).trim();
     if (/^桥接(?:帮助|连接|日志|状态|取消|重发|新建会话|会话列表|切换会话|重命名会话|关闭会话|记录|重开会话)(?:\s|$)/.test(text))
       return '命令已精简，请发送 /help 查看。';
-    const match = /^(\/[a-z]+)(?:\s+([\s\S]*))?$/i.exec(text);
+    const match = /^(\/[a-z]+)(?=\s|$)/i.exec(text);
     if (!match) return next();
-    const command = this.items.get(match[1].toLowerCase());
+    const command = this.routes.find(route => route.pattern.test(text));
     if (!command) return '没有这个命令：' + match[1] + '。/help 查看常用命令。';
-    const value = match[2]?.trim();
-    if (value && (!command.definition.includes('[') || (command.definition.includes(':string') && /\s/.test(value))))
-      return '用法：' + command.definition.replace(/:string|:text/g, '');
+    const value = command.pattern.exec(text)[1]?.trim();
+    const denied = this.permissions.denial(session, command.name, value);
+    if (denied) return denied;
+    if ((command.required && !value) || (value && (command.noValue || !command.definition.includes('[')
+      || (command.definition.includes(':string') && /\s/.test(value)))))
+      return '用法：' + (command.usage || displayDefinition(command));
     try { return await command.handler({ session }, value); }
     catch (err) { return textMessage(safeReason(err.message)); }
   }

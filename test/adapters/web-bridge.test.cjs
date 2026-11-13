@@ -56,6 +56,17 @@ test('native skills fail before submission with older extensions, including a ca
  assert.equal((await result).code,'browser_upgrade');
 });
 const id='11111111-2222-3333-4444-555555555555';
+test('polling exposes one fixed attempt deadline using the configured collection budget',async t=>{
+ const {b,job,call}=await setup(t);await call('/state');
+ const started=Date.now(),timeoutMs=600000;
+ const result=b.run(job,{timeoutMs}).catch(e=>e);await new Promise(setImmediate);
+ const first=(await(await call('/state')).json()).job;
+ assert.ok(first.deadlineAt>=started+timeoutMs);
+ assert.ok(first.deadlineAt<=Date.now()+timeoutMs);
+ const second=(await(await call('/state')).json()).job;
+ assert.equal(second.deadlineAt,first.deadlineAt,'polling must not renew the attempt budget');
+ await call('/failure',{id:job.id,message:'结束验收'});await result;
+});
 test('Work without a skill is explicit and requires the mode-capable extension',async t=>{
  const {b,job,call}=await setup(t);job.mode='work';
  await call('/state');

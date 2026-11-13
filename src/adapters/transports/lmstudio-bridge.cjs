@@ -18,7 +18,7 @@ const validInput = input => Array.isArray(input) && input.length > 0 && input.ev
 const imageStats = input => (input || []).filter(s => s.type === 'image')
   .reduce((stats, s) => ({ images: stats.images + 1, bytes: stats.bytes + s.size }), { images: 0, bytes: 0 });
 
-// Local inference uses HTTP directly. Each user/chat/session/model has its own
+// Local inference uses HTTP directly. Each user/chat/session/admin model has its own
 // atomic history; pruning task records does not remove conversation context.
 class LMStudioBridge {
   constructor({ root, baseUrl = 'http://127.0.0.1:1234/v1', apiKey = '', model = '',
@@ -97,7 +97,7 @@ class LMStudioBridge {
     if (value.version !== 1 || JSON.stringify(value.identity) !== JSON.stringify(identity) || !Array.isArray(value.turns)
       || value.turns.some(t => typeof t.id !== 'string' || typeof t.user !== 'string' || typeof t.assistant !== 'string'
         || (t.input !== undefined && !validInput(t.input))))
-      throw fail('lmstudio_history', '本地会话记录损坏，请检查记录或用 /new 开启新会话');
+      throw fail('lmstudio_history', '本地会话记录损坏，请检查记录或用 /chat new 开启新会话');
     return { file, assets, identity, turns: value.turns };
   }
   trim(turns, reserve = {}) {
@@ -119,13 +119,13 @@ class LMStudioBridge {
         throw fail('lmstudio_image', '本地图片文件无效或超过上限');
       bytes = fs.readFileSync(file);
     } catch (err) {
-      if (err.code === 'ENOENT') throw fail('lmstudio_image', '会话图片文件缺失，请重新发送原图或用 /new 开启新话题');
+      if (err.code === 'ENOENT') throw fail('lmstudio_image', '会话图片文件缺失，请重新发送原图或用 /chat new 开启新话题');
       throw err;
     }
     const type = sniffImage(bytes), digest = createHash('sha256').update(bytes).digest('hex');
     const asset = digest + '.' + type.ext;
     if (expected && (expected.asset !== asset || expected.mime !== type.mime || expected.size !== bytes.length))
-      throw fail('lmstudio_image', '会话图片校验失败，请重新发送原图或用 /new 开启新话题');
+      throw fail('lmstudio_image', '会话图片校验失败，请重新发送原图或用 /chat new 开启新话题');
     return { segment: { type: 'image', asset, mime: type.mime, size: bytes.length }, bytes };
   }
   prepare(job) {
@@ -148,7 +148,7 @@ class LMStudioBridge {
       if (s.type === 'text') return { type: 'text', text: s.text };
       let cached = encoded.get(s.asset);
       if (cached && (cached.mime !== s.mime || cached.size !== s.size))
-        throw fail('lmstudio_image', '会话图片校验失败，请重新发送原图或用 /new 开启新话题');
+        throw fail('lmstudio_image', '会话图片校验失败，请重新发送原图或用 /chat new 开启新话题');
       if (!cached) {
         const bytes = pending.get(s.asset) || this.readImage(path.join(history.assets, s.asset), s).bytes;
         cached = { mime: s.mime, size: s.size, url: `data:${s.mime};base64,${bytes.toString('base64')}` };
@@ -182,7 +182,9 @@ class LMStudioBridge {
     if (!job.sessionId || !job.model) throw fail('lmstudio_session', '本地会话或模型未设置，请先选择本地模式和模型');
     if (signal?.aborted) throw cancelled();
     const text = submissionText(job.input);
-    const history = this.history(job);
+    // Group memory is supplied as a bounded snapshot. Do not accumulate it a
+    // second time in the provider's personal conversation history.
+    const history = job.groupFriend ? { turns: [] } : this.history(job);
     const previous = history.turns.find(t => t.id === job.id);
     // Recover a committed turn without submitting the same prompt twice.
     let turn = previous;
@@ -217,7 +219,7 @@ class LMStudioBridge {
       // single long answer exceeds the history budget. It is trimmed at input.
       const retained = this.trim([...history.turns, turn]);
       if (!retained.length) retained.push(turn);
-      this.saveHistory(history, retained, prepared.pending);
+      if (!job.groupFriend) this.saveHistory(history, retained, prepared.pending);
     }
     const output = validateSegments([{ type: 'text', text: turn.assistant
       + (turn.truncated ? '\n\n（本地模型回复达到生成上限；可继续提问或调整 lmStudioMaxTokens。）' : '') }]);

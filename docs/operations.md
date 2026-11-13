@@ -1,5 +1,7 @@
 # 运维
 
+当前命令已收拢到 `/chat`、`/task`、`/admin` 与 `/notify`，见[命令速查](commands.md)。本文中的 `/new`、`/status`、`/retry` 等旧命令继续兼容，权限与对应的新命令相同。
+
 0.4.1 起，新安装、浏览器扩展导出、诊断和数据迁移以 [安装说明](installation.md) 为准。
 新安装默认数据位于 `<Koishi 实例>/data/codex-image-local/`。向导直接生成的扩展和无控制台手动导出的扩展默认位于数据目录的 `browser-extension/`。
 向导下载的 ZIP 保存在浏览器下载目录，解压位置由用户选择。
@@ -272,7 +274,9 @@ Koishi Desktop 重启实例，于是形成「升级 → 重启 → 再升级」�
 更新此逻辑后需在 Chrome 扩展管理页重载连接器；仅重启 Koishi 不会更新正在运行的扩展。
 
 最终回复和失败原因不受 `/logs off` 影响。QQ 适配器的被动回复窗口约 298 秒，插件按原消息
-时间计算剩余等待预算（包含下载和排队），最迟约 270 秒请求停止网页，再预留最多 15 秒等待停止确认。
+时间检查是否可以启动任务（包含下载和排队），超过约 270 秒不再提交。已经开始的生成和结果收集
+使用 `replyTimeoutMs` 的完整预算（默认 5 分钟），不因 QQ 窗口临近到期而中断多图生成；
+ChatGPT 扩展使用桥接下发的固定截止时间，不再另设 240 秒上限。超过任务期限时仍请求停止并等待最多 15 秒确认。
 最终反馈不会因为旧的 255 秒判断被静默跳过；发送失败会保存 `feedbackDelivery: failed` 和
 `deliveryError`，可用「/status 任务编号」查询，已取回的回复可用「/retry 任务编号」获取。
 扩展的加载、生成中、新轮次未出现和旧轮次未更新分支也执行超时检查。
@@ -288,7 +292,7 @@ Koishi Desktop 重启实例，于是形成「升级 → 重启 → 再升级」�
 | 图片消息多出一行空行 | `@satorijs/adapter-qq` < 4.13.0 会给纯媒体消息填 `content: " "`。重启实例让 market 把它升到 4.13+ 即可，本项目无需改动。 |
 | 网页已经结束回答，任务却报「没有读取到可回传的内容」 | 先看 `data/jobs/<id>/dom-probe.json`（扩展在失败时附带的页面结构快照：轮次数、角色节点、每张图的来源/尺寸/是否在用户气泡内/是否属于页面框架/是否被选中、最新轮次截断 HTML）。据此判断是回复还没渲染完、Markdown 容器选择器失配，还是 `h4[data-conversation-role="assistant"]` 已经改名。 |
 | 回复里少了图片，或者图片不对 | 只在最新 assistant 轮次内找图，所以先确认图确实渲染在该轮次里。任务目录的 `result-probe.json` 记录了每张图的 `picked`/`chrome`/`chromeReason`/`inReplyTurn`/`alt`：`chromeReason` 直接说明是**哪条规则**把哪张图判掉的（`ancestor:header` 是页面框架，`outside-main` 是会话不在 `<main>` 内），`alt` 含 `用户附件` 说明是**你自己发出去的参考图**。`turns` 为 `0` 说明 `[data-testid^="conversation-turn"]` 已失效，`assistantAnchor`、`userNodes`、`main` 能进一步说明选择器是否还认得出来。改完扩展必须在 `chrome://extensions` 手动重载。 |
-| 任务卡在「ChatGPT 已接收，正在生成回复」，最后报「未检测到本轮图片」 | 图片识别没找到图，扩展会一直等到 240 秒硬上限（这是刻意的：宁可等也不返回错图）。看 `dom-probe.json` 的 `images`：如果里面有一张尺寸正常的 `blob:` 图但 `picked:false`，问题在筛选规则，看同一行的 `chromeReason` 即可定位。 |
+| 任务卡在「ChatGPT 已接收，正在生成回复」，最后报「未检测到本轮图片」 | 图片识别没找到图，ChatGPT 扩展会等待本次任务截止时间（旧桥接兼容上限为 240 秒）。看 `dom-probe.json` 的 `images`：如果里面有一张尺寸正常的 `blob:` 图但 `picked:false`，问题在筛选规则，看同一行的 `chromeReason` 即可定位。 |
 | 网页已有文字或图片，但 QQ 很晚才收到 | 0.3.5 起查看任务目录 `timing.json` 的 `waitReason`：`generating` 为当前输入区仍显示停止生成；`image-loading` 为图片或另一张画廊未就绪；`busy-status` 为当前回复仍有生成状态；`settling` 为等待完整内容稳定。`firstTextAt`/`firstImageAt` 只记录首次检测到本轮可读内容，不等于整条回复已经结束；`firstIdleAt` 为首次满足结束候选条件。`maxPollGapMs` 记录提交确认后的最大检测间隔，供排查浏览器暂停或注入阻塞。最终 `result-probe.json.timing` 的 `readStartedAt`/`readFinishedAt`、`uploads[].startedAt`/`encodedAt`/`uploadedAt`、`resultPostedAt` 区分读取、图片编码/上传和回传；与该文件 `at`、`job.json` 的 `finishedAt`/`deliveredAt` 比较可定位桥接接收及 QQ 发送耗时。失败时查看 `dom-probe.json.timing`。时间单位为毫秒，记录按轮询采样，不是网页精确渲染时间。 |
 | 纯图片消息发不出去 | 空正文提交后如果发送按钮一直不解锁，扩展会在 5 秒后补**一个空格**再试一次。仍失败说明页面结构变了。 |
 | 输入框里留着上一次的草稿 | 只有与扩展自己记录的 `draft` 完全一致的草稿才会被自动清掉，其余内容一律不动并提示你手动清空。 |

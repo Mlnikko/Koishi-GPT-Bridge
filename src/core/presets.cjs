@@ -104,19 +104,20 @@ class Presets {
     } finally { if (descriptor !== undefined) fs.closeSync(descriptor); }
     return this.read(name);
   }
-  requireCreator(name, owner) {
+  requireCreator(name, owner, { allowManagement = false } = {}) {
     const preset = this.readFile(name);
+    if (allowManagement && validOwner(owner)) return preset;
     if (!preset.owner) throw Error('这是本地创建的公共模板，只能在本机编辑或删除；可以用新名称在 QQ 创建自己的预设');
     if (!validOwner(owner) || preset.owner !== owner) throw Error('只有创建者可以编辑或删除此公共预设；你仍可查看和选择');
     return preset;
   }
-  edit(name, prompt, owner) {
-    const preset = this.requireCreator(name, owner);
-    writeAtomic(path.join(this.dir, preset.name + '.md'), this.document(prompt, preset.owner));
+  edit(name, prompt, owner, options) {
+    const preset = this.requireCreator(name, owner, options);
+    writeAtomic(path.join(this.dir, preset.name + '.md'), this.document(prompt, preset.owner || owner));
     return this.read(preset.name);
   }
-  delete(name, owner) {
-    const preset = this.requireCreator(name, owner);
+  delete(name, owner, options) {
+    const preset = this.requireCreator(name, owner, options);
     fs.unlinkSync(path.join(this.dir, preset.name + '.md'));
   }
 }

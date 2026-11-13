@@ -136,7 +136,7 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
     plugin.apply({ intersect: filter => ({ middleware: fn => stages.push({ filter, fn }) }),
       setInterval: () => {}, on: (event, fn) => { if (event === 'dispose') disposes.push(fn); },
       logger: () => ({ info: () => {}, warn: () => {} }),
-    }, { allowedUsers: [owner], dataDir: root, webBridgePort: port, notifyProgress: false });
+    }, { allowedUsers: [owner], adminUsers: [owner], dataDir: root, webBridgePort: port, notifyProgress: false });
     console.log('验收记录：' + report); save();
     const waiting = Date.now();
     for (;;) {

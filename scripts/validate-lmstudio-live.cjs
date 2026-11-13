@@ -17,7 +17,7 @@ async function validate({ baseUrl = 'http://127.0.0.1:1234/v1', model = '', apiK
       intersect: filter => ({ middleware: fn => stages.push({ filter, fn }) }),
       setInterval: () => {}, on: (event, fn) => { if (event === 'dispose') disposes.push(fn); },
       logger: () => ({ info: () => {}, warn: () => {} }),
-    }, { allowedUsers: ['live-validation', 'preset-reader'], dataDir: root, webBridgePort: 0, notifyProgress: false,
+    }, { allowedUsers: ['live-validation', 'preset-reader'], adminUsers: ['live-validation'], dataDir: root, webBridgePort: 0, notifyProgress: false,
       lmStudioBaseUrl: baseUrl, lmStudioModel: model, lmStudioApiKey: apiKey, lmStudioMaxTokens: 512 });
     return {
       close: () => disposes.forEach(fn => fn()),
@@ -71,7 +71,7 @@ async function validate({ baseUrl = 'http://127.0.0.1:1234/v1', model = '', apiK
       app.close(); app = boot();
       assert.match(await app.dispatch(session(), '/preset'), /当前本地预设：测试角色/);
       assert.match(await app.dispatch(session(undefined, 'preset-reader'), '/preset show 测试角色'), /预设甲8427/);
-      assert.match(await app.dispatch(session(undefined, 'preset-reader'), '/preset edit 测试角色\n覆盖'), /只有创建者/);
+      assert.match(await app.dispatch(session(undefined, 'preset-reader'), '/preset edit 测试角色\n覆盖'), /需要开发 \/ 管理权限/);
       assert.match(await app.dispatch(session(undefined, 'preset-reader'), '/preset 测试角色'), /已选择本地预设/);
       assert.match(await app.dispatch(session(), '/preset edit 测试角色\n' + prompt('预设乙9316')), /已更新公共预设/);
       const second = await turn('现在的角色是什么？'); assert.match(second.reply, /预设乙9316/);
@@ -81,11 +81,11 @@ async function validate({ baseUrl = 'http://127.0.0.1:1234/v1', model = '', apiK
       assert.match(await app.dispatch(session(), '/new 新剧情测试'), /沿用本地预设：测试角色/);
       const third = await turn('开始新的故事。'); assert.match(third.reply, /预设乙9316/);
       assert.notEqual(third.sessionId, second.sessionId);
-      assert.match(await app.dispatch(session(undefined, 'preset-reader'), '/preset delete 测试角色'), /只有创建者/);
+      assert.match(await app.dispatch(session(undefined, 'preset-reader'), '/preset delete 测试角色'), /需要开发 \/ 管理权限/);
       assert.match(await app.dispatch(session(), '/preset delete 测试角色'), /已删除公共预设/);
       evidence.passed = true;
       evidence.publicPresetCRUD = true;
-      console.log('真实公共预设验证通过：QQ 创建、公共选择、创建者编辑/删除权限、重启保存、系统提示词、任务快照和 /new 继承。QQ 回传使用模拟发送。');
+      console.log('真实公共预设验证通过：管理账号创建/编辑/删除、普通用户查看/选择及写入拒绝、重启保存、系统提示词、任务快照和 /new 继承。QQ 回传使用模拟发送。');
       return evidence;
     }
     if (vision) {

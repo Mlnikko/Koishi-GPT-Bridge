@@ -25,6 +25,8 @@ function fixture(t) {
 test('Koishi schema requires a deliberate private allowlist and preserves dynamic limit defaults', () => {
   for (const allowedUsers of [undefined, [], [''], ['  ']]) assert.throws(() => plugin.Config({ allowedUsers }));
   const config = normalizeConfig(plugin.Config({ allowedUsers: ['alice'], maxInputImages: 6, sendTimeoutMs: 90000 }), '/tmp/bridge');
+  assert.equal(config.commandPermissions, true);
+  assert.deepEqual(config.adminUsers, []);
   assert.equal(config.groupChat, false);
   assert.equal(config.notifyProgress, true);
   assert.equal(config.lmStudioHistoryImages, 6);

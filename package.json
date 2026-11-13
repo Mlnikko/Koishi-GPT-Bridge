@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-chatgpt-bridge",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图和改图、原生技能及多话题管理。",
   "main": "src/index.cjs",
   "author": "Mlnikko",
@@ -49,6 +49,9 @@
     "browser-extension/providers/deepseek/page.js",
     "browser-extension/providers/deepseek/worker.js",
     "docs/deepseek.md",
+    "docs/group-friend.md",
+    "docs/command-permissions.md",
+    "docs/commands.md",
     "docs/release-readiness.md"
   ],
   "bin": {

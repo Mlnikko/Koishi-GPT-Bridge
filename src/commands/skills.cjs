@@ -1,8 +1,8 @@
 'use strict';
 const { splitText } = require('../lib/reply.cjs');
 const { modeOf, contextOf, modeLabel } = require('../core/modes.cjs');
-function registerSkills({ command, manage, chats, skills, busy, maxTextChars }) {
-  command('/skill [名称:text]', '技能库；list/show 查看，名称选择，off 关闭').action(manage((owner, chat, value, defaultName) => {
+function registerSkills({ command, manage, chats, skills, busy, maxTextChars, permissions }) {
+  command('/skill [名称:text]', '技能库；list/show 查看，名称选择，off 关闭').action(manage((owner, chat, value, defaultName, _author, session) => {
     const current = chats.current(owner, chat);
     const skillMode = modeOf(current) === 'local' ? 'local' : 'work';
     const selected = contextOf(current, skillMode).skill;
@@ -13,7 +13,9 @@ function registerSkills({ command, manage, chats, skills, busy, maxTextChars }) 
     if (!value || action === 'list') {
       if (argument && !/^[1-9]\d{0,3}$/.test(argument)) throw Error('用法：/skill list [页码]');
       const page = Number(argument || 1), library = skills.list();
-      const heading = label + `\n/skill 名称 选择；/skill show 名称 查看；/skill off 关闭。\n`
+      const heading = label + (permissions.shared(session) && !permissions.canManage(session)
+        ? '\n/skill show 名称 查看；共享会话的技能由开发/管理账号选择。\n'
+        : '\n/skill 名称 选择；/skill show 名称 查看；/skill off 关闭。\n')
         + (library.invalid.length ? `另有 ${library.invalid.length} 个无效技能：${library.invalid.slice(0, 3).join('、')}；show 可查看错误。\n` : '');
       const pages = splitText(library.skills.map(s => `${s.name}：${s.description.slice(0, 80)}`).join('\n') || '暂无可用技能，请在本机技能库添加 SKILL.md。',
         Math.max(16, maxTextChars - heading.length - 100));
@@ -37,10 +39,10 @@ function registerSkills({ command, manage, chats, skills, busy, maxTextChars }) 
         + (page < pages.length ? `\n/skill show --page ${page + 1} ${skill.name} 查看下一页。` : '');
     }
     if (action === 'off' && argument) throw Error('用法：/skill off');
-    if (current && busy(current.id)) throw Error('当前会话正在处理任务，请等待完成或用 /stop 停止后再切换技能');
+    if (current && busy(current.id)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换技能');
     if (action === 'off') {
       if (current) chats.setSkill(current.id, owner, chat, undefined);
-      return '当前会话后续消息不再选择技能。历史内容仍保留；需要空白上下文时请 /new。';
+      return '当前会话后续消息不再选择技能。历史内容仍保留；需要空白上下文时请 /chat new。';
     }
     const skill = skills.read(value.replace(/^@/, '').replace(/[ \t]+/g, '-'));
     const s = current || chats.ensure(owner, chat, defaultName);

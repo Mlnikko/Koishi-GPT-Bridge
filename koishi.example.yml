@@ -14,7 +14,16 @@ plugins:
 
     # 以下均为可选，不写即使用默认值。
 
-    # 新话题的网页后台，chatgpt、gemini 或 deepseek；已有话题用 /provider 切换。
+    # 命令权限分级，默认 true。普通用户可聊天、管理个人话题、使用技能/模板/预设。
+    # 后台/具体模型/推理档位、公共库维护与群共享会话的管理操作只向下面账号开放。
+    # 设为 false 恢复旧版开放命令；公共资源仍沿用创建者编辑/删除限制。
+    # commandPermissions: true
+    # 开发/管理账号，默认 []（不授予任何账号管理权限），不支持 *。
+    # 私聊仍须符合 allowedUsers；私聊/不同群的 openid 可能不同，需分别填写。
+    # adminUsers: ['替换为开发或管理账号的 openid']
+    # 完整命令权限表见 docs/command-permissions.md。
+
+    # 新话题的网页后台，chatgpt、gemini 或 deepseek；已有话题由管理账号用 /admin provider 切换。
     # defaultWebProvider: chatgpt
 
     # 新安装默认 <实例>/data/codex-image-local；相对路径从 koishi.yml 所在目录解析。
@@ -23,12 +32,37 @@ plugins:
 
     # 群聊支持。默认 false，即群聊完全不响应（保持历史行为）。
     # 设为 true 后，群里任何成员 @ 机器人即可使用，回复直接发到群里，群成员均可见。
-    # 群里的 @ 是硬性前提：Koishi 不会把未被 @ 的群消息交给本插件。
+    # 普通群聊入口要求 @；下方群友模式可单独接收全量群消息。
     # 注意：一旦开启，群里任何人都能消耗你账号的 ChatGPT 网页额度。
     # groupChat: true
 
+    # 群内共享会话。默认 false，各成员在同一群里使用各自的会话。
+    # true 时，同群成员共享当前话题、上下文、模型/技能/模板等设置，/chat new、/chat、/task stop 对全群生效。
+    # 分级开启时，/chat new、/chat use 编号、/task stop 和共享设置修改需要管理权限。
+    # 不同群、不同机器人账号和私聊保持独立；通知偏好仍按个人保存。
+    # 切换时分别保留个人和共享会话，再切回可继续原有话题；不改变下方群友模式的记忆。
+    # groupChatShared: true
+
+    # 群友模式：指定群共享最近文本记忆，@ 时回复，也可随机插话。
+    # 独立于 groupChat，默认 [] 关闭；填写适配器 channelId / 群 openid，不支持 *。
+    # 需 QQ 开启“接收所有消息”，并使用支持 GROUP_MESSAGE_CREATE 的适配器。
+    # 已核对 @satorijs/adapter-qq 4.14.1 的全量消息与管理员角色处理。
+    # groupFriendGroups: ['替换为群 openid']
+    # 群主/管理员可管理；另可显式指定管理员 openid。不要填 *。
+    # groupFriendAdmins: ['替换为管理员 openid']
+    # 默认跟随 defaultWebProvider，也可选择 lmstudio（使用 lmStudioModel）。
+    # groupFriendProvider: chatgpt
+    # groupFriendProbability: 0.02
+    # groupFriendCooldownMs: 60000
+    # groupFriendHourlyLimit: 10
+    # groupFriendHistoryMessages: 100
+    # groupFriendHistoryHours: 24
+    # groupFriendContextChars: 10000
+    # 群内 @ 机器人 /groupfriend 查看状态；管理员可 on/off/clear/provider 后台。
+    # 完整行为、消息范围与清空说明见 docs/group-friend.md。
+
     # 是否默认发送接收确认和进度提醒。默认 true；false 表示只发最终回复或失败原因。
-    # 用户可用 /logs on|off 覆盖，按用户和聊天位置保存。
+    # 用户可用 /notify on|off 覆盖，按用户和聊天位置保存。
     # notifyProgress: false
 
     # 技能库。默认 dataDir/skills；首次创建默认目录时安装文本整理与人像技能示例。
@@ -39,7 +73,7 @@ plugins:
     # skillsDir: /绝对路径/skills
 
     # 本机 LM Studio。在 QQ 发 /mode 本地 启用，/mode 聊天 或 /mode 工作 切回。
-    # /model 查看可用模型，/model 编号 选择。
+    # /admin model 查看可用模型，/admin model 编号 选择。
     # 默认地址如下，仅接受本机回环地址。一个聊天模型时可不指定模型编号。
     # lmStudioBaseUrl: http://127.0.0.1:1234/v1
     # lmStudioModel: google/gemma-4-31b
@@ -73,7 +107,7 @@ plugins:
     # maxInputBytes: 10485760
 
     # 等待网页回复的超时上限（毫秒）。默认 5 分钟。
-    # 实际还受 QQ 回复窗口约束：收消息后约 270 秒进入停止流程，预留反馈时间。
+    # 超过 QQ 回复窗口时仍收集完整结果，完成后可用 /task retry 取回。
     # replyTimeoutMs: 300000
 
     # 每次 QQ 发送的确认超时（毫秒），默认 20 秒。超时不自动重复发送。

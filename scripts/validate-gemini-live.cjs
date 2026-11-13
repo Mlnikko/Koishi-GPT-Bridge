@@ -53,7 +53,7 @@ async function validate({root,port=5149,prepare=false}={}){
  }
  try{
   plugin.apply({intersect:filter=>({middleware:fn=>stages.push({filter,fn})}),setInterval(){},on:(event,fn)=>{if(event==='dispose')disposes.push(fn);},logger:()=>({info(){},warn(){}})},
-   {allowedUsers:[owner],dataDir:root,webBridgePort:port,notifyProgress:false,defaultWebProvider:'gemini'});
+   {allowedUsers:[owner],adminUsers:[owner],dataDir:root,webBridgePort:port,notifyProgress:false,defaultWebProvider:'gemini'});
   save();console.log('等待真实扩展连接；验收记录：'+path.join(root,'validation.json'));
   const token=fs.readFileSync(path.join(root,'web-bridge-token'),'utf8').trim();
   const started=Date.now();
