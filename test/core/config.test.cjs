@@ -10,6 +10,39 @@ test('configuration normalizes defaults and deduplicates user IDs', () => {
   assert.equal(config.replyTimeoutMs, 300000);
   assert.equal(config.sendTimeoutMs, 20000);
   assert.equal(config.mediaSendTimeoutMs, 60000);
+  assert.equal(config.groupChatShared, false);
+  assert.equal(config.commandPermissions, true);
+  assert.deepEqual(config.adminUsers, []);
+  assert.deepEqual(config.groupFriendGroups, []);
+  assert.equal(config.groupFriendProbability, 0.02);
+  assert.equal(config.groupFriendContextChars, 10000);
+});
+
+test('group conversation sharing accepts explicit boolean settings', () => {
+  for (const groupChatShared of [true, false])
+    assert.equal(normalizeConfig({ allowedUsers: ['alice'], groupChatShared }, '/tmp/bridge').groupChatShared, groupChatShared);
+});
+
+test('command permissions require explicit management accounts and a boolean switch', () => {
+  const config = normalizeConfig({ allowedUsers: ['*'], adminUsers: [' alice ', 'alice', 'bob'], commandPermissions: false }, '/tmp/bridge');
+  assert.deepEqual(config.adminUsers, ['alice', 'bob']);
+  assert.equal(config.commandPermissions, false);
+  for (const bad of [{ adminUsers: '*' }, { adminUsers: ['*'] }, { adminUsers: [' * '] },
+    { adminUsers: [1] }, { adminUsers: [''] }, { commandPermissions: 'false' }, { commandPermissions: 0 }])
+    assert.throws(() => normalizeConfig({ allowedUsers: ['*'], ...bad }, '/tmp/bridge'));
+});
+
+test('group friend configuration requires explicit groups and admins and bounded policy values', () => {
+  const base = { allowedUsers: ['alice'] };
+  const normalized = normalizeConfig({ ...base, groupFriendGroups: [' g ', 'g'], defaultWebProvider: 'deepseek' }, '/tmp/bridge');
+  assert.deepEqual(normalized.groupFriendGroups, ['g']);
+  assert.equal(normalized.groupFriendProvider, 'deepseek');
+  for (const bad of [{ groupFriendGroups: '*' }, { groupFriendGroups: ['*'] }, { groupFriendGroups: [''] },
+    { groupFriendAdmins: [' * '] }, { groupFriendAdmins: [1] }, { groupFriendProbability: -1 },
+    { groupFriendProbability: 1.1 }, { groupFriendProbability: NaN }, { groupFriendHourlyLimit: -1 },
+    { groupFriendCooldownMs: -1 }, { groupFriendHistoryMessages: 0 }, { groupFriendHistoryHours: 0 },
+    { groupFriendContextChars: 999 }, { groupFriendProvider: 'unknown' }])
+    assert.throws(() => normalizeConfig({ ...base, ...bad }, '/tmp/bridge'));
 });
 
 test('media confirmation has a separate configurable budget and follows a longer text budget by default',()=>{
@@ -19,7 +52,7 @@ test('media confirmation has a separate configurable budget and follows a longer
 
 test('malformed access, timing, port and retention settings fail immediately', () => {
   for (const bad of [{ allowedUsers: '*' }, { allowedUsers: [1] }, { allowedUsers: [''] },
-    { groupChat: 'false' }, { notifyProgress: 'false' }, { dataDir: {} }, { dataDir: '' },
+    { groupChat: 'false' }, { groupChatShared: 'false' }, { groupChatShared: 1 }, { notifyProgress: 'false' }, { dataDir: {} }, { dataDir: '' },
     { skillsDir: {} }, { skillsDir: '' }, { skillsDir: 'bad\x00path' },
     { webBridgePort: -1 }, { webBridgePort: 65536 }, { webBridgePort: 1.5 },
     { sendTimeoutMs: 2147483648 }, { mediaSendTimeoutMs: 0 }, { mediaSendTimeoutMs: NaN },

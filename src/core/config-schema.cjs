@@ -10,22 +10,44 @@ const Config = Schema.intersect([
       .description('允许私聊调用的 QQ openid。填写 * 表示允许所有私聊用户。'),
     groupChat: Schema.boolean().default(false)
       .description('响应群成员 @ 机器人的消息。开启后群内任何成员均可使用，不受私聊白名单限制。'),
-    notifyProgress: Schema.boolean().default(true).description('默认发送任务进度；用户可通过 /logs 单独设置。'),
+    groupChatShared: Schema.boolean().default(false)
+      .description('群内共享会话：开启后，同群成员共用当前话题、上下文和会话设置；关闭时各成员独立。私聊与群友记忆不受影响。'),
+    notifyProgress: Schema.boolean().default(true).description('默认发送任务进度；用户可通过 /notify 单独设置。'),
   }).description('使用权限与通知'),
+  Schema.object({
+    commandPermissions: Schema.boolean().default(true)
+      .description('启用命令权限分级。普通用户使用日常功能，开发/管理账号可维护资源、选择后台和模型、管理群共享会话；关闭恢复旧版开放模式。'),
+    adminUsers: Schema.array(Schema.string().pattern(/\S/)).default([])
+      .description('开发/管理账号的 QQ openid，不支持 *。空数组不授予全局管理权限；私聊仍须符合 allowedUsers。群聊与私聊的 openid 可能不同，需分别配置。'),
+  }).description('命令权限'),
+  Schema.object({
+    groupFriendGroups: Schema.array(Schema.string().pattern(/\S/)).default([])
+      .description('启用群友模式的群 channelId / openid，空数组关闭。不支持 *；独立于 groupChat。需 QQ 开启全量消息并使用支持的适配器。'),
+    groupFriendAdmins: Schema.array(Schema.string().pattern(/\S/)).default([])
+      .description('可管理群友模式的用户 openid；群主和群管理员也可管理，不支持 *。'),
+    groupFriendProvider: Schema.union(['chatgpt', 'gemini', 'deepseek', 'lmstudio'])
+      .description('群友默认后台；留空跟随 defaultWebProvider。本地后台使用 lmStudioModel。'),
+    groupFriendProbability: Schema.number().min(0).max(1).default(0.02).description('普通群消息随机回复概率；0 只在 @ 时回复。'),
+    groupFriendCooldownMs: integer(0, 2147483647).default(60000).description('随机插话冷却时间（毫秒）。'),
+    groupFriendHourlyLimit: integer(0, 1000).default(10).description('每群每小时随机回复任务上限；0 禁止随机回复。'),
+    groupFriendHistoryMessages: integer(1, 1000).default(100).description('每群最近消息保留条数，含机器人已发送的回答。'),
+    groupFriendHistoryHours: integer(1, 720).default(24).description('群消息保留小时数，过期消息不再进入上下文。'),
+    groupFriendContextChars: integer(1000, 64000).default(10000).description('群友提示词总字符预算；本地后台同时受 lmStudioHistoryChars 限制。'),
+  }).description('群友模式'),
   Schema.object({
     dataDir: Schema.string().description('数据目录，可留空。新安装默认使用 Koishi 实例的 data/codex-image-local；相对路径从实例目录解析。'),
     skillsDir: Schema.string().description('外部技能库，可留空。指定时目录须已存在，仅读取 SKILL.md；相对路径从实例目录解析。'),
     retentionDays: integer(0).default(0).description('已结束任务保留天数；0 表示永久保留。会话历史另行保存。'),
   }).description('本机数据'),
   Schema.object({
-    defaultWebProvider: Schema.union(Object.keys(WEB_PROVIDERS)).default('chatgpt').description('新话题的默认网页后台；已有话题使用 /provider 切换。'),
+    defaultWebProvider: Schema.union(Object.keys(WEB_PROVIDERS)).default('chatgpt').description('新话题的默认网页后台；已有话题使用 /admin provider 切换。'),
     webBridgePort: integer(0, 65535).default(5141).description('浏览器桥接端口。只监听 127.0.0.1，须与扩展配置一致；0 为系统分配，先启动实例再生成扩展。'),
-    replyTimeoutMs: integer(1, 2147483647).default(300000).description('模型回复超时（毫秒）；QQ 回复窗口仍会限制实际等待时间。'),
+    replyTimeoutMs: integer(1, 2147483647).default(300000).description('模型处理和结果收集超时（毫秒）；QQ 回复窗口过期后，完整结果保留供 /task retry 取回。'),
   }).description('网页桥接（ChatGPT / Gemini / DeepSeek）'),
   Schema.object({
     lmStudioBaseUrl: Schema.string().default('http://127.0.0.1:1234/v1').description('LM Studio 本机 HTTP 服务，只接受回环地址和 /v1 路径。'),
     lmStudioApiKey: Schema.string().role('secret').description('LM Studio 认证令牌；未启用认证时留空。'),
-    lmStudioModel: Schema.string().description('默认模型编号；留空时可在 QQ 使用 /model 选择。'),
+    lmStudioModel: Schema.string().description('默认模型编号；留空时可在 QQ 使用 /admin model 选择。'),
     lmStudioMaxTokens: integer(1, 32768).default(2048).description('单次回复最大 token 数。'),
     lmStudioHistoryTurns: integer(1, 100).default(20).description('最多保留多少轮问答。'),
     lmStudioHistoryChars: integer(1500, 256000).default(12000).description('历史、预设、技能和本次消息的字符预算。'),

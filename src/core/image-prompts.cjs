@@ -184,19 +184,20 @@ class ImagePrompts {
     } finally { if (descriptor !== undefined) fs.closeSync(descriptor); }
     return this.read(name);
   }
-  requireCreator(name, owner) {
+  requireCreator(name, owner, { allowManagement = false } = {}) {
     const template = this.readFile(name);
+    if (allowManagement && validOwner(owner)) return template;
     if (!template.owner) throw Error('这是本地创建的公共模板，只能在本机编辑或删除；可以用新名称在 QQ 创建自己的模板');
     if (!validOwner(owner) || template.owner !== owner) throw Error('只有创建者可以编辑或删除此公共图片模板；你仍可查看和选择');
     return template;
   }
-  edit(name, template, owner) {
-    const original = this.requireCreator(name, owner);
-    writeAtomic(path.join(this.dir, original.name + '.md'), this.document(template, original.owner));
+  edit(name, template, owner, options) {
+    const original = this.requireCreator(name, owner, options);
+    writeAtomic(path.join(this.dir, original.name + '.md'), this.document(template, original.owner || owner));
     return this.read(original.name);
   }
-  delete(name, owner) {
-    const template = this.requireCreator(name, owner);
+  delete(name, owner, options) {
+    const template = this.requireCreator(name, owner, options);
     fs.unlinkSync(path.join(this.dir, template.name + '.md'));
   }
   render(name, request) { return validateImagePrompt({ ...this.read(name), request }); }

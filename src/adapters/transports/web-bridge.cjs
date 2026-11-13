@@ -14,8 +14,7 @@ const { writeJson } = require('../../lib/state.cjs');
 
 const PROTOCOL_VERSION = 2;
 const JSON_BODY_LIMIT = 2 * 1024 * 1024;
-// A text answer can stream for a while; the extension stops waiting on its own
-// long before this, so the bridge budget is a backstop rather than the main gate.
+// One budget covers page preparation, generation and collecting every asset.
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 
 const PHASES = {
@@ -111,6 +110,7 @@ class WebBridge {
     const p=this.pending;
     if(!p)return null;
     return {id:p.requestId,provider:siteOf(p.job).id,text:submissionText(p.job.input),mode:modeOf(p.job),threadId:p.threadId||'',cancelled:!!p.cancelled,
+      deadlineAt:p.deadlineAt,
       // A native @ mention loads the skill already installed in ChatGPT. Never
       // put the local instruction snapshot into the webpage's user message.
       ...(p.job.skill ? {skill:{name:p.job.skill.name}} : {}),
@@ -277,7 +277,7 @@ class WebBridge {
       let done=false,timer,grace;
       const cancel=reason=>{if(done||p.cancelled)return;p.cancelled=reason;grace=setTimeout(()=>p.finish(reason),15000);onProgress('正在请求网页停止生成');};
       const abort=()=>cancel(error('cancelled','任务已取消；网页生成是否停止取决于浏览器连接状态'));
-      const p={job,requestId,threadId,onThread,onProgress,assets:new Map(),finish:(err,segments)=>{
+      const p={job,requestId,threadId,onThread,onProgress,deadlineAt:Date.now()+timeoutMs,assets:new Map(),finish:(err,segments)=>{
         if(done)return;done=true;clearTimeout(timer);clearTimeout(grace);signal?.removeEventListener('abort',abort);
         if(this.pending===p)this.pending=null;
         if(err){

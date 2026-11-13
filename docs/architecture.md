@@ -39,7 +39,7 @@ flowchart LR
 | platform | `qq` | 授权、用户身份、消息转换、发送与回复期限 |
 | legacy backend | `web` / `lmstudio` | 旧配置与记录兼容字段，不用于新增供应商编号 |
 
-`chat` 默认使用 `chatgpt`，可用 `/provider gemini`、`/provider deepseek` 或 `defaultWebProvider` 选择其他网页；`work` 固定使用 `chatgpt`，`local` 默认使用 `lmstudio`。
+`chat` 默认使用 `chatgpt`，可用 `/admin provider gemini`、`/admin provider deepseek` 或 `defaultWebProvider` 选择其他网页；`work` 固定使用 `chatgpt`，`local` 默认使用 `lmstudio`。
 注册表按明确的 provider ID 路由；缺少字段的旧记录才推断默认值。未知 ID 或不支持的模式直接失败。
 能力声明控制图片输入、图片生成、推理设置、原生/本地技能和预设；具体实现仍须二次校验，
 例如 LM Studio 的具体模型是否支持视觉。
@@ -94,21 +94,29 @@ test/                          契约、行为回归、跨模块集成
 | 平台适配器 | `accepts / owner / read / generationDeadline / expiredMessage / isFresh / assertFresh / render / send` |
 | `app/engines.cjs` | 校验话题、冻结的 mode/provider 和总期限；调用供应商，不判断具体网页或平台 |
 | `app/delivery.cjs` | 按聊天串行回传、持久化游标、关闭后停止、显式重发；平台负责媒体编码和确认 |
+| `core/group-memory.cjs` | 按平台、机器人账号和群保存有界消息、去重记录、群设置和随机限频；构造上下文快照 |
+| `app/group-friend.cjs` | 指定群采集、管理员命令、随机触发、群内生成/发送互斥及过期任务保护 |
 | `adapters/providers/chatgpt.cjs` | 绑定 thread、失效解绑、明确未提交时仅恢复一次；复用原期限 |
 | `adapters/providers/gemini.cjs` | Gemini 独立会话绑定、能力声明，复用网页传输；仅明确未提交的失效会话恢复一次 |
 | `adapters/providers/deepseek.cjs` | DeepSeek 独立会话、图片问答；模板请求作为文字提交，原样回传网页答复 |
-| `adapters/platforms/qq.cjs` | 原有白名单/@门槛、270 秒生成预算、298 秒发送窗口和 QQ 确认规则 |
+| `adapters/platforms/qq.cjs` | 原有白名单/@门槛、270 秒提交窗口、298 秒发送窗口和 QQ 确认规则 |
 
 任务输入和结果使用有序片段，媒体保留本地资产引用；供应商不调用机器人发送接口，平台不读取网页 DOM。
 `run()` 收到 `signal`、`remaining()`、`onProgress()`、`onThread()` 和当前话题。
 结果持久化和跨重启恢复仍遵循原有收据规则。
+
+群友模式是独立于 `mode` 的参与策略。入口在普通 @ 过滤之外允许配置群进入采集；普通命令仍要求 @，沿用实际操作者身份。群友任务带 `groupFriend` 快照元数据，复用同一个队列，使用独立上下文预算，不绑定个人 `Conversations`。网页任务每次新建远端会话；LM Studio 不读写个人历史。发送前检查群记忆 epoch，确认送达后逐段写回共享记忆；清空、关闭或换后台会变更 epoch 并取消旧生成。随机任务没有进度通知，且不填充已经忙碌的全局队列。
+
+普通群聊通过 `groupChatShared` 选择会话范围，默认仍按成员隔离。开启后，`app/session-scope.cjs` 按平台、机器人账号和群生成共享 owner，`Conversations`、任务队列及供应商历史使用同一范围，话题切换、模式设置与任务管理同步到全群。通知偏好和公共模板、预设的作者权限继续使用真实用户 owner；群友任务仍使用独立群记忆。个人与共享记录分别保存，切换配置不会迁移或合并历史。
+
+命令角色与参数权限由 `core/command-permissions.cjs` 统一定义。注册表拒绝没有角色声明的新命令，在执行、创建会话或请求服务前检查权限，并从同一策略生成按身份过滤的帮助。混合命令按子操作检查；共享群会话的变更提高到管理权限。群友入口单独应用全局管理账号与本群角色，普通状态查询不触发后台连接探测。公共库的管理覆盖仅向已认证的管理账号传递，普通账号和开放模式继续遵守原创建者限制。
 
 ## 兼容边界
 
 - npm 包名、插件名、命令、配置项、默认路由和桥接协议 v2 保持不变。
 - 新入队任务保存 `provider`，防止排队期间切换供应商后执行到另一个后台；旧记录只读推断。
 - `contexts.chat/work/local`、ChatGPT `webThreadId`、本地历史、QQ owner 和配对令牌沿用原格式。
-- Gemini / DeepSeek 会话号保存在 `contexts.chat.providers.<provider>.threadId`；ChatGPT 的 `webThreadId` 原位保留。`providerContextOf()` 隔离设置，`/new` 清除各后台远端编号但继承选择与设置。
+- Gemini / DeepSeek 会话号保存在 `contexts.chat.providers.<provider>.threadId`；ChatGPT 的 `webThreadId` 原位保留。`providerContextOf()` 隔离设置，`/chat new` 清除各后台远端编号但继承选择与设置。
 - 浏览器旧任务缺少 provider 时仍按 ChatGPT 恢复；明确的未知供应商失败，不回退到 ChatGPT。
 - ZIP、控制台导出、CLI 安装共用 `lib/extension-files.cjs` 白名单，包含嵌套供应商脚本，不包含开发机器配置。
 - 重构后的扩展需要重新导出并重载，不能只复制根目录的几个脚本。

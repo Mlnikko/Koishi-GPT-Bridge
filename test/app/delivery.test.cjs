@@ -40,6 +40,25 @@ test('unsupported MIME and invalid asset indices cannot resolve a result path',(
   assert.throws(()=>replyAssetPath('/unused',index,'image/png'),err=>err.code==='image_invalid');
 });
 
+test('two collected images survive QQ expiry and retry sends both using a fresh message window',async t=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+ const {visionPng}=require('../../scripts/vision-fixture.cjs');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'late-multi-reply-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ for(const index of [0,1])fs.writeFileSync(path.join(root,`result-${index}.png`),visionPng());
+ const delivery=setup(),current={...job('late-images'),dir:root,
+  output:[{type:'image',asset:0},{type:'image',asset:1}]};
+ const sent=[],session={platform:'qq',timestamp:Date.now()-310000,send:async text=>{sent.push(text);return ['ok'];}};
+ const failure=await delivery.deliver(current,session);
+ assert.match(failure,/回复窗口已过期/);assert.equal(sent.length,0);
+ assert.equal(current.status,'ready');assert.equal(current.delivery,'failed');
+ assert.equal(current.deliveryPlan.length,2);
+ session.timestamp=Date.now();
+ assert.equal(await delivery.deliver(current,session),undefined);
+ assert.equal(current.delivery,'sent');assert.equal(current.deliveryCursor,2);
+ assert.equal(sent.length,2);assert.ok(sent.every(message=>message.startsWith('<img')));
+});
+
 test('reply segments keep channel order while another channel can send independently',async()=>{
  const delivery=setup(),events=[];let release;
  const blocked=new Promise(resolve=>{release=resolve;});

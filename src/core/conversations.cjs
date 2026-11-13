@@ -100,7 +100,7 @@ class Conversations {
   }
   ensure(owner, chat, name) { return this.current(owner, chat) || this.create(owner, chat, name); }
   create(owner, chat, name, options = {}) {
-    if (this.list(owner, chat).length >= 20) throw Error('最多保留 20 个打开的会话，请先用「/close 编号」关闭不需要的会话');
+    if (this.list(owner, chat).length >= 20) throw Error('最多保留 20 个打开的会话，请先用「/chat close 编号」关闭不需要的会话');
     const settings = options.from ? inheritedSettings(options.from) : {
       mode: options.mode ? normalizeMode(options.mode) : modeOf(options), contexts: {}, imagePrompt: options.imagePrompt,
     };
@@ -148,7 +148,7 @@ class Conversations {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
     if (modeOf(s) === 'local') throw Error('本地模型使用自己的推理设置');
     const provider = contextOf(s).provider;
-    if (provider && provider !== 'chatgpt') throw Error(webProvider(provider).label + ' 使用网页当前模式，不支持 /reasoning');
+    if (provider && provider !== 'chatgpt') throw Error(webProvider(provider).label + ' 使用网页当前模式，不支持 /admin reasoning');
     const level = normalizeReasoning(value, modeOf(s));
     return this.updateContext(id, owner, chat, modeOf(s), context => {
       if (level === 'default') delete context.reasoningEffort;

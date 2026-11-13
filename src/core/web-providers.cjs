@@ -14,7 +14,7 @@ function webProvider(value = 'chatgpt') {
 }
 function normalizeWebProvider(value) {
   const id = String(value || '').trim().toLowerCase();
-  if (!Object.hasOwn(WEB_PROVIDERS, id)) throw Error('用法：' + Object.keys(WEB_PROVIDERS).map(id => '/provider ' + id).join(' 或 '));
+  if (!Object.hasOwn(WEB_PROVIDERS, id)) throw Error('用法：' + Object.keys(WEB_PROVIDERS).map(id => '/admin provider ' + id).join(' 或 '));
   return id;
 }
 module.exports = { WEB_PROVIDERS, webProvider, normalizeWebProvider };

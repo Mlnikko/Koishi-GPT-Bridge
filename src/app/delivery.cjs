@@ -14,7 +14,7 @@ class Delivery {
     return this.platforms.forSession(session).send(session, content, timeoutMs);
   }
 
-  async deliver(job, session, { beforeSend } = {}) {
+  async deliver(job, session, { beforeSend, beforePart, onPart } = {}) {
     if (this.locks.has(job.id)) return '正在发送，请稍候';
     if (job.status !== 'ready') return this.status(job);
     const platform = this.platforms.forSession(session);
@@ -33,16 +33,18 @@ class Delivery {
       if (beforeSend) await beforeSend;
       for (let index = job.deliveryCursor || 0; index < messages.length; index++) {
         if (this.closed) throw Error('桥接服务正在关闭，未继续发送');
+        if (beforePart) beforePart(job);
         platform.assertFresh(session);
         const item = messages[index];
         await this.send(session, await platform.render(item, job, session),
           item.type === 'image' ? this.mediaSendTimeoutMs : this.sendTimeoutMs);
         job.deliveryCursor = index + 1; this.save(job);
+        if (onPart) await onPart(job, item, index);
       }
       job.delivery = 'sent'; job.deliveredAt = Date.now(); delete job.deliveryError; this.save(job);
     } catch (err) {
       job.delivery = 'failed'; job.deliveryError = safeReason(err.message).slice(0, 300); this.save(job);
-      return `任务 ${job.id} 的回复已取回，但 ${platform.label} 发送失败：${textMessage(job.deliveryError)}\n已确认 ${job.deliveryCursor || 0} 段；可发送「/retry ${job.id}」继续，未确认的一段可能重复。`;
+      return `任务 ${job.id} 的回复已取回，但 ${platform.label} 发送失败：${textMessage(job.deliveryError)}\n已确认 ${job.deliveryCursor || 0} 段；可发送「/task retry ${job.id}」继续，未确认的一段可能重复。`;
     } finally {
       // An early persistence failure must not let the next reply overtake the
       // preceding channel delivery when this task's tail is released.

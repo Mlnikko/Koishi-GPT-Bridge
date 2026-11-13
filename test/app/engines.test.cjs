@@ -112,9 +112,22 @@ for (const elapsed of [16000, 280000]) test('recovery shares the original reply 
     assert.equal(f.calls.length, 1);
   } else {
     await f.run();
-    assert.equal(f.calls[0].options.timeoutMs, 270000);
-    assert.equal(f.calls[1].options.timeoutMs, 270000 - elapsed);
+    assert.equal(f.calls[0].options.timeoutMs, 300000);
+    assert.equal(f.calls[1].options.timeoutMs, 300000 - elapsed);
   }
+});
+
+test('a fresh submission keeps its collection budget when the QQ reply window expires', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const output = [{ type: 'image', asset: 0 }, { type: 'image', asset: 1 }];
+  const f = setup(t, { timestamp: now - 260000, run: ({ options }) => {
+    assert.equal(options.timeoutMs, 300000);
+    now += 50000;
+    return output;
+  } });
+  assert.equal(await f.run(), output);
+  assert.equal(f.calls.length, 1);
 });
 
 test('recovery also respects a configured timeout shorter than the QQ reply window', async t => {

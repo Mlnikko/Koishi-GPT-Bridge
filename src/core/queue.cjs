@@ -31,9 +31,9 @@ function moveFile(source, destination) {
 }
 
 class JobQueue {
-  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, historyCacheSize = 32 } = {}) {
+  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, maxGroupChars = 10000, historyCacheSize = 32 } = {}) {
     this.root = root; this.runner = runner; this.onChange = onChange;
-    this.maxImages = maxImages; this.maxChars = maxChars;
+    this.maxImages = maxImages; this.maxChars = maxChars; this.maxGroupChars = maxGroupChars;
     this.jobs = []; this.active = null; this.closed = false;
     this.byId = new Map(); this.byMessage = new Map(); this.latest = new Map(); this.pendingJobs = new Set();
     this.store = new JobStore(root, { cacheSize: historyCacheSize });
@@ -53,9 +53,9 @@ class JobQueue {
           j.finishedAt = Date.now(); this.save(j); Object.assign(metadata, this.store.metadata(j));
         } else if (metadata.status === 'ready' && metadata.delivery === 'sending') {
           // Sending and waiting deliveries have no live lock after a restart.
-          // Keep their cursor, permit /retry and allow normal retention again.
+          // Keep their cursor, permit /task retry and allow normal retention again.
           const j = this.store.get(metadata);
-          j.delivery = 'failed'; j.deliveryError = '服务重启，未确认片段的送达状态不确定；可用 /retry 继续';
+          j.delivery = 'failed'; j.deliveryError = '服务重启，未确认片段的送达状态不确定；可用 /task retry 继续';
           this.save(j); Object.assign(metadata, this.store.metadata(j));
         }
         this.jobs.push(metadata);
@@ -90,7 +90,7 @@ class JobQueue {
   }
   // `segments` 是入站适配器产出的有序片段；图片片段此时还指向下载暂存目录，
   // 任务目录建好之后统一搬进来，这样重启也能解析出每一张参考图。
-  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, backend, model, preset, skill, imagePrompt, segments = [] }) {
+  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, backend, model, preset, skill, imagePrompt, groupFriend, segments = [] }) {
     const duplicate = this.duplicate(owner, conversation, messageId);
     if (duplicate) return { job: duplicate, duplicate: true };
     if (this.closed) throw new Error('桥接服务正在关闭');
@@ -105,7 +105,7 @@ class JobQueue {
       preset = validatePresetSnapshot(preset);
     }
     if (sessionId && Array.from(this.pendingJobs).some(j => j.sessionId === sessionId && j.owner === owner && j.conversation === conversation && pending(j))) {
-      throw new Error('当前会话仍在处理上一条消息，请等待完成，或发送「/stop」停止后再试。');
+      throw new Error('当前会话仍在处理上一条消息，请等待完成，或发送「/task stop」停止后再试。');
     }
     const list = Array.isArray(segments) ? segments : [];
     const text = submissionText(list);
@@ -115,7 +115,11 @@ class JobQueue {
       if (list.length !== 1 || list[0].type !== 'text' || text !== imagePrompt.text)
         throw Error('图片提示词与任务正文不一致');
     }
-    const maxChars = imagePrompt ? MAX_PROMPT_CHARS : this.maxChars;
+    if (groupFriend !== undefined && (!groupFriend || typeof groupFriend.key !== 'string' || typeof groupFriend.epoch !== 'string'
+      || !['random', 'mention'].includes(groupFriend.trigger) || imagePrompt || preset || skill
+      || list.some(segment => segment.type !== 'text')))
+      throw Error('无效的群友任务');
+    const maxChars = groupFriend ? this.maxGroupChars : imagePrompt ? MAX_PROMPT_CHARS : this.maxChars;
     if (text.length > maxChars) throw new Error(`文字最多 ${maxChars} 字，请缩短后重新发送`);
     if (isEmpty(list)) throw new Error('消息里既没有文字也没有图片');
     if (imagesOf(list).length > this.maxImages) throw new Error(`一次最多发送 ${this.maxImages} 张图片`);
@@ -139,6 +143,7 @@ class JobQueue {
       ...(preset ? { preset } : {}),
       ...(skill ? { skill } : {}),
       ...(imagePrompt ? { imagePrompt } : {}),
+      ...(groupFriend ? { groupFriend } : {}),
       ...(reasoningEffort && reasoningEffort !== 'default' ? { reasoningEffort } : {}),
       status: 'queued', delivery: 'pending', createdAt: Date.now(), dir };
     try { this.save(j); } catch (err) { this.store.forget(j.id); fs.rmSync(dir, { recursive: true, force: true }); throw err; }

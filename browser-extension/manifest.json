@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Koishi AI Chat Bridge 网页连接器",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "minimum_chrome_version": "120",
   "description": "把消息送进 ChatGPT、Gemini 或 DeepSeek 网页，并将回复送回机器人。",
   "permissions": [

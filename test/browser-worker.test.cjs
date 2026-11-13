@@ -960,6 +960,55 @@ test('a complete picture found at the hard cap is delivered instead of discarded
  assert.equal(routeOf(calls,'/result').length,1);
 });
 
+test('3f1815cd00b1: multi-image generation passes four minutes and returns all images after stopping',async()=>{
+ const task={id:'late-multi-image',text:'交换两张照片的脸',threadId:THREAD,images:[],deadlineAt:Date.now()+60000};
+ const info={editor:true,submitted:true,textMatched:true,threadId:THREAD,assistants:1,users:1,
+  replyBounded:true,replyBlocks:1,stopping:true,replyLength:2,images:1,imageLoading:false,
+  replySignature:'first-image'};
+ const segments=[{type:'image',asset:0},{type:'image',asset:1},{type:'text',text:'两张效果图都在上面。'}];
+ const {sandbox,storage,calls}=worker({state:task,results:op=>op==='inspect'?info:
+  op==='read'?{threadId:THREAD,segments,imageCount:2}:op==='image'?{base64:Buffer.from('image').toString('base64')}: {}});
+ await wait();
+ storage.current={...task,tabId:1,phase:'waiting',sentAt:Date.now()-250000,baseline:0,userBaseline:0,
+  submittedConfirmed:true,stableAt:Date.now()-10000,lastSignature:'first-image'};
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/failure').length,0);assert.equal(opsOf(calls,'read').length,0);
+ assert.equal(routeOf(calls,'/result-asset').length,0);assert.equal(storage.current.timing.waitReason,'generating');
+ assert.ok(Date.now()-storage.current.stableAt<1000,'generation must reset the settling timer');
+ Object.assign(info,{stopping:false,images:2,replyLength:12,replySignature:'both-images'});
+ storage.current.sentAt=Date.now()-258000;
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/result').length,0,'the complete set must settle before reading');
+ storage.current.stableAt=Date.now()-4000;
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/failure').length,0);
+ assert.equal(routeOf(calls,'/result-asset').length,2);
+ assert.deepEqual(opsOf(calls,'image').map(call=>call.job.imageIndex),[0,1]);
+ assert.deepEqual(routeOf(calls,'/result')[0].body.segments,segments);
+ assert.equal(calls.filter(call=>call.route==='tabs.remove').length,1);
+});
+
+for(const info of [
+ {stopping:true,assistants:1,images:1,replyLength:2},
+ {stopping:false,assistants:0},
+ {stopping:false,assistants:1,assistantId:'old'},
+ {loading:true},
+ {stopping:false,assistants:1,replyLength:10,images:1,pendingMedia:true},
+])test('the bridge deadline replaces four minutes in every waiting branch '+JSON.stringify(info),async()=>{
+ const task={id:'custom-deadline',text:'你好',threadId:THREAD,images:[],deadlineAt:Date.now()+60000};
+ const {sandbox,storage,calls}=worker({state:task,results:{inspect:{editor:true,submitted:true,threadId:THREAD,...info}}});
+ await wait();
+ storage.current={...task,tabId:1,phase:'waiting',sentAt:Date.now()-250000,
+  baseline:0,assistantId:'old',userBaseline:0};
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/failure').length,0);assert.equal(routeOf(calls,'/result').length,0);
+ task.deadlineAt=Date.now()-1;
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/failure').length,1);
+ assert.match(routeOf(calls,'/failure')[0].body.message,/超时/);
+ assert.equal(routeOf(calls,'/result').length,0);
+});
+
 // ---------------------------------------------------------------- 复用网页会话
 
 test('an unopened ChatGPT thread reports a pre-submission failure instead of waiting forever', async()=>{

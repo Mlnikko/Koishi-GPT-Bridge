@@ -4,10 +4,22 @@ const { replyAssetPath } = require('../../lib/reply-assets.cjs');
 const { textMessage } = require('../../lib/feedback.cjs');
 const { sessionSegments } = require('../koishi/message.cjs');
 
+function groupMessageInfo(session) {
+  const raw = session.event?._data?.d || session.qq?.d;
+  const selfId = session.selfId || session.bot?.selfId;
+  const elements = session.elements || [];
+  return {
+    mentioned: !!session.stripped?.appel || elements.some(e => e.type === 'at' && selfId && e.attrs?.id === selfId)
+      || raw?.mentions?.some(user => user.is_you === true) === true,
+    isBot: session.event?.user?.isBot === true || raw?.author?.bot === true || (!!selfId && session.userId === selfId),
+    isAdmin: session.event?.member?.roles?.some(role => ['admin', 'owner'].includes(role.id)) === true,
+  };
+}
+
 function createQQPlatform(config) {
   const users = new Set(config.allowedUsers);
   return {
-    id: 'qq', label: 'QQ', read: sessionSegments,
+    id: 'qq', label: 'QQ', read: sessionSegments, groupMessageInfo,
     accepts: session => session.platform === 'qq' && (session.isDirect
       ? users.has('*') || users.has(session.userId)
       : config.groupChat === true && !!session.stripped?.appel),
@@ -18,7 +30,7 @@ function createQQPlatform(config) {
       + (mode === 'local' ? '本地模型' : '网页') + '，请重新发送。',
     isFresh: session => Date.now() - session.timestamp < 298000,
     assertFresh(session) {
-      if (!this.isFresh(session)) throw Error('QQ 回复窗口已过期，请用「/retry」取回回复');
+      if (!this.isFresh(session)) throw Error('QQ 回复窗口已过期，请用「/task retry」取回回复');
     },
     render(item, job) {
       if (item.type !== 'image') return textMessage(item.text);

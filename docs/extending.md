@@ -18,10 +18,10 @@
    新供应商须有明确的任务 ID、供应商 ID、回复归属和能力协商；若共用 HTTP 通道，先验证新版扩展能力，
    防止旧版扩展忽略供应商字段后把任务发到 ChatGPT。
 5. 定义远端上下文及生命周期。`context.provider` 指明供应商，新任务冻结该 ID；`webThreadId` 保留给旧 ChatGPT 会话。
-   新站点的远端编号、`/new` 清理、模式切换、失效恢复和多供应商历史隔离都需要配套调整 `Conversations` 并测试迁移。
+   新站点的远端编号、`/chat new` 清理、模式切换、失效恢复和多供应商历史隔离都需要配套调整 `Conversations` 并测试迁移。
    不能拿另一个网站的编号继续旧话题，也不能让新话题继承旧远端会话。
 6. 在 `src/index.cjs` 创建并加入 `Providers`，补充供应商选择配置/命令和真实网页登录指引。
-   网页切换入口为 `/provider` 和 `defaultWebProvider`；同时更新选择校验、模式限制与能力声明。
+   网页切换入口为 `/admin provider` 和 `defaultWebProvider`；同时更新选择校验、模式限制与能力声明。
 7. 把新增脚本加入 `src/lib/extension-files.cjs` 和 `package.json.files`，运行安装包验证。
 
 供应商的最小形状：
