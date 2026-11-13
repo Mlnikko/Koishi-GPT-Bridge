@@ -22,7 +22,8 @@ test('group memory survives restart, bounds retained messages, and deduplicates 
   assert.deepEqual(restored.get('group').messages.map(m => m.id), ['two', 'three']);
   assert.equal(restored.append('group', message('one', f.now())), false);
   assert.equal(restored.get('other').messages.length, 0);
-  assert.equal(fs.statSync(restored.file('group')).mode & 0o777, 0o600);
+  // Windows does not expose POSIX permission bits through fs.stat().
+  if (process.platform !== 'win32') assert.equal(fs.statSync(restored.file('group')).mode & 0o777, 0o600);
 });
 
 test('expiration is enforced in model snapshots and persisted pruning', t => {
