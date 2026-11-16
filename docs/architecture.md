@@ -53,7 +53,7 @@ src/
   app/                         用例编排、任务执行、共享回传
   core/                        会话、队列、模式、适配器契约与注册表
   adapters/
-    providers/                 ChatGPT 恢复、Gemini/DeepSeek 会话、LM Studio 状态/模型
+    providers/                 网页共用恢复与状态、LM Studio 状态/模型
     platforms/                 平台策略：当前为 QQ
     koishi/                    Koishi 元素与引用消息转换
     transports/                网页桥接 HTTP、LM Studio HTTP 与持久化
@@ -62,6 +62,7 @@ browser-extension/
   background.js                配置、定时轮询、供应商分发
   providers.js                 明确注册已安装的网页工作流
   bridge-client.js             本机协议、参考图读取、结果上传
+  worker-state.js              共用状态保存、临时焦点与恢复
   providers/chatgpt/worker.js   ChatGPT 状态机、会话/草稿/提交保护
   providers/chatgpt/page.js     可序列化注入的 DOM 操作
   providers/gemini/             Gemini 工作流、DOM 和完整尺寸图片读取
@@ -96,14 +97,18 @@ test/                          契约、行为回归、跨模块集成
 | `app/delivery.cjs` | 按聊天串行回传、持久化游标、关闭后停止、显式重发；平台负责媒体编码和确认 |
 | `core/group-memory.cjs` | 按平台、机器人账号和群保存有界消息、去重记录、群设置和随机限频；构造上下文快照 |
 | `app/group-friend.cjs` | 指定群采集、管理员命令、随机触发、群内生成/发送互斥及过期任务保护 |
-| `adapters/providers/chatgpt.cjs` | 绑定 thread、失效解绑、明确未提交时仅恢复一次；复用原期限 |
-| `adapters/providers/gemini.cjs` | Gemini 独立会话绑定、能力声明，复用网页传输；仅明确未提交的失效会话恢复一次 |
-| `adapters/providers/deepseek.cjs` | DeepSeek 独立会话、图片问答；模板请求作为文字提交，原样回传网页答复 |
+| `core/web-providers.cjs` | 网页供应商 ID、模式、能力声明、会话编号校验的统一来源 |
+| `adapters/providers/web.cjs` | 根据注册信息创建各网页适配器；隔离会话、共享状态查询与一次失效恢复，共用原期限 |
 | `adapters/platforms/qq.cjs` | 原有白名单/@门槛、270 秒提交窗口、298 秒发送窗口和 QQ 确认规则 |
 
 任务输入和结果使用有序片段，媒体保留本地资产引用；供应商不调用机器人发送接口，平台不读取网页 DOM。
 `run()` 收到 `signal`、`remaining()`、`onProgress()`、`onThread()` 和当前话题。
 结果持久化和跨重启恢复仍遵循原有收据规则。
+
+网页传输由入口创建，并通过 `Providers` 的 `onClose` 回调统一关闭，不依赖某个网站适配器存在。
+浏览器各站点继续拥有自己的工作流和 DOM；`worker-state.js` 只复用状态保存及窗口/标签页焦点恢复。
+`Conversations` 按用户和聊天索引打开的话题，查询不扫描已关闭历史；修改仍在原子快照保存成功后发布数据、更新索引，并保留已有对象引用。
+群记忆仅在消息、配置、限频或过期记录发生变化时写盘，重复消息和空闲清理不重写快照。
 
 群友模式是独立于 `mode` 的参与策略。入口在普通 @ 过滤之外允许配置群进入采集；普通命令仍要求 @，沿用实际操作者身份。群友任务带 `groupFriend` 快照元数据，复用同一个队列，使用独立上下文预算，不绑定个人 `Conversations`。网页任务每次新建远端会话；LM Studio 不读写个人历史。发送前检查群记忆 epoch，确认送达后逐段写回共享记忆；清空、关闭或换后台会变更 epoch 并取消旧生成。随机任务没有进度通知，且不填充已经忙碌的全局队列。
 

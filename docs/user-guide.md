@@ -485,8 +485,7 @@ cp examples/presets/角色扮演.md data/presets/角色扮演.md
 新版本收录可能延迟；独立 npm 实例也可按 [安装说明](installation.md) 从 npm 安装。
 在插件配置表单中填写 `allowedUsers`，确认 QQ 适配器已连接，再启用插件。
 
-网页模式：启用插件后，点击插件说明上方的 **Koishi AI Chat Bridge 安装** 页面链接（也可从左侧进入），选择 Chrome 或 Edge。
-Koishi Desktop 中点击 **在本机生成扩展文件夹**，复制显示的路径；也可点击 **下载 Chrome / Edge 扩展 ZIP**，解压到固定文件夹。
+网页模式：启用插件后，点击插件配置页上方的 **浏览器扩展安装与连接** 页面链接（也可从左侧进入），选择 Chrome 或 Edge。Desktop 内置窗口点击 **保存 Chrome / Edge 扩展 ZIP 到本机**，在系统「另存为」窗口选择保存位置；独立浏览器点击 **下载 Chrome / Edge 扩展 ZIP**，直接触发浏览器下载。将 ZIP 解压到固定文件夹。
 在 Chrome 的 `chrome://extensions` 开启「开发者模式」，点击「加载未打包的扩展程序」；Edge 则在 `edge://extensions` 开启「开发人员模式」，点击「加载解压缩的扩展」，
 选择其中直接包含 `manifest.json` 的文件夹，并在同一浏览器用户配置中登录 ChatGPT。回到向导确认 **浏览器已连接**。
 两种浏览器共用一份扩展；切换前先停用原浏览器中的此扩展，同一 Koishi 实例同时只启用一份扩展。

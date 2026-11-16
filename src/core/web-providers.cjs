@@ -1,10 +1,13 @@
 'use strict';
 const WEB_PROVIDERS = Object.freeze({
   chatgpt: Object.freeze({ id: 'chatgpt', label: 'ChatGPT', modes: ['chat', 'work'],
+    capabilities: Object.freeze({ images: true, nativeSkills: true, reasoning: true }),
     validThread: id => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id || '') }),
   gemini: Object.freeze({ id: 'gemini', label: 'Gemini', modes: ['chat'], capability: 'provider-gemini-v1',
+    capabilities: Object.freeze({ images: true }),
     validThread: id => /^[a-f0-9]{16}$/.test(id || '') }),
   deepseek: Object.freeze({ id: 'deepseek', label: 'DeepSeek', modes: ['chat'], capability: 'provider-deepseek-v1',
+    capabilities: Object.freeze({ images: true }),
     validThread: id => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id || '') }),
 });
 function webProvider(value = 'chatgpt') {

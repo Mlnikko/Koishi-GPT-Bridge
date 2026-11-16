@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { Conversations } = require('../../src/core/conversations.cjs');
 const { Providers, providerOf, providerContextOf } = require('../../src/core/providers.cjs');
-const { createDeepSeekProvider } = require('../../src/adapters/providers/deepseek.cjs');
+const { createWebProvider } = require('../../src/adapters/providers/web.cjs');
 const { normalizeConfig } = require('../../src/core/config.cjs');
 const THREAD = '7164b4f1-7b14-4c92-8208-4c596f4cd9f0';
 const NEXT = '60da92fc-3d5c-4446-97c1-5ed01c9da0fe';
@@ -42,7 +42,7 @@ test('DeepSeek default is accepted and applies only to new conversations', t => 
   assert.throws(() => chats.bindProvider(chat, 'deepseek', '0123456789abcdef'), /无效/);
 });
 test('DeepSeek accepts template text but refuses Work, native skills and ChatGPT reasoning settings', () => {
-  const providers = new Providers([createDeepSeekProvider({})]);
+  const providers = new Providers([createWebProvider('deepseek', {})]);
   assert.equal(providers.forTask({ provider: 'deepseek', mode: 'chat', imagePrompt: { text: '画星星' },
     input: [{ type: 'text', text: '画星星' }] }).id, 'deepseek');
   for (const extra of [{ mode: 'work' }, { skill: {} }, { reasoningEffort: 'high' }])
@@ -50,7 +50,7 @@ test('DeepSeek accepts template text but refuses Work, native skills and ChatGPT
 });
 for (const confirmed of [true, false]) test('DeepSeek missing conversation recovery requires unsubmitted evidence: ' + confirmed, async t => {
   const chats = setup(t), chat = chats.create('u', 'r'); chats.setProvider(chat, 'deepseek'); chats.bindProvider(chat, 'deepseek', THREAD);
-  const calls = [], provider = createDeepSeekProvider({ chats, web: { run: async (job, options) => {
+  const calls = [], provider = createWebProvider('deepseek', { chats, web: { run: async (job, options) => {
     calls.push(options);
     if (calls.length === 1) throw Object.assign(Error('missing'), { code: 'thread_gone', beforeSubmission: confirmed });
     options.onThread(NEXT); return [{ type: 'text', text: 'ok' }];
@@ -62,7 +62,7 @@ for (const confirmed of [true, false]) test('DeepSeek missing conversation recov
 test('DeepSeek never repeats a busy or uncertain request', async t => {
   const chats = setup(t), chat = chats.create('u', 'r'); chats.setProvider(chat, 'deepseek');
   let calls = 0;
-  const provider = createDeepSeekProvider({ chats, web: { run: async () => { calls++; throw Error('服务器繁忙'); } } });
+  const provider = createWebProvider('deepseek', { chats, web: { run: async () => { calls++; throw Error('服务器繁忙'); } } });
   await assert.rejects(provider.run({ id: 'j' }, { chat, remaining: () => 10000 }), /服务器繁忙/);
   assert.equal(calls, 1);
 });

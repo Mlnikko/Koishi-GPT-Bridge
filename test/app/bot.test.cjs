@@ -13,14 +13,41 @@ function fixture(t, overrides = {}, run = async () => [{ type: 'text', text: '�
   const config = normalizeConfig({ allowedUsers: ['alice'], ...overrides }, root);
   const chats = new Conversations(path.join(root, 'conversations.json'));
   chats.setMode(chats.ensure('alice', 'qq:alice'), 'local', 'local-model');
+  const local = { run, resolveModel: async model => model };
   const bot = createBot(config, { chats, presets: {}, skills: {}, preferences: { enabled: () => true },
-    ...adapters({ chats, config, local: { run }, web: { close() {} } }), logger: { info() {}, warn() {} },
+    ...adapters({ chats, config, local, web: { close() {} } }), logger: { info() {}, warn() {} },
     imageLoader: () => assert.fail('over-budget inputs must fail before downloading') });
   t.after(() => { bot.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const session = { platform: 'qq', channelId: 'alice', userId: 'alice', messageId: 'm1', timestamp: Date.now(),
     elements: [{ type: 'text', attrs: { content: '你好' } }], send: async () => ['ok'] };
-  return { bot, root, session, chats };
+  return { bot, root, session, chats, local };
 }
+
+test('a superseded mode request cannot clear the newer pending selection', async t => {
+  const { bot, session, local } = fixture(t);
+  const pending = new Map();
+  t.mock.method(local, 'resolveModel', model => new Promise(resolve => pending.set(model, () => resolve(model))));
+  const older = bot.switchMode(session, 'local', 'older');
+  const newer = bot.switchMode(session, 'local', 'newer');
+  const rejected = assert.rejects(older, /状态已变化/);
+  pending.get('older')(); await rejected;
+  pending.get('newer')(); await newer;
+  assert.equal(bot.currentChat(session).contexts.local.model, 'newer');
+});
+
+test('completed newer selections invalidate a delayed request even after restoring identical settings', async t => {
+  const { bot, session, local } = fixture(t);
+  let release, calls = 0;
+  t.mock.method(local, 'resolveModel', model => ++calls === 1
+    ? new Promise(resolve => { release = () => resolve(model); }) : Promise.resolve(model));
+  const older = bot.switchMode(session, 'local', 'local-model');
+  const rejected = assert.rejects(older, /状态已变化/);
+  await bot.switchMode(session, 'chat');
+  await bot.switchMode(session, 'local', 'local-model');
+  release(); await rejected;
+  assert.equal(bot.currentChat(session).mode, 'local');
+  assert.equal(bot.currentChat(session).contexts.local.model, 'local-model');
+});
 
 test('slow QQ acceptance never delays generation, while the final reply stays after acceptance', async t => {
   const events = [];

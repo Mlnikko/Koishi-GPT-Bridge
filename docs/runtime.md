@@ -37,7 +37,10 @@ Work 的 copy-reference 资源占位符、尚未加载完成的资源图片会�
 
 ## 状态落盘
 
-市场安装的默认入口是控制台左侧的「Koishi AI Chat Bridge 安装」。下载通过控制台的 WebSocket RPC 完成，
+市场安装的默认入口是控制台左侧的「浏览器扩展安装与连接」。独立浏览器通过控制台的 WebSocket RPC 获取 ZIP 字节，直接触发浏览器下载。Desktop 通过管理员 RPC 打开 macOS / Windows 系统「另存为」窗口，按用户选择的路径写入 ZIP；取消不会写入文件，确认写入后返回路径。
+保存窗口与单次 RPC 分离，前端通过短请求查询结果，避免用户选择位置时触发控制台的 60 秒超时。客户端不能直接指定任意写入路径；只有系统窗口返回的路径才用于自选位置保存。旧版无参数保存接口仍保留 `<当前 dataDir>/downloads/` 的默认路径。
+服务端保留最近 16 个保存请求的结果，避免多个控制台客户端交错操作使迟到查询失效；安装页面销毁后停止后续轮询和下载处理。
+系统保存窗口是唯一使用子进程的运行时工具：macOS 使用系统 `osascript` 打开 `NSSavePanel`，Windows 使用系统 PowerShell 打开 `SaveFileDialog`。程序内容固定、文件名通过参数或环境变量传入，不使用 shell 拼接；插件停用时终止未关闭的保存窗口。
 状态与下载接口均使用管理插件配置所需的 `authority: 4`；不新增匿名 HTTP 下载接口，也不改变原桥接接口的令牌认证。
 ZIP 仅包含`src/lib/extension-files.cjs` 白名单中的静态文件及生成的 `config.js`，配置使用当前 WebBridge 已就绪的实际端口与令牌。
 因此自定义数据目录、系统分配端口和源码链接均不要求用户推断路径或重新配对。状态响应和前端静态代码不携带令牌。
@@ -175,7 +178,7 @@ scope.middleware((session, next) => next(() => forward(session)));
    直接失败并报「会话已不存在或无法打开」，而不是一路空等到桥接超时。
 2. 桥接的 `webFailure()` 把它归为独立的 `thread_gone`（不是通用的 `execution_failed`）。
 3. 扩展在失败报告中明确记录本次是否尚未提交；桥接同时确认没有收到“已提交”进度或回复附件。
-4. `src/adapters/providers/chatgpt.cjs` 捕获 `thread_gone` 后调用 `Conversations.unbindWeb()` 解绑该模式的失效会话。
+4. `src/adapters/providers/web.cjs` 捕获 `thread_gone` 后调用 `Conversations.unbindProvider()` 解绑该模式对应供应商的失效会话；ChatGPT 继续使用原有 `webThreadId` 字段。
    若原任务绑定了旧会话，且确认尚未提交，自动新建网页会话并继续处理**同一条消息，最多一次**，用户无需重新输入。
    原任务编号、正文、参考图片、模式、推理程度和技能快照保持不变，恢复成功后绑定新的网页会话。
 5. 恢复使用独立的网页请求编号，旧请求的迟到进度、失败、图片或结果不能影响新请求；结果落盘仍使用原任务编号。

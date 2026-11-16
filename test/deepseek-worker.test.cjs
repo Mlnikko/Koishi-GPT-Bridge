@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-const source=fs.readFileSync(path.join(__dirname,'../browser-extension/providers/deepseek/worker.js'),'utf8');
+const source=['worker-state.js','providers/deepseek/worker.js'].map(file=>fs.readFileSync(path.join(__dirname,'../browser-extension',file),'utf8')).join('\n');
 const THREAD='ca37877b-db66-4a69-a97a-337f3d15387d';
 const task={id:'ds-task',provider:'deepseek',mode:'chat',text:'prompt',images:[]};
 const current=extra=>({...task,tabId:4,threadId:THREAD,baseline:[],openedAt:Date.now()-15000,...extra});

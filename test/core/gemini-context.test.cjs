@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {Conversations}=require('../../src/core/conversations.cjs');
 const {providerOf,providerContextOf}=require('../../src/core/providers.cjs');
-const {createGeminiProvider}=require('../../src/adapters/providers/gemini.cjs');
+const {createWebProvider}=require('../../src/adapters/providers/web.cjs');
 function setup(t,options){const root=fs.mkdtempSync(path.join(os.tmpdir(),'gemini-context-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return new Conversations(path.join(root,'chats.json'),options);}
 test('switching web providers preserves independent history and new topics inherit settings only',t=>{
  const chats=setup(t),chat=chats.create('u','r');chats.bindWeb(chat,'11111111-2222-3333-4444-555555555555');chats.setReasoning(chat.id,'u','r','high');
@@ -21,6 +21,6 @@ test('default Gemini applies only to newly created conversations',t=>{
 });
 test('Gemini recovers a missing thread once only when the failed attempt was confirmed unsubmitted',async t=>{
  const chats=setup(t),chat=chats.create('u','r');chats.setProvider(chat,'gemini');chats.bindProvider(chat,'gemini','0123456789abcdef');let calls=[];
- const provider=createGeminiProvider({chats,web:{run:async(job,options)=>{calls.push(options);if(calls.length===1)throw Object.assign(Error('missing'),{code:'thread_gone',beforeSubmission:true});options.onThread('fedcba9876543210');return [{type:'text',text:'ok'}];}}});
+ const provider=createWebProvider('gemini',{chats,web:{run:async(job,options)=>{calls.push(options);if(calls.length===1)throw Object.assign(Error('missing'),{code:'thread_gone',beforeSubmission:true});options.onThread('fedcba9876543210');return [{type:'text',text:'ok'}];}}});
  await provider.run({id:'j'},{chat,remaining:()=>10000,onThread(){},onProgress(){}});assert.equal(calls.length,2);assert.equal(calls[0].threadId,'0123456789abcdef');assert.equal(calls[1].threadId,undefined);assert.equal(calls[1].requestId,'j-recovery');assert.equal(providerContextOf(chat).threadId,'fedcba9876543210');
 });

@@ -5,11 +5,14 @@
 
 ## 新增网页供应商
 
-1. 在 `src/adapters/providers/` 实现供应商，使用稳定唯一的 ID（例如 `deepseek`），声明模式和能力。
+1. 共用网页桥接的站点在 `src/core/web-providers.cjs` 登记稳定唯一的 ID、模式和能力，
+   由 `src/adapters/providers/web.cjs` 的 `createWebProvider()` 创建适配器。
+   使用其他协议或恢复策略时，在 `src/adapters/providers/` 实现独立供应商。
    `run(job, { chat, signal, remaining, onProgress, onThread })` 返回 `text/code/image` 有序片段。
    多次网络尝试共用 `remaining()`；取消时停止后续动作，不能盲目重发已经提交的请求。
 2. 在 `browser-extension/providers/<id>/` 实现独立的页面函数和工作流。
    页面函数会被 `executeScript` 序列化，所有 DOM 辅助函数须置于函数内。
+   `worker-state.js` 提供共用的状态保存与焦点恢复，不包含站点 DOM 或任务阶段。
    ChatGPT 的 Work、技能、消息 ID、历史稳定判定、图片画廊不能直接当成其他网站的约定。
 3. 在 `browser-extension/providers.js` 注册工作流，在入口显式导入脚本，加入限定的 host permission。
    注册表只接受代码中安装的供应商；任务不能指定任意 URL 或脚本路径。
@@ -20,7 +23,9 @@
 5. 定义远端上下文及生命周期。`context.provider` 指明供应商，新任务冻结该 ID；`webThreadId` 保留给旧 ChatGPT 会话。
    新站点的远端编号、`/chat new` 清理、模式切换、失效恢复和多供应商历史隔离都需要配套调整 `Conversations` 并测试迁移。
    不能拿另一个网站的编号继续旧话题，也不能让新话题继承旧远端会话。
-6. 在 `src/index.cjs` 创建并加入 `Providers`，补充供应商选择配置/命令和真实网页登录指引。
+6. 共用网页适配器由 `src/index.cjs` 按登记信息创建；独立协议适配器需另行加入 `Providers`。
+   共享传输通过注册表的 `onClose` 回调释放，适配器的 `close()` 只释放自己独占的资源。
+   补充供应商选择配置/命令和真实网页登录指引。
    网页切换入口为 `/admin provider` 和 `defaultWebProvider`；同时更新选择校验、模式限制与能力声明。
 7. 把新增脚本加入 `src/lib/extension-files.cjs` 和 `package.json.files`，运行安装包验证。
 
@@ -87,8 +92,8 @@ npm run check:package
 
 Gemini 可作为第二个网页后台的实现示例：
 
-- `src/adapters/providers/gemini.cjs` 绑定远端会话，处理明确未提交的会话失效恢复。
-- `src/core/web-providers.cjs` 登记站点名称、模式与会话 ID 校验；`providerContextOf()` 读取独立设置。
+- `src/adapters/providers/web.cjs` 绑定远端会话，处理明确未提交的会话失效恢复。
+- `src/core/web-providers.cjs` 登记站点名称、模式、能力与会话 ID 校验；`providerContextOf()` 读取独立设置。
 - `browser-extension/providers/gemini/` 实现站点 DOM 和持久化流程。共享入口及 HTTP 客户端不包含 Gemini DOM。
 - `test/gemini-page.test.cjs` 使用实际网页结构 fixture 检查解析与本轮归属；worker、上下文和传输测试覆盖不重复提交、附件失败与能力协商。
 - `scripts/validate-gemini-live.cjs` 使用实际扩展与网页验收，QQ 发送端用桩记录，不能当作真实 QQ 验收证明。

@@ -12,7 +12,6 @@ const { webProvider, normalizeWebProvider } = require('./web-providers.cjs');
 
 const DEFAULT_NAME = '默认会话';
 const FORMAT_VERSION = 2;
-const validThread = id => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id || '');
 
 function migrateConversation(source) {
   if (!source || typeof source !== 'object' || Array.isArray(source)
@@ -66,8 +65,20 @@ class Conversations {
     }
     // Migrate in memory; only a successful atomic mutation writes the new format.
     this.data = { ...data, version: FORMAT_VERSION, items: data.items.map(migrateConversation) };
+    this.index();
   }
   key(owner, chat) { return JSON.stringify([owner, chat]); }
+  // Index only open conversations. Historical/closed topics stay on disk and
+  // in the snapshot without increasing the cost of reading the current topic.
+  index() {
+    this.openByScope = new Map();
+    for (const item of this.data.items) {
+      if (item.closed) continue;
+      const key = this.key(item.owner, item.chat);
+      if (!this.openByScope.has(key)) this.openByScope.set(key, new Map());
+      this.openByScope.get(key).set(item.id, item);
+    }
+  }
   save(data = this.data) {
     if (this.legacySource !== undefined) {
       if (!fs.existsSync(this.backupFile)) writeAtomic(this.backupFile, this.legacySource);
@@ -88,10 +99,11 @@ class Conversations {
       return Object.assign(target, item);
     });
     this.data = next;
+    this.index();
     return next.items.find(item => item.id === id);
   }
-  list(owner, chat) { return this.data.items.filter(s => s.owner === owner && s.chat === chat && !s.closed); }
-  get(id, owner, chat) { return this.list(owner, chat).find(s => s.id === id); }
+  list(owner, chat) { return Array.from(this.openByScope.get(this.key(owner, chat))?.values() || []); }
+  get(id, owner, chat) { return this.openByScope.get(this.key(owner, chat))?.get(id); }
   current(owner, chat) { return this.get(this.data.current[this.key(owner, chat)], owner, chat); }
   name(name) {
     name = name?.trim() || DEFAULT_NAME;
@@ -188,20 +200,8 @@ class Conversations {
       return id;
     });
   }
-  reopen(owner, chat, name) {
-    const previous = this.current(owner, chat);
-    name = this.name(name);
-    if (!previous && this.list(owner, chat).length >= 20) throw Error('最多保留 20 个打开的会话，请先关闭不需要的会话');
-    const s = { id: randomUUID().replaceAll('-', '').slice(0, 8), owner, chat, name, createdAt: Date.now(),
-      mode: 'chat', contexts: { chat: {}, work: {}, local: {} } };
-    return this.commit(data => {
-      if (previous) data.items.find(item => item.id === previous.id).closed = true;
-      data.items.push(s); data.current[this.key(owner, chat)] = s.id;
-      return s.id;
-    });
-  }
   bindWeb(s, threadId, mode = modeOf(s)) {
-    if (!['chat', 'work'].includes(mode) || !validThread(threadId)) throw Error('无效的 ChatGPT 会话编号');
+    if (!['chat', 'work'].includes(mode) || !webProvider('chatgpt').validThread(threadId)) throw Error('无效的 ChatGPT 会话编号');
     const current = contextOf(s, mode).webThreadId;
     if (contextOf(s, mode === 'chat' ? 'work' : 'chat').webThreadId === threadId) throw Error('聊天与工作不能绑定同一个网页会话');
     if (current && current !== threadId) throw Error('ChatGPT 会话编号发生变化');
@@ -234,10 +234,6 @@ class Conversations {
     if (id === 'chatgpt') return this.unbindWeb(s, mode);
     if (!contextOf(s, mode).providers?.[id]?.threadId) return s;
     return this.updateContext(s.id, s.owner, s.chat, mode, context => { delete context.providers[id].threadId; });
-  }
-  setBackend(s, backend, model) {
-    if (!['web', 'lmstudio'].includes(backend)) throw Error('无效的对话后端');
-    return this.setMode(s, backend === 'lmstudio' ? 'local' : contextOf(s, 'work').skill ? 'work' : 'chat', model);
   }
 }
 module.exports = { Conversations, DEFAULT_NAME, FORMAT_VERSION, migrateConversation, inheritedSettings };

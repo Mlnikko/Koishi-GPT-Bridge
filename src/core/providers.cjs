@@ -15,7 +15,8 @@ function providerContextOf(record, mode = modeOf(record), id = providerOf({ ...r
 }
 
 class Providers {
-  constructor(adapters) {
+  constructor(adapters, { onClose = () => {} } = {}) {
+    this.onClose = onClose;
     this.adapters = new Map();
     for (const adapter of adapters) {
       if (!/^[a-z][a-z0-9-]*$/.test(adapter.id) || this.adapters.has(adapter.id)
@@ -46,7 +47,12 @@ class Providers {
       if (needed && capabilities[capability] !== true) throw Error(adapter.label + ' 不支持' + label + '；本次未提交');
     return adapter;
   }
-  close() { for (const adapter of this.adapters.values()) adapter.close?.(); }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    try { for (const adapter of this.adapters.values()) adapter.close?.(); }
+    finally { this.onClose(); }
+  }
 }
 
 module.exports = { Providers, providerOf, providerContextOf };
