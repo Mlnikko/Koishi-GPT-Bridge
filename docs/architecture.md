@@ -41,7 +41,7 @@ flowchart LR
 
 `chat` 默认使用 `chatgpt`，可用 `/admin provider gemini`、`/admin provider deepseek` 或 `defaultWebProvider` 选择其他网页；`work` 固定使用 `chatgpt`，`local` 默认使用 `lmstudio`。
 注册表按明确的 provider ID 路由；缺少字段的旧记录才推断默认值。未知 ID 或不支持的模式直接失败。
-能力声明控制图片输入、图片生成、推理设置、原生/本地技能和预设；具体实现仍须二次校验，
+能力声明控制图片输入、推理设置、原生/本地技能和预设；具体实现仍须二次校验，
 例如 LM Studio 的具体模型是否支持视觉。
 
 ## 目录与依赖

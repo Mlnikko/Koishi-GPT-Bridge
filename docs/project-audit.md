@@ -60,7 +60,7 @@
 - `npm run check:package`：91 个文件、228,528 字节；真实隔离 Koishi 加载、控制台权限、本机 HTTP、ZIP/文件夹导出、配对与 CLI 安装通过。
 - `npm audit` 的未解决上游告警见上文，不能将检查通过表述为依赖无风险。
 
-当前修改尚未发布。使用改后的源码时，需要重新导出并重载扩展，确保新增的 `worker-state.js` 一并安装。
+上述代码已合入 `main`（`2aef7d6`），尚未作为新 npm 版本发布。使用改后的源码时，需要重新导出并重载扩展，确保新增的 `worker-state.js` 一并安装。
 本轮自动化验证未覆盖真实 ChatGPT/Gemini/DeepSeek 网页交互、实际 QQ 投递及 Windows/macOS 双平台现场验收。
 
 ### 合并前复查

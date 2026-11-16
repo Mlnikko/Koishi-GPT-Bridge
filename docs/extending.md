@@ -1,6 +1,6 @@
 # 扩展开发
 
-本文描述代码接入点。ChatGPT、Gemini 和 DeepSeek 已有独立网页适配器；Telegram 尚未接入。
+本文描述代码接入点。ChatGPT、Gemini 和 DeepSeek 共用服务端网页适配器工厂，各有独立浏览器工作流；Telegram 尚未接入。
 先实现具体适配器及契约测试，再增加用户配置与命令；不要仅开放域名或移除 QQ 过滤。
 
 ## 新增网页供应商
@@ -97,3 +97,16 @@ Gemini 可作为第二个网页后台的实现示例：
 - `browser-extension/providers/gemini/` 实现站点 DOM 和持久化流程。共享入口及 HTTP 客户端不包含 Gemini DOM。
 - `test/gemini-page.test.cjs` 使用实际网页结构 fixture 检查解析与本轮归属；worker、上下文和传输测试覆盖不重复提交、附件失败与能力协商。
 - `scripts/validate-gemini-live.cjs` 使用实际扩展与网页验收，QQ 发送端用桩记录，不能当作真实 QQ 验收证明。
+
+### 性能与真实链路
+
+- `npm run benchmark:queue`：任务索引、去重和历史正文懒加载。
+- `npm run benchmark:conversations`：会话查询索引与原扫描结果一致性；内存查询收益不代表模型或 QQ 提速。
+- `npm run validate:lmstudio`：真实本地模型、续聊及重启保存；`-- --vision` 验图片历史，`-- --presets` 验预设与权限。
+- `npm run validate:portrait`：ChatGPT 原生技能、提示词、生图和同会话改图；`-- --resume 验收目录` 可对符合条件的失败改图额外重试一次。
+- `npm run validate:thread-recovery`：用不存在的 ChatGPT 会话编号验证聊天/工作失效恢复与后续续聊，不删除已有网页会话。
+- Gemini、DeepSeek 使用各自 `validate:gemini`、`validate:deepseek`，先 `-- --prepare` 导出隔离扩展，详见 [Gemini](gemini.md)、[DeepSeek](deepseek.md)。
+
+这些脚本会请求真实模型或网页，QQ 发送端均使用模拟回执。LM Studio 测试使用临时数据；网页测试记录在打印的验收目录。
+本地模型可用 `LM_STUDIO_BASE_URL`、`LM_STUDIO_MODEL`、`LM_STUDIO_API_KEY` 指定；ChatGPT 验收默认端口 5141，可用 `WEB_BRIDGE_PORT` 覆盖，需与扩展一致，并先释放被实例占用的端口。
+不要将真实浏览器脚本混入普通单元测试，也不要将其报告写成真实 QQ 验收通过。
