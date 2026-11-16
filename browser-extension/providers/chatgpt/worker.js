@@ -17,7 +17,7 @@ async function page(tabId,op,job){
  if(results[0].result.error)throw Object.assign(Error(results[0].result.error),{probe:results[0].result.probe});
  return results[0].result;
 }
-async function store(current,status){if(!current)inputs.clear();await chrome.storage.local.set({current,status});}
+const store=storeCurrent;
 function timings(current){
  return current.timing||(current.timing={openedAt:current.openedAt,sentAt:current.sentAt});
 }

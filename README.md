@@ -27,14 +27,14 @@
 
 1. 在 Koishi 插件市场搜索 `chatgpt-bridge` 安装。
 2. 在插件配置中填写 `allowedUsers` 私聊白名单，启用插件。
-3. 网页模式：打开插件说明上方的 **Koishi AI Chat Bridge 安装**（也可从左侧菜单进入），选择 Chrome 或 Edge。Koishi Desktop 中点击 **在本机生成扩展文件夹**，复制显示的路径；也可在独立浏览器的控制台中点击 **下载 Chrome / Edge 扩展 ZIP** 并解压。
-4. 在同机 Chrome 打开 `chrome://extensions`，开启开发者模式并点击「加载未打包的扩展程序」；Edge 则打开 `edge://extensions`，开启「开发人员模式」并点击「加载解压缩的扩展」。选择生成或解压后包含 `manifest.json` 的文件夹，并在同一浏览器用户配置中登录需要使用的 ChatGPT、Gemini 或 DeepSeek。
+3. 网页模式：打开插件配置页上方的 **浏览器扩展安装与连接**（也可从左侧菜单进入），选择 Chrome 或 Edge。Koishi Desktop 中点击 **保存 Chrome / Edge 扩展 ZIP 到本机**，在系统窗口选择保存位置；独立浏览器中点击 **下载 Chrome / Edge 扩展 ZIP**，直接触发浏览器下载。将 ZIP 解压到固定文件夹。
+4. 在同机 Chrome 打开 `chrome://extensions`，开启开发者模式并点击「加载未打包的扩展程序」；Edge 则打开 `edge://extensions`，开启「开发人员模式」并点击「加载解压缩的扩展」。选择解压后包含 `manifest.json` 的文件夹，并在同一浏览器用户配置中登录需要使用的 ChatGPT、Gemini 或 DeepSeek。
 5. 回到安装向导，确认 **浏览器已连接**，然后在 QQ 私聊机器人发送 `/help`。
 
-扩展已自动使用当前实例的数据目录、实际端口和配对信息。直接生成的文件夹位于运行 Koishi 的电脑上，无需下载或解压。只使用 LM Studio 时无需安装浏览器扩展。
+ZIP 已自动使用当前实例的实际端口和配对信息。请保留解压后的扩展文件夹，浏览器后续会继续从这里加载。只使用 LM Studio 时无需安装浏览器扩展。
 没有 Koishi 控制台的部署方式，参见[手动导出扩展](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.2/files/docs/installation.md)。
 两种浏览器使用同一份扩展；切换浏览器前先停用原浏览器中的此扩展，同一 Koishi 实例同时只启用一份扩展。
-扩展与 Koishi 需要保持运行。更新插件并重启 Koishi 后，从向导再次生成扩展文件夹，或重新下载 ZIP 覆盖原解压目录，再在所用浏览器的扩展管理页点击重新加载。
+扩展与 Koishi 需要保持运行。更新插件并重启 Koishi 后，从向导重新获取 ZIP，解压覆盖原扩展文件夹，再在所用浏览器的扩展管理页点击重新加载。
 旧版源码部署升级前，请按[迁移说明](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.2/files/docs/installation.md)指定原数据目录。
 
 ## 使用示例

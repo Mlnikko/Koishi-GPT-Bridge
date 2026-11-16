@@ -193,17 +193,21 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     if (selectedModel && mode !== 'local') throw Error('仅本地模式可指定模型编号');
     const chat = chats.ensure(owner(session), conversation(session), defaultChatName(session, config));
     if (busy(chat.id)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换模式');
-    const request = (modeChanges.get(chat.id) || 0) + 1;
+    const request = Symbol();
     modeChanges.set(chat.id, request);
-    const before = JSON.stringify({ mode: modeOf(chat), contexts: chat.contexts });
-    const model = mode === 'local'
-      ? await providers.forRecord({ mode, contexts: chat.contexts }).resolveModel(selectedModel || contextOf(chat, 'local').model || config.lmStudioModel) : undefined;
-    if (currentChat(session)?.id !== chat.id || busy(chat.id) || modeChanges.get(chat.id) !== request
-      || before !== JSON.stringify({ mode: modeOf(chat), contexts: chat.contexts }))
-      throw Error('当前会话或模式选择状态已变化，请重试切换模式');
-    chats.setMode(chat, mode, model);
-    return '已切换到' + modeLabel(chat) + (model ? '：' + model : '') + '。直接发消息即可。'
-      + '\n聊天、工作、本地模型的上下文分别保留；/chat new 开启新话题。';
+    try {
+      const before = JSON.stringify({ mode: modeOf(chat), contexts: chat.contexts });
+      const model = mode === 'local'
+        ? await providers.forRecord({ mode, contexts: chat.contexts }).resolveModel(selectedModel || contextOf(chat, 'local').model || config.lmStudioModel) : undefined;
+      if (currentChat(session)?.id !== chat.id || busy(chat.id) || modeChanges.get(chat.id) !== request
+        || before !== JSON.stringify({ mode: modeOf(chat), contexts: chat.contexts }))
+        throw Error('当前会话或模式选择状态已变化，请重试切换模式');
+      chats.setMode(chat, mode, model);
+      return '已切换到' + modeLabel(chat) + (model ? '：' + model : '') + '。直接发消息即可。'
+        + '\n聊天、工作、本地模型的上下文分别保留；/chat new 开启新话题。';
+    } finally {
+      if (modeChanges.get(chat.id) === request) modeChanges.delete(chat.id);
+    }
   }
   async function connectionStatus(session, id) {
     const job = currentJob(session, id);

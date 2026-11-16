@@ -597,7 +597,7 @@ test('missing config keeps the worker registered and reports setup steps without
  const sandbox=sandboxOf({chrome,importScripts:()=>{throw Error('NetworkError');},
   fetch:async()=>{requests++;throw Error('must not fetch');}});
  await wait();await sandbox.tick();
- assert.match(storage.status,/config.js.*Koishi AI Chat Bridge 安装.*下载.*解压/);
+ assert.match(storage.status,/config.js.*浏览器扩展安装与连接.*下载.*解压/);
  assert.ok(!storage.status.includes('npx'));
  assert.equal(storage.current.id,'pending');
  assert.equal(requests,0);

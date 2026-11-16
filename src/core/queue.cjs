@@ -61,7 +61,6 @@ class JobQueue {
         this.jobs.push(metadata);
       } catch {}
     }
-    this.jobs.sort((a, b) => a.createdAt - b.createdAt);
     for (const job of this.jobs) this.indexJob(job);
   }
   indexJob(job) {

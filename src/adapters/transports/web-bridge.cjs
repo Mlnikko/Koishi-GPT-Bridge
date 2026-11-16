@@ -23,7 +23,6 @@ const PHASES = {
   reading: '正在读取回复内容',
 };
 
-const validThread = id => webProvider('chatgpt').validThread(id);
 const siteOf = job => webProvider(job?.provider || 'chatgpt');
 // Legacy ChatGPT workers omit provider IDs. An explicit ID must always match,
 // including binary assets, so one backend cannot supply another's images.
@@ -297,4 +296,4 @@ class WebBridge {
   }
   close(){this.closed=true;this.pending?.finish(error('interrupted','网页连接器已关闭，任务未自动重试'));this.server.close();}
 }
-module.exports={WebBridge,webFailure,validThread,PROTOCOL_VERSION};
+module.exports={WebBridge,webFailure,PROTOCOL_VERSION};

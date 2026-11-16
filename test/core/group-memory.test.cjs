@@ -35,6 +35,47 @@ test('expiration is enforced in model snapshots and persisted pruning', t => {
   assert.deepEqual(JSON.parse(fs.readFileSync(f.memory.file('group'))).messages, []);
 });
 
+test('duplicates and idle pruning do not publish unchanged snapshots or create empty group files', t => {
+  const f = setup(t, { groupFriendHistoryHours: 1 });
+  f.memory.append('group', message('one', f.now()));
+  f.memory.get('empty');
+  const writes = t.mock.method(fs, 'renameSync');
+  assert.equal(f.memory.append('group', message('one', f.now())), false);
+  for (let i = 0; i < 3; i++) f.memory.prune();
+  assert.equal(writes.mock.callCount(), 0);
+  assert.equal(fs.existsSync(f.memory.file('empty')), false);
+  f.advance(3600001); f.memory.prune();
+  assert.equal(writes.mock.callCount(), 1);
+  const restored = new GroupMemory(f.root, f.config, { now: f.now });
+  assert.deepEqual(restored.get('group').messages, []);
+  assert.deepEqual(restored.get('group').seen, []);
+  f.memory.prune();
+  assert.equal(writes.mock.callCount(), 1);
+});
+
+test('pruning saves expired rate limits even when all messages are still retained', t => {
+  const f = setup(t, { groupFriendHistoryHours: 24, groupFriendHourlyLimit: 1 });
+  f.memory.append('group', message('one', f.now())); f.memory.reserveRandom('group');
+  f.advance(3600001); f.memory.prune();
+  const restored = new GroupMemory(f.root, f.config, { now: f.now });
+  assert.equal(restored.get('group').messages.length, 1);
+  assert.deepEqual(restored.get('group').randomAt, []);
+  assert.equal(restored.canRandom('group'), true);
+});
+
+test('a failed memory write or prune preserves both cached and persisted state', t => {
+  const f = setup(t, { groupFriendHistoryHours: 1 });
+  f.memory.append('group', message('one', f.now()));
+  const original = fs.readFileSync(f.memory.file('group'), 'utf8');
+  t.mock.method(fs, 'renameSync', () => { throw Error('disk full'); });
+  assert.throws(() => f.memory.append('group', message('two', f.now())), /disk full/);
+  assert.deepEqual(f.memory.get('group').messages.map(m => m.id), ['one']);
+  f.advance(3600001);
+  assert.throws(() => f.memory.prune(), /disk full/);
+  assert.deepEqual(f.memory.get('group').messages.map(m => m.id), ['one']);
+  assert.equal(fs.readFileSync(f.memory.file('group'), 'utf8'), original);
+});
+
 test('snapshot keeps newest text within budget and escapes forged records', t => {
   const f = setup(t, { maxTextChars: 10000 });
   f.memory.append('group', message('old', f.now(), '旧话题'.repeat(300)));

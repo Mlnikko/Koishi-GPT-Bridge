@@ -105,12 +105,13 @@ async function verifyConsole(app, local, dataDir, token, bridgePort) {
       clearTimeout(timer); socket.close(); resolve(message.body);
     });
   });
-  for (const type of ['chatgpt-bridge/download-extension', 'chatgpt-bridge/export-extension']) {
+  for (const type of ['chatgpt-bridge/download-extension', 'chatgpt-bridge/save-extension', 'chatgpt-bridge/extension-save-status', 'chatgpt-bridge/export-extension']) {
     const limited = await rpc(type, 'limited');
     assert.equal(limited.error, 'unauthorized');
     assert.equal(limited.value, undefined);
   }
   assert.equal(fs.existsSync(path.join(dataDir, 'browser-extension')), false, '无权限请求不得生成扩展文件夹');
+  assert.equal(fs.existsSync(path.join(dataDir, 'downloads')), false, '无权限请求不得保存配对 ZIP');
   const status = await rpc('chatgpt-bridge/setup');
   assert.equal(status.value.version, pkg.version);
   assert.ok(!JSON.stringify(status).includes(token));
@@ -120,6 +121,13 @@ async function verifyConsole(app, local, dataDir, token, bridgePort) {
   const paired = JSON.parse(vm.runInNewContext(Buffer.from(files['config.js']).toString() + '\nJSON.stringify(BRIDGE)'));
   assert.deepEqual(paired, { url: `http://127.0.0.1:${bridgePort}`, token });
   assert.equal(JSON.parse(Buffer.from(files['manifest.json'])).version, pkg.version);
+  const saved = await rpc('chatgpt-bridge/save-extension');
+  assert.ok(!saved.error, saved.error);
+  assert.deepEqual(saved.value, { outputFile: path.join(dataDir, 'downloads', download.value.filename) });
+  assert.ok(!JSON.stringify(saved).includes(token));
+  const savedFiles = unzipSync(fs.readFileSync(saved.value.outputFile));
+  assert.deepEqual(Object.keys(savedFiles).sort(), Object.keys(files).sort());
+  for (const [name, bytes] of Object.entries(files)) assert.deepEqual(savedFiles[name], bytes);
   const exported = await rpc('chatgpt-bridge/export-extension');
   assert.ok(!exported.error, exported.error);
   assert.deepEqual(exported.value, { outputDir: path.join(dataDir, 'browser-extension') });
@@ -147,7 +155,7 @@ async function verify() {
       assert.ok(!/(^|\/)(?:data|probe|node_modules|test|\.github|dist)(\/|$)/.test(file), '打包了开发或运行数据：' + file);
       assert.ok(!/(^|\/)(?:\.env(?:\..*)?|\.npmrc|config\.js|web-bridge-token)$/.test(file), '打包了本机配置：' + file);
     }
-    for (const file of [pkg.main, 'client/index.js', 'LICENSE', 'docs/installation.md', 'docs/release-notes.md', ...Object.values(pkg.bin)])
+    for (const file of [pkg.main, 'client/index.js', 'src/lib/save-dialog.cjs', 'LICENSE', 'docs/installation.md', 'docs/release-notes.md', ...Object.values(pkg.bin)])
       assert.ok(files.includes(file), '发行包缺少文件：' + file);
     const publishedFiles = new Set(files);
     for (const file of files.filter(name => name.endsWith('.md'))) {
@@ -172,7 +180,7 @@ async function verify() {
     const plugin = local(pkg.name);
     const installedRoot = path.dirname(path.dirname(local.resolve(pkg.name)));
     assert.equal(typeof plugin.Config, 'function');
-    assert.equal(typeof plugin.usage, 'string');
+    assert.equal(plugin.usage, undefined, '插件配置页应只显示参数与设置，不应包含介绍');
     assert.throws(() => plugin.Config({ allowedUsers: [] }));
     const { App } = local('koishi');
     stage('发行包已加载，正在启动隔离 Koishi');

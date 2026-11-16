@@ -3,9 +3,9 @@
 当前命令已收拢到 `/chat`、`/task`、`/admin` 与 `/notify`，见[命令速查](commands.md)。本文中的 `/new`、`/status`、`/retry` 等旧命令继续兼容，权限与对应的新命令相同。
 
 0.4.1 起，新安装、浏览器扩展导出、诊断和数据迁移以 [安装说明](installation.md) 为准。
-新安装默认数据位于 `<Koishi 实例>/data/codex-image-local/`。向导直接生成的扩展和无控制台手动导出的扩展默认位于数据目录的 `browser-extension/`。
-向导下载的 ZIP 保存在浏览器下载目录，解压位置由用户选择。
-从市场安装后，启用插件，在控制台左侧打开 **Koishi AI Chat Bridge 安装**，选择 Chrome 或 Edge。Desktop 内置窗口可直接生成扩展文件夹，再到同机浏览器加载；也可在独立浏览器中打开控制台，下载配对 ZIP、解压并加载。
+新安装默认数据位于 `<Koishi 实例>/data/codex-image-local/`。控制台使用 ZIP 安装，扩展解压位置由用户选择。无控制台时，CLI 手动导出的扩展默认位于数据目录的 `browser-extension/`。
+Desktop 向导通过系统「另存为」窗口选择 ZIP 保存位置，页面会显示完整文件路径；独立浏览器下载的 ZIP 遵循浏览器下载设置。解压位置由用户选择。
+从市场安装后，启用插件，在控制台左侧打开 **浏览器扩展安装与连接**，选择 Chrome 或 Edge。Desktop 内置窗口选择位置后将 ZIP 保存到本机，独立浏览器直接触发下载获取 ZIP；解压后在同机浏览器加载。
 Chrome 使用 `chrome://extensions`，Edge 使用 `edge://extensions`；两者共用一份扩展。切换前先停用原浏览器中的此扩展，同一 Koishi 实例同时只启用一份扩展。
 向导显示连接状态，自动使用当前实例的实际端口和数据目录。完整步骤见 [安装说明](installation.md#通过控制台安装-chrome--edge-扩展)。
 无控制台部署的命令与 E404 排查见 [手动导出](installation.md#无控制台时手动导出扩展)。

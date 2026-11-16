@@ -24,20 +24,43 @@ test('skills are owned per conversation, inherited explicitly and published only
 });
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'drawing-conversations-'));
 const THREAD = '11111111-2222-3333-4444-555555555555';
-test('reopening commits closure and replacement together, including at the session limit', () => {
+test('new topics preserve existing conversations and require explicit closure at the session limit', () => {
   const c = new Conversations(path.join(temp(), 'sessions.json'));
   for (let i = 0; i < 20; i++) c.create('alice', 'qq:a', 'topic');
   const previous = c.current('alice', 'qq:a');
   const save = c.save.bind(c);
   c.save = () => { throw Error('disk full'); };
-  assert.throws(() => c.reopen('alice', 'qq:a', 'new'), /disk full/);
+  assert.throws(() => c.create('alice', 'qq:a', 'new'), /最多保留/);
+  assert.throws(() => c.close(previous.id, 'alice', 'qq:a'), /disk full/);
   assert.equal(c.current('alice', 'qq:a'), previous);
   assert.equal(c.list('alice', 'qq:a').length, 20);
   c.save = save;
-  const next = c.reopen('alice', 'qq:a', 'new');
+  c.close(previous.id, 'alice', 'qq:a');
+  const next = c.create('alice', 'qq:a', 'new');
   assert.equal(previous.closed, true);
   assert.equal(c.list('alice', 'qq:a').length, 20);
   assert.equal(new Conversations(c.file).current('alice', 'qq:a').id, next.id);
+});
+
+test('conversation lookups preserve scope, list order and live references after publication and restart', t => {
+  const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const c = new Conversations(path.join(root, 'sessions.json'));
+  const first = c.create('alice', 'qq:a', 'first'), second = c.create('alice', 'qq:a', 'second');
+  const other = c.create('bob', 'qq:a', 'other'), room = c.create('alice', 'qq:b', 'room');
+  c.rename(first.id, 'alice', 'qq:a', 'renamed');
+  assert.equal(c.get(first.id, 'alice', 'qq:a'), first);
+  assert.equal(first.name, 'renamed');
+  assert.equal(c.get(other.id, 'alice', 'qq:a'), undefined);
+  assert.equal(c.get(room.id, 'alice', 'qq:a'), undefined);
+  const list = c.list('alice', 'qq:a'); list.reverse(); list.length = 0;
+  assert.deepEqual(c.list('alice', 'qq:a'), [first, second]);
+  c.close(second.id, 'alice', 'qq:a');
+  assert.equal(c.get(second.id, 'alice', 'qq:a'), undefined);
+  assert.equal(c.current('alice', 'qq:a'), undefined);
+  const restored = new Conversations(c.file);
+  assert.deepEqual(restored.list('alice', 'qq:a'), [first]);
+  assert.equal(restored.current('bob', 'qq:a').id, other.id);
+  assert.equal(restored.current('alice', 'qq:b').id, room.id);
 });
 test('failed state publication leaves selection, names, closure and thread binding unchanged', () => {
   const c = new Conversations(path.join(temp(), 'sessions.json'));
