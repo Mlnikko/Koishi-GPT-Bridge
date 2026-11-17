@@ -8,7 +8,7 @@
 在 Koishi 插件市场搜索 `chatgpt-bridge`。独立 npm 实例也可在实例目录安装：
 
 ```bash
-npm install koishi-plugin-chatgpt-bridge@0.5.2 --registry=https://registry.npmjs.org
+npm install koishi-plugin-chatgpt-bridge@0.5.3 --registry=https://registry.npmjs.org
 ```
 
 Koishi Desktop 的依赖由插件市场管理。启用前填写：
@@ -50,7 +50,7 @@ Desktop 取消保存不会写入文件，成功后才显示路径；独立浏览
 先启动插件，再在 **Koishi 实例目录（`koishi.yml` 所在目录）**运行：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.2 koishi-gpt-bridge-setup
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.3 koishi-gpt-bridge-setup
 ```
 
 默认导出到 `<实例>/data/codex-image-local/browser-extension/`，在扩展管理页加载该目录。
@@ -58,8 +58,8 @@ npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.2 koishi-gpt-bridge-setup
 从其他位置运行或使用自定义配置时，显式指定实例与相同的数据目录：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.2 koishi-gpt-bridge-setup --instance-dir "/实际路径/Koishi 实例" --data-dir "data/my-gpt" --port 5142
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.2 koishi-gpt-bridge-doctor "/实际路径/Koishi 实例/data/my-gpt"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.3 koishi-gpt-bridge-setup --instance-dir "/实际路径/Koishi 实例" --data-dir "data/my-gpt" --port 5142
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.3 koishi-gpt-bridge-doctor "/实际路径/Koishi 实例/data/my-gpt"
 ```
 
 相对 `dataDir`、`skillsDir` 从实例目录解析。`--output` 可指定其他空目录或工具已管理的目录，不能导出到 npm 插件包内。
