@@ -8,7 +8,8 @@ const plugin=require('../src/index.cjs');
 const {install}=require('./install-browser-extension.cjs');
 const {visionPng}=require('./vision-fixture.cjs');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function validate({root,port=5149,prepare=false}={}){
+async function validate({root,port=5149,prepare=false,settingsOnly=false,model}={}){
+ if(settingsOnly&&!model&&!prepare)throw Error('模型切换验收需要 GEMINI_MODEL（网页实际模型或模式名称）');
  if(!Number.isSafeInteger(port)||port<1||port>65535)throw Error('Gemini 验收端口必须是 1–65535 的整数');
  root=path.resolve(root||path.join(__dirname,'../data/acceptance/gemini-live'));
  fs.mkdirSync(root,{recursive:true,mode:0o700});
@@ -20,7 +21,7 @@ async function validate({root,port=5149,prepare=false}={}){
  await new Promise((resolve,reject)=>{probe.once('error',reject);probe.listen(port,'127.0.0.1',resolve);});
  await new Promise(resolve=>probe.close(resolve));
  const owner='gemini-live',stages=[],disposes=[],marker='GEMINI-'+randomUUID().slice(0,8);
- const report={startedAt:new Date().toISOString(),backend:'real-gemini-web',qqTransport:'simulated',marker,turns:[],passed:false};
+ const report={startedAt:new Date().toISOString(),backend:'real-gemini-web',qqTransport:'simulated',scope:settingsOnly?'settings-only':'text-and-images',marker,turns:[],passed:false};
  const save=()=>fs.writeFileSync(path.join(root,'validation.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});
  const session=(prompt,image)=>({platform:'qq',userId:owner,channelId:owner,isDirect:true,messageId:randomUUID(),timestamp:Date.now(),sent:[],stripped:{content:prompt},
   elements:[{type:'text',attrs:{content:prompt}},...(image?[{type:'img',attrs:{src:'data:image/png;base64,'+image.toString('base64')}}]:[])],
@@ -62,6 +63,18 @@ async function validate({root,port=5149,prepare=false}={}){
   // reused remote conversation into returning images even for text prompts.
   assert.match(await command('/new Gemini 网页链路验收'),/已开启/);
   assert.match(await command('/provider gemini'),/Gemini/);
+  if(settingsOnly){
+   assert.match(await command('/admin webmodel '+model),/已设为/);
+   for(const level of ['low','high']){
+    assert.match(await command('/admin reasoning '+level),/已设为/);
+    const row=await turn('model-thinking-'+level,'网页选项切换验收。只回复：'+marker+'-'+level);
+    assert.match(row.reply,new RegExp(marker));
+    const evidence=JSON.parse(fs.readFileSync(path.join(root,'jobs',row.jobId,'submission.json')));
+    assert.equal(evidence.settings.reasoning,level);assert.ok(evidence.settings.model.id);
+    row.settings=evidence.settings;save();
+   }
+   report.passed=true;return report;
+  }
   const first=await turn('text-table-code','网页桥接验收。请记住校验码 '+marker+'，回复一段简短中文、一张含两行数据的 Markdown 表格和一个 JavaScript 代码块，最后写出校验码。');
   assert.match(first.reply,new RegExp(marker));assert.ok(first.segments.some(s=>s.type==='code'));assert.match(first.reply,/\|/);
   assert.match(await command('/provider chatgpt'),/ChatGPT/);assert.match(await command('/provider gemini'),/Gemini/);
@@ -78,5 +91,5 @@ async function validate({root,port=5149,prepare=false}={}){
  finally{for(const fn of disposes)fn();report.finishedAt=new Date().toISOString();save();}
  return report;
 }
-if(require.main===module)validate({prepare:process.argv.includes('--prepare'),root:process.env.GEMINI_ACCEPTANCE_ROOT,port:Number(process.env.WEB_BRIDGE_PORT||5149)}).catch(err=>{console.error(err.message);process.exitCode=1;});
+if(require.main===module)validate({prepare:process.argv.includes('--prepare'),settingsOnly:process.argv.includes('--settings-only'),model:process.env.GEMINI_MODEL,root:process.env.GEMINI_ACCEPTANCE_ROOT,port:Number(process.env.WEB_BRIDGE_PORT||5149)}).catch(err=>{console.error(err.message);process.exitCode=1;});
 module.exports={validate};

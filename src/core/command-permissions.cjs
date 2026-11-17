@@ -6,7 +6,7 @@ const COMMAND_ROLES = Object.freeze({
   '/help': 'user', '/new': 'user', '/chat': 'user', '/rename': 'user', '/close': 'user',
   '/mode': 'user', '/skill': 'user', '/preset': 'user', '/prompt': 'user', '/draw': 'user',
   '/status': 'user', '/stop': 'user', '/retry': 'user', '/logs': 'user', '/groupfriend': 'user',
-  '/admin': 'admin', '/provider': 'admin', '/model': 'admin', '/backend': 'admin', '/reasoning': 'admin',
+  '/admin': 'admin', '/provider': 'admin', '/model': 'admin', '/webmodel': 'admin', '/backend': 'admin', '/reasoning': 'admin',
 });
 const GROUP_MUTATIONS = new Set(['/new', '/rename', '/close', '/stop']);
 

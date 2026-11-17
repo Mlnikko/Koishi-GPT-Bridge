@@ -1,5 +1,7 @@
 'use strict';
 const { MODES, modeOf, definitionOf, contextOf } = require('./modes.cjs');
+const { normalizeReasoning } = require('./reasoning.cjs');
+const { normalizeWebModel } = require('./web-model.cjs');
 
 // Provider IDs are distinct from product modes and legacy transport names.
 // Old records without an ID retain their original ChatGPT / LM Studio route.
@@ -40,11 +42,14 @@ class Providers {
     const needs = [
       [(job.input || []).some(item => item.type === 'image'), 'images', '图片输入'],
       [job.reasoningEffort, 'reasoning', '推理程度选择'],
+      [job.webModel, 'webModel', '网页模型选择'],
       [job.preset, 'presets', '预设'],
       [job.skill, modeOf(job) === 'local' ? 'localSkills' : 'nativeSkills', '技能'],
     ];
     for (const [needed, capability, label] of needs)
       if (needed && capabilities[capability] !== true) throw Error(adapter.label + ' 不支持' + label + '；本次未提交');
+    if (job.reasoningEffort) normalizeReasoning(job.reasoningEffort, modeOf(job), adapter.id);
+    if (job.webModel) normalizeWebModel(job.webModel, adapter.id);
     return adapter;
   }
   close() {

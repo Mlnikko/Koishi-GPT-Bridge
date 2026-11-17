@@ -1,6 +1,8 @@
 'use strict';
 const { webProvider, WEB_PROVIDERS } = require('../../core/web-providers.cjs');
 const { modeOf } = require('../../core/modes.cjs');
+const { normalizeReasoning } = require('../../core/reasoning.cjs');
+const { normalizeWebModel } = require('../../core/web-model.cjs');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -55,7 +57,7 @@ function webFailure(reply, provider = 'chatgpt') {
     return error('thread_gone', '原 '+label+' 网页会话已不存在或无法打开。');
   if (/会话不匹配|会话与任务不一致/.test(text))
     return error('thread_mismatch', label+' 网页没有停在任务指定的会话上，本次未提交：' + safeReason(text));
-  if (/推理程度|强度档位|技能|模式/.test(text))return error('browser_interaction',label+' 网页操作未完成：'+safeReason(text));
+  if (/推理程度|强度档位|模型|深度思考|技能|模式/.test(text))return error('browser_interaction',label+' 网页操作未完成：'+safeReason(text));
   if (/页面加载|标签页|任务页|浏览器窗口|输入框|发送按钮|无法填写|提交状态|页面脚本|人工验证|参考图片|图片上传|解析失败|无法附加|回复文件|文件预览/.test(text))
     return error('browser_interaction', label+' 网页操作未完成：' + safeReason(text));
   const info = failureInfo({ technical: text });
@@ -105,6 +107,11 @@ class WebBridge {
     const site = webProvider(id);
     return !site.capability || this[site.id + 'Supported'] === true;
   }
+  supportsSettings(job) {
+    const site = siteOf(job);
+    return !(job.reasoningEffort || job.webModel) || (site.settingsCapability
+      ? this[site.id + 'SettingsSupported'] === true : this.reasoningSupported === true);
+  }
   requestInfo() {
     const p=this.pending;
     if(!p)return null;
@@ -114,6 +121,7 @@ class WebBridge {
       // put the local instruction snapshot into the webpage's user message.
       ...(p.job.skill ? {skill:{name:p.job.skill.name}} : {}),
       ...(p.job.reasoningEffort ? {reasoningEffort:p.job.reasoningEffort} : {}),
+      ...(p.job.webModel ? {webModel:p.job.webModel} : {}),
       // Only metadata crosses to the extension here; the bytes are served on demand
       // by GET /input so a poll never carries megabytes of image data.
       images:imagesOf(p.job.input)
@@ -132,15 +140,17 @@ class WebBridge {
         this.reasoningSupported=capabilities.includes('reasoning');
         this.nativeSkillsSupported=capabilities.includes('native-skills');
         this.webModesSupported=capabilities.includes('web-modes');
-        for(const site of Object.values(WEB_PROVIDERS))
+        for(const site of Object.values(WEB_PROVIDERS)) {
           if(site.capability)this[site.id+'Supported']=capabilities.includes(site.capability);
+          if(site.settingsCapability)this[site.id+'SettingsSupported']=capabilities.includes(site.settingsCapability);
+        }
         const site=this.pending&&siteOf(this.pending.job);
         if(site&&!this.supportsProvider(site.id))
           this.pending.finish(error('browser_upgrade',site.label+' 需要更新并重载浏览器扩展；本次未提交网页'));
         // Older extensions ignore unknown task fields. Never let one submit a
         // request with an explicitly selected effort that it cannot apply.
-        if(this.pending?.job.reasoningEffort&&!this.reasoningSupported)
-          this.pending.finish(error('browser_upgrade','切换推理程度需要重新加载新版浏览器扩展；本次未提交网页'));
+        if(this.pending&&!this.supportsSettings(this.pending.job))
+          this.pending.finish(error('browser_upgrade','切换网页模型或推理程度需要重新加载新版浏览器扩展；本次未提交网页'));
         if(this.pending?.job.skill&&!this.nativeSkillsSupported)
           this.pending.finish(error('browser_upgrade','原生 @技能需要重新加载新版浏览器扩展；本次未提交网页'));
         if(this.pending&&modeOf(this.pending.job)==='work'&&!this.webModesSupported)
@@ -264,7 +274,12 @@ class WebBridge {
     if(modeOf(job)==='chat'&&job.skill)throw error('mode_mismatch','聊天模式不调用技能');
     if(!this.health().online)throw error('browser_offline',site.label+' 网页连接器未在线。请打开安装扩展的 Chrome 或 Edge 并启用扩展，等待连接后重试');
     if(!this.supportsProvider(site.id))throw error('browser_upgrade',site.label+' 需要更新并重载浏览器扩展；本次未提交网页');
-    if(job.reasoningEffort&&!this.reasoningSupported)throw error('browser_upgrade','切换推理程度需要重新加载新版浏览器扩展；本次未提交网页');
+    if(job.reasoningEffort)normalizeReasoning(job.reasoningEffort,modeOf(job),site.id);
+    if(job.webModel){
+      if(site.capabilities.webModel!==true)throw error('mode_mismatch',site.label+' 不支持网页模型选择');
+      normalizeWebModel(job.webModel,site.id);
+    }
+    if(!this.supportsSettings(job))throw error('browser_upgrade','切换网页模型或推理程度需要重新加载新版浏览器扩展；本次未提交网页');
     if(job.skill&&!this.nativeSkillsSupported)throw error('browser_upgrade','原生 @技能需要重新加载新版浏览器扩展；本次未提交网页');
     if(modeOf(job)==='work'&&!this.webModesSupported)throw error('browser_upgrade','工作模式需要重新加载新版浏览器扩展；本次未提交网页');
     if(threadId)bindThread({onThread,job},threadId);

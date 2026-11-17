@@ -5,7 +5,7 @@
 
 | 模式 | 后台 | 独立设置与历史 |
 | --- | --- | --- |
-| 聊天 `chat` | ChatGPT、Gemini、DeepSeek | 各网页后台的会话绑定，ChatGPT 推理设置 |
+| 聊天 `chat` | ChatGPT、Gemini、DeepSeek | 各网页后台的会话绑定与推理设置，Gemini 网页模型 |
 | 工作 `work` | ChatGPT Work | 独立网页会话、原生技能与工作强度 |
 | 本地 `local` | LM Studio | 模型、角色预设、技能文本；每模型独立历史 |
 

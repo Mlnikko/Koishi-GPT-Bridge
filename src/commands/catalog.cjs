@@ -23,6 +23,7 @@ const COMMAND_CATALOG = Object.freeze({
   '/admin': { path: '/admin', section: 'admin' },
   '/provider': { path: '/admin provider', section: 'admin', summary: 'provider 后台' },
   '/model': { path: '/admin model', section: 'admin', summary: 'model 模型' },
+  '/webmodel': { path: '/admin webmodel', section: 'admin', summary: 'webmodel 网页模型' },
   '/reasoning': { path: '/admin reasoning', section: 'admin', summary: 'reasoning 推理' },
   '/backend': { path: '/backend', section: 'admin', hidden: true },
   '/groupfriend': { path: '/groupfriend', section: 'group' },

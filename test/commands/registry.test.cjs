@@ -8,7 +8,7 @@ function fixture(config = { commandPermissions: false }) {
   const registry = new CommandRegistry({ readCommand: () => [], permissions: new CommandPermissions(config) });
   for (const definition of ['/chat [编号:string]', '/new [名称:text]', '/rename [名称:text]', '/close [编号:string]',
     '/status [编号:string]', '/stop [编号:string]', '/retry [编号:string]', '/logs [on|off:string]',
-    '/admin', '/provider [后台:string]', '/model [编号:text]', '/reasoning [程度:string]', '/preset [名称:text]']) {
+    '/admin', '/provider [后台:string]', '/model [编号:text]', '/webmodel [名称:text]', '/reasoning [程度:string]', '/preset [名称:text]']) {
     const action = definition.split(' ')[0];
     registry.command(definition, action).action((_context, value) => ({ action, value }));
   }
@@ -28,6 +28,7 @@ test('subcommands route before roots, normalize path whitespace and preserve the
     ['/task stop abc123', '/stop', 'abc123'], ['/task retry', '/retry', undefined],
     ['/notify off', '/logs', 'off'], ['/logs on', '/logs', 'on'],
     ['/ADMIN\tPROVIDER gemini', '/provider', 'gemini'], ['/admin model local/model', '/model', 'local/model'],
+    ['/admin webmodel 4 Hydrogen', '/webmodel', '4 Hydrogen'],
   ]) assert.deepEqual(await dispatch(text), { action, value }, text);
   const body = 'create 多字 名称\n保留  两个空格\n/new /stop /reasoning high\n第三行';
   assert.deepEqual(await dispatch('/preset ' + body), { action: '/preset', value: body });
@@ -46,7 +47,7 @@ test('required arguments, list-only routes and scalar values reject malformed in
 test('canonical and compatibility routes authorize the same actions before executing handlers', async () => {
   const { dispatch } = fixture({ commandPermissions: true, adminUsers: ['manager'], groupChatShared: true });
   for (const text of ['/provider gemini', '/admin provider gemini', '/model id', '/admin model id',
-    '/reasoning high', '/admin reasoning high', '/admin']) {
+    '/reasoning high', '/admin reasoning high', '/admin webmodel Hydrogen', '/webmodel Hydrogen', '/admin']) {
     assert.match(await dispatch(text), /需要开发 \/ 管理权限/, text);
   }
   for (const text of ['/new', '/chat new', '/chat id', '/chat use id', '/rename 名称', '/chat rename 名称',

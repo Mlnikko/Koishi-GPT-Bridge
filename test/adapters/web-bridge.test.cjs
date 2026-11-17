@@ -6,6 +6,22 @@ const {saveAsset}=require('../../src/lib/reply-assets.cjs');
 const {animatedGif}=require('../helpers/media.cjs');
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'web-bridge-test-'));
 
+test('unsupported website models and missing thinking controls are actionable browser failures',()=>{
+ assert.equal(webFailure('当前账号无法使用 Gemini 模型 Carbon；本次未提交','gemini').code,'browser_interaction');
+ assert.equal(webFailure('无法定位可用的 DeepSeek 深度思考开关；本次未提交','deepseek').code,'browser_interaction');
+});
+
+for(const provider of ['gemini','deepseek'])test(provider+' settings require site-specific upgrade capability even when legacy reasoning is advertised',async t=>{
+ const {b,job}=await setup(t);Object.assign(job,{provider,mode:'chat',reasoningEffort:provider==='gemini'?'high':'off',...(provider==='gemini'?{webModel:'Hydrogen'}:{})});
+ const heartbeat=async caps=>b.handle({method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':caps}},{writeHead(){},end(){}});
+ const legacy='reasoning,provider-'+provider+'-v1';await heartbeat(legacy);
+ await assert.rejects(b.run(job),e=>e.code==='browser_upgrade');assert.equal(b.pending,null);
+ await heartbeat(legacy+',provider-'+provider+'-settings-v1');
+ const result=b.run(job).catch(e=>e);await new Promise(setImmediate);
+ assert.equal(b.requestInfo().reasoningEffort,job.reasoningEffort);assert.equal(b.requestInfo().webModel,job.webModel);
+ await heartbeat(legacy);assert.equal((await result).code,'browser_upgrade');assert.equal(b.pending,null);
+});
+
 for(const token of ['', '  \n', 'malformed-token'])test('invalid persisted tokens fail closed before listening: '+JSON.stringify(token),t=>{
  const root=temp();t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const file=path.join(root,'web-bridge-token');fs.writeFileSync(file,token);

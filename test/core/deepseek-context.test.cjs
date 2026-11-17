@@ -20,7 +20,7 @@ test('DeepSeek persists isolated history across ChatGPT, Gemini, Work and restar
   chats.setProvider(chat, 'deepseek'); chats.bindProvider(chat, 'deepseek', NEXT);
   assert.equal(providerContextOf(chat).threadId, NEXT);
   assert.equal(providerContextOf(chat).reasoningEffort, undefined);
-  assert.throws(() => chats.setReasoning(chat.id, 'u', 'r', 'high'), /DeepSeek.*不支持/);
+  assert.throws(() => chats.setReasoning(chat.id, 'u', 'r', 'high'), /用法/);
   chats.setMode(chat, 'work'); assert.equal(providerOf(chat), 'chatgpt');
   chats.setProvider(chat, 'chatgpt'); assert.equal(providerContextOf(chat).webThreadId, THREAD);
   chats.setProvider(chat, 'gemini'); assert.equal(providerContextOf(chat).threadId, '0123456789abcdef');
@@ -45,7 +45,7 @@ test('DeepSeek accepts template text but refuses Work, native skills and ChatGPT
   const providers = new Providers([createWebProvider('deepseek', {})]);
   assert.equal(providers.forTask({ provider: 'deepseek', mode: 'chat', imagePrompt: { text: '画星星' },
     input: [{ type: 'text', text: '画星星' }] }).id, 'deepseek');
-  for (const extra of [{ mode: 'work' }, { skill: {} }, { reasoningEffort: 'high' }])
+  for (const extra of [{ mode: 'work' }, { skill: {} }])
     assert.throws(() => providers.forTask({ provider: 'deepseek', mode: 'chat', ...extra }), /不支持/);
 });
 for (const confirmed of [true, false]) test('DeepSeek missing conversation recovery requires unsubmitted evidence: ' + confirmed, async t => {

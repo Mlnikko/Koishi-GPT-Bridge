@@ -8,6 +8,7 @@ const { validateSegments } = require('../lib/reply.cjs');
 const { recoverAssets } = require('../lib/reply-assets.cjs');
 const { JobStore, JOB_VERSION } = require('./job-store.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
+const { normalizeWebModel } = require('./web-model.cjs');
 const { validatePresetSnapshot } = require('./presets.cjs');
 const { validateSkillSnapshot } = require('./skills.cjs');
 const { providerOf } = require('./providers.cjs');
@@ -89,7 +90,7 @@ class JobQueue {
   }
   // `segments` 是入站适配器产出的有序片段；图片片段此时还指向下载暂存目录，
   // 任务目录建好之后统一搬进来，这样重启也能解析出每一张参考图。
-  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, backend, model, preset, skill, imagePrompt, groupFriend, segments = [] }) {
+  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, webModel, backend, model, preset, skill, imagePrompt, groupFriend, segments = [] }) {
     const duplicate = this.duplicate(owner, conversation, messageId);
     if (duplicate) return { job: duplicate, duplicate: true };
     if (this.closed) throw new Error('桥接服务正在关闭');
@@ -97,7 +98,11 @@ class JobQueue {
     if (provider !== undefined && (typeof provider !== 'string' || !/^[a-z][a-z0-9-]*$/.test(provider))) throw Error('无效的模型供应商编号');
     if (backend !== undefined && backend !== MODES[mode].backend) throw Error('任务模式与执行后端不一致');
     if (mode === 'chat' && skill) throw Error('聊天模式不调用技能，请切换到工作模式');
-    if (reasoningEffort !== undefined) reasoningEffort = normalizeReasoning(reasoningEffort, mode);
+    if (reasoningEffort !== undefined) reasoningEffort = normalizeReasoning(reasoningEffort, mode, provider);
+    if (webModel !== undefined) {
+      if (mode !== 'chat' || provider !== 'gemini') throw Error('网页模型选择只适用于 Gemini 聊天任务；DeepSeek 使用深度思考开关');
+      webModel = normalizeWebModel(webModel, provider);
+    }
     if (skill !== undefined) skill = validateSkillSnapshot(skill);
     if (preset !== undefined) {
       if (mode !== 'local') throw Error('预设只适用于本地模型任务');
@@ -144,6 +149,7 @@ class JobQueue {
       ...(imagePrompt ? { imagePrompt } : {}),
       ...(groupFriend ? { groupFriend } : {}),
       ...(reasoningEffort && reasoningEffort !== 'default' ? { reasoningEffort } : {}),
+      ...(webModel ? { webModel } : {}),
       status: 'queued', delivery: 'pending', createdAt: Date.now(), dir };
     try { this.save(j); } catch (err) { this.store.forget(j.id); fs.rmSync(dir, { recursive: true, force: true }); throw err; }
     const metadata = this.store.metadata(j);

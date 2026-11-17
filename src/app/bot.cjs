@@ -90,6 +90,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
       : `\n网页技能：@${j.skill.name}`) : '')
     + (j.imagePrompt ? `\n图片模板：${j.imagePrompt.name}（版本 ${j.imagePrompt.revision.slice(0, 8)}）` : '')
     + (j.reasoningEffort ? `\n推理程度：${reasoningLabel(j.reasoningEffort, modeOf(j))}` : '')
+    + (j.webModel ? `\n网页模型：${j.webModel}` : '')
     + (imagesIn(j).length ? `\n参考图片：${imagesIn(j).length} 张` : '')
     + (j.status === 'ready' ? `\n回复发送：${j.delivery === 'sent' ? '成功' : j.delivery === 'failed' ? '失败' : '待发送'}（已确认 ${j.deliveryCursor || 0} 段）。可发送「/task retry ${j.id}」。` : '')
     + (j.deliveryError ? `\n发送详情：${textMessage(j.deliveryError)}` : '')
@@ -144,9 +145,11 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
       if (modeOf(chat) !== mode) throw Error('会话模式已变化，请重新发送消息');
       if (providers.forRecord(chat).id !== provider.id) throw Error('会话供应商已变化，请重新发送消息');
       providers.forTask({ mode, provider: provider.id, input: prepared, skill, preset, imagePrompt,
+        webModel: mode === 'chat' ? settings.webModel : undefined,
         reasoningEffort: mode === 'local' ? undefined : settings.reasoningEffort });
       const { job, duplicate: again } = q.enqueue({ owner: owner(session), conversation: conversation(session),
         messageId: session.messageId, sessionId: chat.id, mode, provider: provider.id, reasoningEffort: mode === 'local' ? undefined : settings.reasoningEffort,
+        webModel: mode === 'chat' ? settings.webModel : undefined,
         backend: mode === 'local' ? 'lmstudio' : undefined, model: settings.model, preset, skill, imagePrompt, segments: prepared });
       if (again) return notifications(session) ? status(job) : undefined;
       sessions.set(job.id, session);

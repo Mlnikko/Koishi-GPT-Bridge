@@ -62,7 +62,8 @@
 | --- | --- |
 | `/admin provider [后台]` | 查看或切换 chatgpt/gemini/deepseek，各后台历史分别保留 |
 | `/admin model [模型编号]` | 列出本机模型；带编号选择模型并进入本地模式 |
-| `/admin reasoning [程度]` | ChatGPT 推理设置；聊天支持 default/instant/medium/high/xhigh/pro，工作支持 default/instant/pro 和档位 1–9 |
+| `/admin webmodel [名称]` | Gemini 按网页模型或模式名称选择；DeepSeek chat/reasoner 对应普通／深度思考模式；default 跟随网页 |
+| `/admin reasoning [程度]` | ChatGPT 聊天 default/instant/medium/high/xhigh/pro，工作 default/instant/pro 或档位 1–9；Gemini default/low/medium/high；DeepSeek default/on/off |
 
 管理账号由 `adminUsers` 配置，分级由 `commandPermissions` 控制，具体见[命令权限表](command-permissions.md)。
 群友模式有独立的群权限：普通成员用 `/groupfriend` 查看状态，群主、群管理员、配置的群友管理员或开发/管理账号可用 on/off/clear/provider 管理本群。详见[群友模式](group-friend.md)。
@@ -84,5 +85,6 @@
 | `/provider [后台]` | `/admin provider [后台]` |
 | `/model [编号]` | `/admin model [编号]` |
 | `/reasoning [程度]` | `/admin reasoning [程度]` |
+| `/webmodel [名称]` | `/admin webmodel [名称]` |
 
 `/backend` 继续兼容并保留管理权限，日常切换模式用 `/mode`。`/chat list`、`/task status [编号]` 也可使用，帮助中不重复展示。

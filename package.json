@@ -25,6 +25,7 @@
     "browser-extension/background.js",
     "browser-extension/bridge-client.js",
     "browser-extension/worker-state.js",
+    "browser-extension/provider-settings.js",
     "browser-extension/providers/gemini/page.js",
     "browser-extension/providers/gemini/worker.js",
     "browser-extension/providers.js",

@@ -3,6 +3,16 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { normalizeReasoning, reasoningLabel, reasoningUsage } = require('../../src/core/reasoning.cjs');
 
+test('Gemini and DeepSeek accept only their own native reasoning values', () => {
+  assert.equal(normalizeReasoning('低', 'chat', 'gemini'), 'low');
+  assert.equal(normalizeReasoning('high', 'chat', 'gemini'), 'high');
+  assert.equal(normalizeReasoning('开', 'chat', 'deepseek'), 'on');
+  assert.equal(normalizeReasoning('off', 'chat', 'deepseek'), 'off');
+  for (const [provider, bad] of [['gemini', 'on'], ['gemini', 'xhigh'], ['deepseek', 'high'], ['chatgpt', 'low']])
+    assert.throws(() => normalizeReasoning(bad, 'chat', provider), /用法/);
+  assert.throws(() => normalizeReasoning('high', 'work', 'gemini'), /用法/);
+});
+
 test('native Work tiers normalize consistently and remain unavailable to Chat or local mode', () => {
   assert.equal(normalizeReasoning(' 4 ', 'work'), 'tier-4');
   assert.equal(normalizeReasoning('tier-6', 'work'), 'tier-6');

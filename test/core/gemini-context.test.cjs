@@ -5,6 +5,21 @@ const {Conversations}=require('../../src/core/conversations.cjs');
 const {providerOf,providerContextOf}=require('../../src/core/providers.cjs');
 const {createWebProvider}=require('../../src/adapters/providers/web.cjs');
 function setup(t,options){const root=fs.mkdtempSync(path.join(os.tmpdir(),'gemini-context-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return new Conversations(path.join(root,'chats.json'),options);}
+test('provider model and reasoning settings persist independently, inherit without history, and default clears only the selected setting',t=>{
+ const chats=setup(t),chat=chats.create('u','r');chats.setReasoning(chat.id,'u','r','pro');
+ chats.setProvider(chat,'gemini');chats.setWebModel(chat.id,'u','r','4 Hydrogen');chats.setReasoning(chat.id,'u','r','low');
+ chats.setProvider(chat,'deepseek');chats.setWebModel(chat.id,'u','r','deepseek-reasoner');assert.equal(providerContextOf(chat).reasoningEffort,'on');
+ assert.throws(()=>chats.setWebModel(chat.id,'u','r','arbitrary-api-model'),/没有独立模型/);
+ chats.setWebModel(chat.id,'u','r','chat');assert.equal(providerContextOf(chat).reasoningEffort,'off');
+ chats.setProvider(chat,'gemini');assert.equal(providerContextOf(chat).webModel,'4 Hydrogen');assert.equal(providerContextOf(chat).reasoningEffort,'low');
+ chats.bindProvider(chat,'gemini','0123456789abcdef');
+ const reloaded=new Conversations(chats.file),saved=reloaded.current('u','r'),fresh=reloaded.create('u','r','new',{from:saved});
+ assert.equal(providerContextOf(fresh).webModel,'4 Hydrogen');assert.equal(providerContextOf(fresh).reasoningEffort,'low');assert.equal(providerContextOf(fresh).threadId,undefined);
+ reloaded.setReasoning(fresh.id,'u','r','default');assert.equal(providerContextOf(fresh).reasoningEffort,undefined);assert.equal(providerContextOf(fresh).webModel,'4 Hydrogen');
+ reloaded.setWebModel(fresh.id,'u','r','default');assert.equal(providerContextOf(fresh).webModel,undefined);
+ reloaded.setProvider(fresh,'chatgpt');assert.equal(providerContextOf(fresh).reasoningEffort,'pro');
+ reloaded.setProvider(fresh,'deepseek');assert.equal(providerContextOf(fresh).reasoningEffort,'off');
+});
 test('switching web providers preserves independent history and new topics inherit settings only',t=>{
  const chats=setup(t),chat=chats.create('u','r');chats.bindWeb(chat,'11111111-2222-3333-4444-555555555555');chats.setReasoning(chat.id,'u','r','high');
  chats.setProvider(chat,'gemini');assert.equal(providerOf(chat),'gemini');assert.equal(providerContextOf(chat).reasoningEffort,undefined);

@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-const source=['worker-state.js','providers/gemini/worker.js'].map(file=>fs.readFileSync(path.join(__dirname,'../browser-extension',file),'utf8')).join('\n');
+const source=['worker-state.js','provider-settings.js','providers/gemini/worker.js'].map(file=>fs.readFileSync(path.join(__dirname,'../browser-extension',file),'utf8')).join('\n');
 const task={id:'gemini-task',provider:'gemini',mode:'chat',text:'prompt',images:[]};
 const plain=v=>JSON.parse(JSON.stringify(v));
 function worker(current,result,tabs={},windows){
@@ -84,7 +84,7 @@ test('Gemini opens and activates text tasks before rendering can stall in the ba
  const changes=[];
  const w=worker(null,()=>({}),{get:async()=>({active:false,windowId:1}),query:async()=>[{id:9}],update:async id=>changes.push(id)});
  await w.step();assert.deepEqual(changes,[4]);assert.equal(w.storage.current.phase,'opening');assert.equal(w.storage.current.previousResourceTab,9);
- assert.equal(w.calls.find(c=>c.route==='/progress').body.timing.workerRevision,8);
+ assert.equal(w.calls.find(c=>c.route==='/progress').body.timing.workerRevision,9);
 });
 
 for(const userMovesAway of [false,true])test('Gemini focuses a background browser window and respects later user focus: '+userMovesAway,async()=>{
@@ -110,4 +110,24 @@ test('Gemini retries hidden-page activation once and refuses to submit if it sta
   {get:async()=>({focused:true}),update:async()=>{focus++;}});
  await w.step();assert.equal(focus,1);assert.equal(w.storage.current.visibilityFocusRetried,true);
  await w.step();assert.match(w.calls.find(c=>c.route==='/failure').body.message,/仍不可见/);assert.equal(w.calls.some(c=>c.op==='send'),false);
+});
+
+test('Gemini settings are confirmed before attachment and rechecked before the durable send',async()=>{
+ const job={...task,webModel:'Hydrogen',reasoningEffort:'high'},selection={model:{id:'h',label:'4 Hydrogen'},reasoning:'high'};
+ const w=worker(current({...job,phase:'settings',settingsChoice:{model:selection.model}}),op=>op==='settings'?{applied:true,selection}:op==='fill'?{filled:true}:{});
+ await w.step(job);assert.equal(w.storage.current.phase,'filling');assert.equal(w.calls.some(c=>c.op==='send'),false);
+ await w.step(job);assert.equal(w.storage.current.phase,'filled');
+ await w.step(job);assert.equal(w.storage.current.phase,'sending');assert.equal(w.calls.filter(c=>c.op==='settings').length,2);assert.equal(w.calls.filter(c=>c.op==='send').length,1);
+ await w.step(job);assert.equal(w.calls.filter(c=>c.op==='send').length,1);
+});
+test('Gemini never submits an unconfirmed setting or a setting changed before send',async()=>{
+ for(const phase of ['settings','filled']){
+  const job={...task,reasoningEffort:'high'},w=worker(current({...job,phase}),op=>op==='settings'?{applied:true,selection:{reasoning:'low'}}:{});
+  await w.step(job);assert.equal(w.calls.some(c=>c.op==='send'),false);assert.match(w.calls.find(c=>c.route==='/failure').body.message,/未经确认/);
+ }
+});
+test('Gemini settings retries are bounded and survive worker restart without a send',async()=>{
+ const job={...task,reasoningEffort:'high'},w=worker(current({...job,phase:'settings',settingsAttempts:19}),()=>({next:'thinking',choice:{}}));
+ await w.step(job);assert.equal(w.storage.current.settingsAttempts,20);await w.step(job);
+ assert.match(w.calls.find(c=>c.route==='/failure').body.message,/切换超时/);assert.equal(w.calls.some(c=>c.op==='send'),false);
 });

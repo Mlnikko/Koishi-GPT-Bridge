@@ -44,6 +44,7 @@ adminUsers:
 | `/admin model` | 不可用 | 可用 | 查看或选择本机具体模型 |
 | `/backend` | 不可用 | 可用 | 旧版后台切换入口，与新入口采用相同权限 |
 | `/admin reasoning` | 不可用 | 可用 | 调整网页推理档位 |
+| `/admin webmodel` | 不可用 | 可用 | Gemini 网页模型；DeepSeek 普通／深度思考模式 |
 | `/preset create/edit/delete`、`/prompt create/edit/delete` | 不可用 | 可用 | 修改会影响全实例的公共资源 |
 | `/groupfriend [status]` | 可用 | 可用 | 查看本群群友状态 |
 | `/groupfriend on/off/clear/provider` | 需要本群管理权限 | 可用 | 改变本群采集、回复策略或共享记忆 |

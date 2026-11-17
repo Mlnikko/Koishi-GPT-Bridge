@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-const source=['worker-state.js','providers/deepseek/worker.js'].map(file=>fs.readFileSync(path.join(__dirname,'../browser-extension',file),'utf8')).join('\n');
+const source=['worker-state.js','provider-settings.js','providers/deepseek/worker.js'].map(file=>fs.readFileSync(path.join(__dirname,'../browser-extension',file),'utf8')).join('\n');
 const THREAD='ca37877b-db66-4a69-a97a-337f3d15387d';
 const task={id:'ds-task',provider:'deepseek',mode:'chat',text:'prompt',images:[]};
 const current=extra=>({...task,tabId:4,threadId:THREAD,baseline:[],openedAt:Date.now()-15000,...extra});
@@ -60,4 +60,16 @@ test('DeepSeek restores hidden reply rendering once without resubmitting',async(
  const w=worker(current({phase:'sending',sentAt:Date.now()-25000}),()=>({visibility:'hidden',owns:false}));await w.step();
  assert.ok(w.storage.current.ownershipFocusAt);assert.equal(w.calls.some(c=>c.op==='send'||c.route==='/failure'),false);
  w.storage.current.ownershipFocusAt=Date.now()-21000;await w.step();assert.match(w.calls.find(c=>c.route==='/failure').body.message,/未重复发送/);
+});
+
+test('DeepSeek applies and rechecks thinking before a single durable send',async()=>{
+ const job={...task,reasoningEffort:'off'},w=worker(current({...job,phase:'settings'}),op=>op==='settings'?{applied:true,selection:{reasoning:'off'}}:op==='fill'?{filled:true}:{});
+ await w.step(job);assert.equal(w.storage.current.phase,'filling');await w.step(job);await w.step(job);
+ assert.equal(w.calls.filter(c=>c.op==='settings').length,2);assert.equal(w.calls.filter(c=>c.op==='send').length,1);
+ assert.equal(w.calls.find(c=>c.op==='send').job.settingsSelection.reasoning,'off');
+ await w.step(job);assert.equal(w.calls.filter(c=>c.op==='send').length,1);
+});
+test('DeepSeek refuses to send if the thinking switch cannot be confirmed',async()=>{
+ const job={...task,reasoningEffort:'on'},w=worker(current({...job,phase:'filled'}),op=>op==='settings'?{error:'DeepSeek 推理程度与任务不一致；本次未提交'}:{});
+ await w.step(job);assert.equal(w.calls.some(c=>c.op==='send'),false);assert.equal(w.calls.find(c=>c.route==='/failure').body.beforeSubmission,true);
 });

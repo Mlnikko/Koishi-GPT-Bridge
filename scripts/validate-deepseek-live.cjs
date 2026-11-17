@@ -8,7 +8,7 @@ const plugin=require('../src/index.cjs');
 const {install}=require('./install-browser-extension.cjs');
 const {visionPng}=require('./vision-fixture.cjs');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function validate({root,port=5150,prepare=false,textOnly=false}={}){
+async function validate({root,port=5150,prepare=false,textOnly=false,settingsOnly=false}={}){
  if(!Number.isSafeInteger(port)||port<1||port>65535)throw Error('DeepSeek 验收端口必须是 1–65535 的整数');
  root=path.resolve(root||path.join(__dirname,'../data/acceptance/deepseek-live'));
  fs.mkdirSync(root,{recursive:true,mode:0o700});
@@ -20,7 +20,7 @@ async function validate({root,port=5150,prepare=false,textOnly=false}={}){
  await new Promise((resolve,reject)=>{probe.once('error',reject);probe.listen(port,'127.0.0.1',resolve);});
  await new Promise(resolve=>probe.close(resolve));
  const owner='deepseek-live',stages=[],disposes=[],marker='DEEPSEEK-'+randomUUID().slice(0,8);
- const report={startedAt:new Date().toISOString(),backend:'real-deepseek-web',qqTransport:'simulated',scope:textOnly?'text-only':'text-and-images',marker,turns:[],passed:false};
+ const report={startedAt:new Date().toISOString(),backend:'real-deepseek-web',qqTransport:'simulated',scope:settingsOnly?'settings-only':textOnly?'text-only':'text-and-images',marker,turns:[],passed:false};
  const save=()=>fs.writeFileSync(path.join(root,'validation.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});
  const session=(prompt,image)=>({platform:'qq',userId:owner,channelId:owner,isDirect:true,messageId:randomUUID(),timestamp:Date.now(),sent:[],stripped:{content:prompt},
   elements:[{type:'text',attrs:{content:prompt}},...(image?[{type:'img',attrs:{src:'data:image/png;base64,'+image.toString('base64')}}]:[])],
@@ -62,6 +62,16 @@ async function validate({root,port=5150,prepare=false,textOnly=false}={}){
   // reused remote conversation into returning images even for text prompts.
   assert.match(await command('/new DeepSeek 网页链路验收'),/已开启/);
   assert.match(await command('/provider deepseek'),/DeepSeek/);
+  if(settingsOnly){
+   for(const level of ['off','on']){
+    assert.match(await command(level==='off'?'/admin webmodel chat':'/admin reasoning on'),/已设为/);
+    const row=await turn('thinking-'+level,'网页选项切换验收。只回复：'+marker+'-'+level);
+    assert.match(row.reply,new RegExp(marker));
+    const evidence=JSON.parse(fs.readFileSync(path.join(root,'jobs',row.jobId,'submission.json')));
+    assert.equal(evidence.settings.reasoning,level);row.settings=evidence.settings;save();
+   }
+   report.passed=true;return report;
+  }
   const first=await turn('text-table-code','网页桥接验收。请记住校验码 '+marker+'，回复一段简短中文、一张含两行数据的 Markdown 表格和一个 JavaScript 代码块，最后写出校验码。');
   assert.match(first.reply,new RegExp(marker));assert.ok(first.segments.some(s=>s.type==='code'));assert.match(first.reply,/\|/);
   assert.match(await command('/provider chatgpt'),/ChatGPT/);assert.match(await command('/provider deepseek'),/DeepSeek/);
@@ -81,5 +91,5 @@ async function validate({root,port=5150,prepare=false,textOnly=false}={}){
  finally{for(const fn of disposes)fn();report.finishedAt=new Date().toISOString();save();}
  return report;
 }
-if(require.main===module)validate({prepare:process.argv.includes('--prepare'),textOnly:process.argv.includes('--text-only'),root:process.env.DEEPSEEK_ACCEPTANCE_ROOT,port:Number(process.env.WEB_BRIDGE_PORT||5150)}).catch(err=>{console.error(err.message);process.exitCode=1;});
+if(require.main===module)validate({prepare:process.argv.includes('--prepare'),settingsOnly:process.argv.includes('--settings-only'),textOnly:process.argv.includes('--text-only'),root:process.env.DEEPSEEK_ACCEPTANCE_ROOT,port:Number(process.env.WEB_BRIDGE_PORT||5150)}).catch(err=>{console.error(err.message);process.exitCode=1;});
 module.exports={validate};

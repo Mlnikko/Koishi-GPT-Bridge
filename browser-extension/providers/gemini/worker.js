@@ -1,9 +1,10 @@
 // Gemini owns its page workflow; transport, queue and delivery stay shared.
 const geminiWorker=(()=>{
- const WORKFLOW_REVISION=8;
+ const WORKFLOW_REVISION=9;
  const post=(route,body)=>api(route,{...body,provider:'gemini'});
  const store=storeCurrent;
  const {activateTask,restoreFocus}=createTaskFocus('Gemini');
+ const settings=createTaskSettings('Gemini',page,store);
  async function page(current,op,extra={}){
   const tab=await chrome.tabs.get(current.tabId);
   if(!tab.url||tab.url==='about:blank'||/^(?:chrome|edge):\/\/newtab/.test(tab.url)){
@@ -14,7 +15,7 @@ const geminiWorker=(()=>{
   if(tab.status==='loading')return {pageLoading:true};
   const results=await chrome.scripting.executeScript({target:{tabId:current.tabId},
    ...(op==='image'?{world:'MAIN',func:geminiOriginalImage,args:[{...current,...extra,workerRevision:WORKFLOW_REVISION}]}:
-    {func:geminiPageStep,args:[op,{...current,...extra,workerRevision:WORKFLOW_REVISION}]})});
+    {func:op==='settings'?webSettingsPageStep:geminiPageStep,args:[op,{...current,...extra,workerRevision:WORKFLOW_REVISION}]})});
   const result=results[0]?.result;
   if(!result)throw Error('Gemini 页面脚本未返回结果');
   if(op==='inspect'){result.tabActive=tab.active;result.windowId=tab.windowId;}
@@ -51,7 +52,7 @@ const geminiWorker=(()=>{
     if(current||stored.status!=='已连接本机 Koishi，等待任务')await store(null,'已连接本机 Koishi，等待任务');return;
    }
    const task=remote.job;
-   if(task.provider!=='gemini'||task.mode!=='chat'||task.skill||task.reasoningEffort)throw Error('Gemini 网页任务能力不匹配；本次未提交');
+   if(task.provider!=='gemini'||task.mode!=='chat'||task.skill||task.reasoningEffort&&!['low','medium','high'].includes(task.reasoningEffort))throw Error('Gemini 网页任务能力不匹配；本次未提交');
    if(task.threadId&&!/^[a-f0-9]{16}$/.test(task.threadId))throw Error('Gemini 会话编号无效；本次未提交');
    if(task.cancelled&&(!current||current.id!==task.id)){await post('/failure',{id:task.id,message:'任务已取消，未提交网页'});return;}
    if(!current||current.id!==task.id){
@@ -68,6 +69,10 @@ const geminiWorker=(()=>{
     await post('/failure',{id:current.id,message:'任务已取消'});await store(null,'任务已取消');return;
    }
    if(current.phase==='returning'){await returnReply(current);return;}
+   if(current.phase==='settings'){
+    if(!await settings.apply(current))return;
+    current.phase=current.images?.length?'attach-menu':'filling';await store(current,'Gemini 网页模型与推理程度已就绪');return;
+   }
    const info=await page(current,'inspect');const now=Date.now();
    // Navigation and generated-image loading have different deadlines. A slow
    // image belongs to the reply's 240-second budget, not the 60-second page load.
@@ -88,7 +93,7 @@ const geminiWorker=(()=>{
     const history=JSON.stringify(info.turns);
     if(current.history!==history){current.history=history;current.historyAt=now;await store(current,'正在确认 Gemini 会话历史');return;}
     if(now-current.historyAt<2000||current.threadId&&now-current.openedAt<8000)return;
-    current.baseline=info.turns;current.phase=current.images?.length?'attach-menu':'filling';
+    current.baseline=info.turns;current.phase=settings.requested(current)?'settings':current.images?.length?'attach-menu':'filling';
     await store(current,'Gemini 页面已就绪');return;
    }
    if(current.phase==='attach-menu'){
@@ -109,6 +114,7 @@ const geminiWorker=(()=>{
     current.phase='filled';await store(current,'消息已填写，等待 Gemini 输入状态更新');return;
    }
    if(current.phase==='filled'){
+    if(!await settings.apply(current,true))return;
     // Persist intent before the only send click. Uncertain submission can never
     // be retried by worker restart or an HTTP reconnection.
     current.phase='sending';current.sentAt=now;await store(current,'正在提交 Gemini');
@@ -122,7 +128,7 @@ const geminiWorker=(()=>{
     if(!current.threadId){if(!info.threadId)return;current.threadId=info.threadId;}
     current.phase='waiting';
     await post('/progress',{id:current.id,phase:'submitted',threadId:current.threadId,
-     evidence:{provider:'gemini',workerRevision:WORKFLOW_REVISION,turnId:current.turnId,baseline:current.baseline},
+     evidence:{provider:'gemini',workerRevision:WORKFLOW_REVISION,turnId:current.turnId,baseline:current.baseline,...(current.settingsSelection?{settings:current.settingsSelection}:{})},
      timing:{workerRevision:WORKFLOW_REVISION,sentAt:current.sentAt,observedAt:now,visibility:info.visibility,tabActive:info.tabActive,windowId:info.windowId,busy:info.busy,images:info.images,replyLength:info.replyLength}});
     if(info.busy||!info.completed||info.loading||!info.replyLength&&!info.images){
      current.stableAt=now;current.signature='';

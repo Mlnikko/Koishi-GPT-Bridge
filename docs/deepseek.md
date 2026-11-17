@@ -8,13 +8,19 @@
 | --- | --- |
 | 文字、表格、代码 | 按顺序解析最终答案，不回传思考过程 |
 | 图片问答与续聊 | 确认附件就绪，使用独立的 DeepSeek 会话 |
-| 深度思考、搜索 | 使用网页当前设置，不映射 `/admin reasoning` |
+| 深度思考 | `/admin reasoning on\|off\|default`，发送前切换并确认 |
+| 模型入口 | `/admin webmodel chat\|reasoner\|default`，对应普通／深度思考开关，不选择 API 模型版本 |
+| 智能搜索 | 保持网页当前设置 |
 | 生图、改图、`/draw` | 网页不提供生图改图；模板展开为文字，照常提交并回传答复 |
 | Work、原生 @技能、文件库、音视频 | 未实现专门适配 |
 
 SVG 代码属于文字回复，不计作生成图片。自动附件通道只接收图片，没有任意文件上传命令。
 任务会激活专用标签页，结束后恢复原焦点；中途手动切换时尊重用户选择。处理时不要编辑、刷新或关闭任务页。
 发送意图点击前持久化，断线、重载或提交状态不明时不自动重新提交。服务器繁忙明确失败并保留故障页；`/task retry` 只重发已有结果。
+
+当前网页没有独立模型选择器。`webmodel chat`（也接受 `deepseek-chat`）等同于 `reasoning off`；`webmodel reasoner`（也接受 `deepseek-reasoner`）等同于 `reasoning on`。这些是网页模式别名，不代表指定某个 API 模型或版本，任意模型名称会被拒绝。
+选择按后台独立保存，下一条消息生效，已入队任务保持原设置；新话题继承选择并清除历史绑定。`default` 取消插件指定，沿用网页当前状态。应用后、填写消息后分别确认开关，状态不符不提交。
+需要重新导出并重载完整新版扩展（DeepSeek 工作流修订号 5）；旧扩展会提示更新。思考过程仍不回传，智能搜索不受此命令影响。
 
 ## 开发验收
 
@@ -24,11 +30,26 @@ npm run validate:deepseek -- --prepare
 npm run validate:deepseek
 # 只验文字路径，报告标为 text-only：
 npm run validate:deepseek -- --text-only
+# 仅验普通／深度思考切换（使用同一验收扩展）：
+npm run validate:deepseek -- --settings-only
 ```
 
 默认端口 `5150`，可用 `WEB_BRIDGE_PORT` 覆盖；数据目录用 `DEEPSEEK_ACCEPTANCE_ROOT` 指定。
 覆盖文字/表格/代码、图片续聊、后台切换、模板提交与新话题，报告为验收目录的 `validation.json`。`/draw` 检查提交与答复，不要求生成图片。
 使用真实网页及扩展、模拟 QQ 回执，不能视作真实 QQ 送达。通用检查见[扩展开发](extending.md#验证入口)。
+
+`--settings-only` 通过模型别名和推理命令依次验证 off/on，要求收到实际回复且提交证据中的开关值一致，报告范围为 `settings-only`。这一路径不覆盖图片或真实 QQ。新增切换功能的真实 QQ 验收见下节；历史图片记录不代替切换功能的现场记录。
+
+## 深度思考切换真实 QQ 验收（2026-11-17）
+
+macOS / Chrome、DeepSeek 工作流修订号 5，使用当前开发版插件及新版扩展，所有命令和问题从 QQ Desktop 的机器人私聊发送并核对真实回包。
+
+- `/admin webmodel chat`：提交前确认 `off`，18.9 秒后 QQ 收到正确校验码。
+- `/admin reasoning on`：提交前确认 `on`，25.6 秒后 QQ 同时收到上一轮与本轮字符串，验证同一远端会话续聊。
+- `/admin webmodel reasoner`：QQ 回执及保存值均确认对应 `on`。
+- 切回 Gemini 后，其 `4 Argon` + `high` 仍保留，DeepSeek 的 `on` 独立保存。
+
+两轮推理请求都完成真实 QQ 回传。验收后恢复原 QQ 话题并确认原话题设置未变；实例保留本地开发版链接，原安装包已有备份，未发布 npm。证据位于本机 `data/acceptance/qq-web-settings-20261117/`，不随包分发。本轮不覆盖图片、Edge、Windows 或真实 API 模型版本选择。
 
 ## 历史现场验证
 

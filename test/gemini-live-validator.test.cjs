@@ -12,3 +12,6 @@ test('a second live validator cannot overwrite a running acceptance report or re
 test('invalid live acceptance ports fail before creating state',async()=>{
  await assert.rejects(validate({root:'/not-created-by-test',port:NaN}),/端口/);
 });
+test('model switching acceptance requires an explicit website model before creating state',async()=>{
+ await assert.rejects(validate({root:'/not-created-by-test',settingsOnly:true}),/GEMINI_MODEL/);
+});

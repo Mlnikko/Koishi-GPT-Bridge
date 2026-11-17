@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const { randomUUID, createHash } = require('node:crypto');
 const { writeJson, writeAtomic } = require('../lib/state.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
+const { providerOf } = require('./providers.cjs');
+const { normalizeWebModel } = require('./web-model.cjs');
 const { presetName } = require('./presets.cjs');
 const { promptName } = require('./image-prompts.cjs');
 const { skillName } = require('./skills.cjs');
@@ -159,12 +161,22 @@ class Conversations {
   setReasoning(id, owner, chat, value) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
     if (modeOf(s) === 'local') throw Error('本地模型使用自己的推理设置');
-    const provider = contextOf(s).provider;
-    if (provider && provider !== 'chatgpt') throw Error(webProvider(provider).label + ' 使用网页当前模式，不支持 /admin reasoning');
-    const level = normalizeReasoning(value, modeOf(s));
+    const provider = providerOf(s);
+    const level = normalizeReasoning(value, modeOf(s), provider);
     return this.updateContext(id, owner, chat, modeOf(s), context => {
+      if (provider !== 'chatgpt') { context.providers ||= {}; context = context.providers[provider] ||= {}; }
       if (level === 'default') delete context.reasoningEffort;
       else context.reasoningEffort = level;
+    });
+  }
+  setWebModel(id, owner, chat, value) {
+    const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
+    const provider = providerOf(s), model = normalizeWebModel(value, provider);
+    if (!['gemini', 'deepseek'].includes(provider) || modeOf(s) !== 'chat') throw Error('网页模型选择适用于 Gemini 和 DeepSeek 聊天模式');
+    if (provider === 'deepseek') return this.setReasoning(id, owner, chat, model || 'default');
+    return this.updateContext(id, owner, chat, 'chat', context => {
+      context.providers ||= {}; const settings = context.providers[provider] ||= {};
+      if (model === undefined) delete settings.webModel; else settings.webModel = model;
     });
   }
   setPreset(id, owner, chat, value) {

@@ -2208,7 +2208,7 @@ test('multi-variable previews preserve all parameters in page navigation and /dr
 
 test('Gemini commands route through real HTTP and retain its own context across provider switches',async()=>{
  const app=apply({defaultWebProvider:'gemini',notifyProgress:false});
- assert.match(await slash(app,'/provider'),/gemini/);assert.match(await slash(app,'/reasoning'),/仅适用于 ChatGPT/);
+ assert.match(await slash(app,'/provider'),/gemini/);assert.match(await slash(app,'/reasoning'),/跟随网页/);
  const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-gemini-v1,reasoning,web-modes','Content-Type':'application/json'};
  const call=(route,body)=>fetch('http://127.0.0.1:'+port+route,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
  await call('/state');assert.match(await slash(app,'/provider chatgpt'),/ChatGPT/);assert.match(await slash(app,'/reasoning high'),/已设为/);
@@ -2229,7 +2229,7 @@ test('Gemini commands route through real HTTP and retain its own context across 
 
 test('DeepSeek commands route through real HTTP and retain its own context across provider switches',async()=>{
  const app=apply({defaultWebProvider:'deepseek',notifyProgress:false});
- assert.match(await slash(app,'/provider'),/deepseek/);assert.match(await slash(app,'/reasoning'),/仅适用于 ChatGPT/);
+ assert.match(await slash(app,'/provider'),/deepseek/);assert.match(await slash(app,'/reasoning'),/跟随网页/);
  const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-deepseek-v1,reasoning,web-modes','Content-Type':'application/json'};
  const call=(route,body)=>fetch('http://127.0.0.1:'+port+route,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
  await call('/state');assert.match(await slash(app,'/provider chatgpt'),/ChatGPT/);assert.match(await slash(app,'/reasoning high'),/已设为/);
@@ -2261,4 +2261,28 @@ test('DeepSeek image templates reach the website as text and its capability expl
  const reply='我无法直接生成图片，但可以帮你编写提示词。';
  assert.equal((await call('/result',{id:job.id,provider:'deepseek',threadId:'ca37877b-db66-4a69-a97a-337f3d15387d',segments:[{type:'text',text:reply}]})).status,200);
  const jobs=await settle(app.root);assert.equal(jobs[0].status,'ready');assert.equal(jobs[0].delivery,'sent');assert.deepEqual(s.sent,[reply]);
+});
+
+for (const provider of ['gemini', 'deepseek']) test(provider + ' native settings flow through commands, queue snapshots, HTTP tasks and provider isolation', async () => {
+ const app=apply({defaultWebProvider:provider,notifyProgress:false});
+ const model=provider==='gemini'?'4 Hydrogen':'reasoner',effort=provider==='gemini'?'high':'on';
+ assert.match(await slash(app,'/admin webmodel '+model),/已设为/);
+ assert.match(await slash(app,'/admin reasoning '+effort),/已设为/);
+ assert.match(await slash(app,'/admin reasoning'),provider==='gemini'?/高/:/开启深度思考/);
+ const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-'+provider+'-v1,provider-'+provider+'-settings-v1','Content-Type':'application/json'};
+ const call=(route,body)=>fetch('http://127.0.0.1:'+port+route,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
+ await call('/state');
+ const s=session({messageId:'settings-'+provider,elements:[{type:'text',attrs:{content:'只回复 OK'}}]});
+ await dispatch(app,s);await wait();const job=(await(await call('/state')).json()).job;
+ assert.ok(job);assert.equal(job.reasoningEffort,effort);assert.equal(job.webModel,provider==='gemini'?model:undefined);assert.equal(job.text,'只回复 OK');
+ await slash(app,'/admin reasoning default');await slash(app,'/admin webmodel default');
+ const same=(await(await call('/state')).json()).job;
+ assert.equal(same.reasoningEffort,effort);assert.equal(same.webModel,job.webModel);
+ const saved=jobFiles(app.root)[0];assert.equal(saved.reasoningEffort,effort);assert.equal(saved.webModel,job.webModel);
+ const thread=provider==='gemini'?'0123456789abcdef':THREAD;
+ await call('/result',{id:job.id,provider,threadId:thread,segments:[{type:'text',text:'OK'}]});await settle(app.root);assert.deepEqual(s.sent,['OK']);
+ await slash(app,'/provider chatgpt');assert.match(await slash(app,'/admin reasoning'),/跟随网页/);
+ await slash(app,'/reasoning pro');await slash(app,'/provider '+provider);assert.match(await slash(app,'/reasoning'),/跟随网页/);
+ if(provider==='gemini')assert.match(await slash(app,'/admin webmodel'),/跟随网页/);
+ else assert.match(await slash(app,'/admin webmodel arbitrary-version'),/没有独立模型/);
 });

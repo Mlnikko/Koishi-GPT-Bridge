@@ -158,6 +158,8 @@ description: 翻译文本，保留术语、数值与格式。
 ## 推理设置、回复与恢复
 
 管理员用 `/admin reasoning` 查看或设置 ChatGPT 网页档位：聊天支持 default/instant/medium/high/xhigh/pro，工作支持网页原生档位 1–9，instant 为最低、pro 为最高，default 跟随网页。
+
+Gemini 支持 `/admin webmodel 网页模型名称` 和 `/admin reasoning low|medium|high|default`，模型与思考等级独立保存。DeepSeek 支持 `/admin reasoning on|off|default`；`/admin webmodel chat|reasoner|default` 是普通／深度思考开关的别名，不选择 API 模型版本。模型和推理设置在下一条消息生效，已入队任务保持原设置；发送前应用并确认，账号或模型不支持时会报错。首次使用需重新导出并重载完整新版扩展，详见 [Gemini](gemini.md) 和 [DeepSeek](deepseek.md)。
 实际档数由网页决定，选择后重新打开菜单确认才提交；聊天 Pro 缺失时可用当前最高档并记录实际选择，后续请求再检查 Pro。设置按话题与模式保存，不改变排队任务。
 Gemini、DeepSeek 和本地模型使用各自网页或服务的设置。
 

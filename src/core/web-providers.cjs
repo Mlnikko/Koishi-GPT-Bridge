@@ -4,10 +4,12 @@ const WEB_PROVIDERS = Object.freeze({
     capabilities: Object.freeze({ images: true, nativeSkills: true, reasoning: true }),
     validThread: id => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id || '') }),
   gemini: Object.freeze({ id: 'gemini', label: 'Gemini', modes: ['chat'], capability: 'provider-gemini-v1',
-    capabilities: Object.freeze({ images: true }),
+    settingsCapability: 'provider-gemini-settings-v1',
+    capabilities: Object.freeze({ images: true, reasoning: true, webModel: true }),
     validThread: id => /^[a-f0-9]{16}$/.test(id || '') }),
   deepseek: Object.freeze({ id: 'deepseek', label: 'DeepSeek', modes: ['chat'], capability: 'provider-deepseek-v1',
-    capabilities: Object.freeze({ images: true }),
+    settingsCapability: 'provider-deepseek-settings-v1',
+    capabilities: Object.freeze({ images: true, reasoning: true }),
     validThread: id => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id || '') }),
 });
 function webProvider(value = 'chatgpt') {
