@@ -4,9 +4,9 @@
 网页模式复用已登录账号，无需模型 API Key，能力与额度以账号为准。DeepSeek 不提供生图、改图或原生技能；相关文字请求仍会照常提交并回传答复。
 
 包名 `koishi-plugin-chatgpt-bridge`，市场搜索名与配置键 `chatgpt-bridge`。项目原名 ChatGPT Bridge，更名不影响已有数据和配对。
-当前包版本为 **0.5.4**；仓库后续改动见[更新记录](docs/release-notes.md)。
+当前包版本为 **0.5.5**；仓库后续改动见[更新记录](docs/release-notes.md)。
 
-[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.4/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.4/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.4)
+[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.5/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.5/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.5)
 
 ## 快速安装
 

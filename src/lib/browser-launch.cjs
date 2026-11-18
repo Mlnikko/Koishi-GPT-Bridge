@@ -13,8 +13,8 @@ async function launchBrowser(config, { platform = process.platform, env = proces
   if (config.browserExecutablePath) candidates = [config.browserExecutablePath];
   else if (platform === 'darwin') {
     const binary = config.browserType === 'edge' ? 'Microsoft Edge' : 'Google Chrome';
-    candidates = ['/Applications', path.join(home, 'Applications')]
-      .map(root => path.join(root, binary + '.app', 'Contents', 'MacOS', binary));
+    candidates = ['/Applications', path.posix.join(home, 'Applications')]
+      .map(root => path.posix.join(root, binary + '.app', 'Contents', 'MacOS', binary));
   } else if (platform === 'win32') {
     const parts = config.browserType === 'edge' ? ['Microsoft', 'Edge', 'Application', 'msedge.exe']
       : ['Google', 'Chrome', 'Application', 'chrome.exe'];
