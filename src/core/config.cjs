@@ -14,13 +14,33 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
       throw Error(`${key} 必须是 ${min}–${max} 范围内的整数`);
     return value;
   };
-  for (const key of ['groupChat', 'groupChatShared', 'commandPermissions', 'notifyProgress']) {
+  for (const key of ['groupChat', 'groupChatShared', 'commandPermissions', 'notifyProgress', 'autoLaunchBrowser']) {
     if (config[key] != null && typeof config[key] !== 'boolean') throw Error(`${key} 必须是布尔值`);
   }
   if (config.dataDir != null && (typeof config.dataDir !== 'string' || !config.dataDir.trim() || /\x00/.test(config.dataDir)))
     throw Error('dataDir 必须是非空路径');
   if (config.skillsDir != null && (typeof config.skillsDir !== 'string' || !config.skillsDir.trim() || /\x00/.test(config.skillsDir)))
     throw Error('skillsDir 必须是非空路径');
+  const browserTarget = (value, label, defaultType = 'chrome') => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error(label + ' 必须是浏览器配置对象');
+    const browserType = value.browserType ?? defaultType;
+    if (!['chrome', 'edge'].includes(browserType)) throw Error(label + ' browserType 必须是 chrome 或 edge');
+    const profile = value.browserProfileDirectory ?? '';
+    if (typeof profile !== 'string' || /[\x00-\x1f\\/:]/.test(profile)
+      || ['.', '..'].includes(profile.trim()) || profile.trim().startsWith('-'))
+      throw Error(label + ' browserProfileDirectory 须为用户配置目录名，例如 Default 或 Profile 1');
+    const executable = value.browserExecutablePath ?? '';
+    if (typeof executable !== 'string' || /[\x00-\x1f]/.test(executable)
+      || (executable.trim() && !path.isAbsolute(executable.trim())))
+      throw Error(label + ' browserExecutablePath 须为浏览器可执行文件的绝对路径');
+    return { browserType, browserProfileDirectory: profile.trim(), browserExecutablePath: executable.trim() };
+  };
+  const primaryBrowser = browserTarget(config, '首选浏览器');
+  const fallbacks = config.browserFallbacks ?? [];
+  if (!Array.isArray(fallbacks) || fallbacks.length > 1) throw Error('browserFallbacks 最多配置一个后备浏览器（Chrome / Edge）');
+  const browserFallbacks = fallbacks.map(value => browserTarget(value, '后备浏览器', null));
+  if (browserFallbacks.some(target => target.browserType === primaryBrowser.browserType))
+    throw Error('后备浏览器不能与首选浏览器重复');
   let lmStudioUrl;
   try { lmStudioUrl = new URL(config.lmStudioBaseUrl ?? 'http://127.0.0.1:1234/v1'); }
   catch { throw Error('lmStudioBaseUrl 必须是本机 LM Studio 的 HTTP 地址'); }
@@ -64,6 +84,10 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
     dataDir: path.resolve(baseDir, config.dataDir || defaultRoot),
     skillsDir: config.skillsDir == null ? undefined : path.resolve(baseDir, config.skillsDir),
     defaultWebProvider: normalizeWebProvider(config.defaultWebProvider ?? 'chatgpt'),
+    autoLaunchBrowser: config.autoLaunchBrowser ?? false,
+    ...primaryBrowser,
+    browserFallbacks,
+    browserLaunchTimeoutMs: integer('browserLaunchTimeoutMs', 30000, 1000, 60000),
     webBridgePort: integer('webBridgePort', 5141, 0, 65535),
     lmStudioBaseUrl: lmStudioUrl.href.replace(/\/$/, ''),
     lmStudioModel: config.lmStudioModel?.trim() || '',

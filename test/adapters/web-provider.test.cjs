@@ -42,3 +42,26 @@ test('a provider close failure still releases the shared transport', () => {
   assert.equal(closed, true);
   assert.doesNotThrow(() => providers.close());
 });
+
+test('web tasks wait for browser connection before submitting and use the remaining budget afterwards', async () => {
+  const events = [], signal = new AbortController().signal;
+  let budget = 30000;
+  const onProgress = () => {};
+  const provider = createWebProvider('gemini', { ensureBrowser: async options => {
+    assert.equal(options.signal, signal);
+    assert.equal(options.timeoutMs, 30000);
+    assert.equal(options.onProgress, onProgress);
+    events.push('browser connected'); budget = 12000;
+  }, web: { run: async (job, options) => {
+    events.push('submit'); assert.equal(options.timeoutMs, 12000);
+    return [{ type: 'text', text: 'ok' }];
+  } } });
+  await provider.run({ mode: 'chat' }, { signal, remaining: () => budget, onProgress });
+  assert.deepEqual(events, ['browser connected', 'submit']);
+});
+
+test('a browser startup failure never submits a web task', async () => {
+  const provider = createWebProvider('deepseek', { ensureBrowser: async () => { throw Error('extension offline'); },
+    web: { run: () => assert.fail('must not submit') } });
+  await assert.rejects(provider.run({ mode: 'chat' }, { remaining: () => 30000 }), /extension offline/);
+});

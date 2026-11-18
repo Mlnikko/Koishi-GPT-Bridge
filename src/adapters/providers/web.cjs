@@ -5,12 +5,13 @@ const { webProvider } = require('../../core/web-providers.cjs');
 
 // Websites share transport/recovery policy, while their DOM workflows and
 // conversation namespaces remain independent. The caller owns the transport.
-function createWebProvider(id, { web, chats }) {
+function createWebProvider(id, { web, chats, ensureBrowser }) {
   const site = webProvider(id);
   return {
     id, label: site.label + ' 网页', modes: site.modes, capabilities: site.capabilities,
     async run(job, { chat, signal, remaining, onProgress, onThread }) {
       const mode = modeOf(job);
+      if (ensureBrowser) await ensureBrowser({ signal, timeoutMs: remaining(), onProgress });
       for (let recovered = false; ; recovered = true) {
         const settings = providerContextOf(chat, mode, id);
         const threadId = id === 'chatgpt' ? settings.webThreadId : settings.threadId;

@@ -41,6 +41,19 @@ test('configured relative data and skill paths use the Koishi instance, independ
   assert.equal(config.skillsDir, path.join(base, 'shared-skills'));
 });
 
+test('Koishi plugin configuration exposes the preferred browser and independent fallback settings', () => {
+  const raw = plugin.Config({ allowedUsers: ['alice'], autoLaunchBrowser: true, browserType: 'edge',
+    browserFallbacks: [{ browserType: 'chrome', browserProfileDirectory: 'Profile 1' }] });
+  const config = normalizeConfig(raw, '/tmp/bridge');
+  assert.equal(config.browserType, 'edge');
+  assert.deepEqual(config.browserFallbacks, [{ browserType: 'chrome', browserProfileDirectory: 'Profile 1', browserExecutablePath: '' }]);
+  assert.throws(() => plugin.Config({ allowedUsers: ['alice'], browserFallbacks: [{ browserType: 'firefox' }] }));
+  const schema = JSON.stringify(plugin.Config.toJSON());
+  assert.match(schema, /Google Chrome/);
+  assert.match(schema, /Microsoft Edge/);
+  assert.match(schema, /browserFallbacks/);
+});
+
 test('extension export is complete, isolated from source credentials and repeatable with the same token', t => {
   const input = fixture(t);
   const first = install(input);

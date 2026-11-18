@@ -86,6 +86,7 @@ async function returnReply(current){
   upload.uploadedAt=Date.now();
   current.uploaded=index+1;await store(current,'正在回传回复图片');
  }
+ await restoreResourceFocus(current);
  timing.resultPostedAt=Date.now();timing.waitReason='result-post';
  await store(current,'正在将完整回复交给 Koishi');
  await api('/result',{id:current.id,threadId:reply.threadId,segments:reply.segments,probe:{...reply.probe,timing}});
@@ -206,15 +207,28 @@ async function restoreSkillFocus(current){
  delete current.skillFocusStarted;delete current.skillPreviousTab;
  delete current.skillWindowFocus;
 }
-async function focusReplyResources(current){
- current.resourceFocusTried=true;
+async function activateTaskTab(current,status){
  const tab=await chrome.tabs.get(current.tabId);
  if(tab.active===false&&Number.isInteger(tab.windowId)){
   const [previous]=await chrome.tabs.query({active:true,windowId:tab.windowId});
   current.resourcePreviousTab=previous?.id;
-  await store(current,'正在激活网页以加载回复文件');
+  await store(current,status);
   await chrome.tabs.update(current.tabId,{active:true});
- }else await store(current,'正在等待回复文件加载');
+ }else await store(current,status);
+}
+// Recover the viewport only. Neither a navigation click nor a generation
+// indicator is evidence of submission; the next poll still verifies the turn.
+async function revealLatestTurn(current,info,stage){
+ const key=stage==='opening'?'historyRevealAt':'submissionRevealAt';
+ if(info.visibility==='hidden'&&!current.turnFocusAt&&(!info.users||stage!=='opening')){
+  current.turnFocusAt=Date.now();
+  await activateTaskTab(current,'正在激活任务标签页以显示最新消息');return true;
+ }
+ if(current[key]||!info.canRevealLatest)return false;
+ current[key]=Date.now();
+ await store(current,'正在定位网页会话的最新消息');
+ await page(current.tabId,'revealLatest',current);
+ return true;
 }
 async function restoreResourceFocus(current){
  if(!current?.resourcePreviousTab)return;
@@ -309,6 +323,12 @@ async function step(remote){
    // 本轮结果回传（任务 0f24faeed208 / 988bca02fb9f 就是这样，回传的 PNG 与上一轮字节完全相同）。
    // 全新会话页面上本来就没有历史，基线天然是 0，不必付这个等待。
    if(current.threadId){
+    if(Date.now()-current.openedAt>=3000&&await revealLatestTurn(current,info,'opening')){
+     delete current.historySeen;delete current.historyStreak;
+     await store(current,'正在等待最新会话记录显示');return;
+    }
+    // A mounted history with zero readable users is not an empty conversation.
+    if(info.users===0&&(info.unreadableHistory||info.visibility==='hidden'||current.historyRevealAt))return;
     const seen=info.assistants+'/'+info.users+(info.userId||info.assistantId?'/'+(info.userId||'')+'/'+(info.assistantId||''):'');
     if(current.historySeen!==seen){
      current.historySeen=seen;current.historyStreak=1;
@@ -407,15 +427,24 @@ async function step(remote){
    // 报「输入框已有内容」——线上就是这么连环失败两次的。
    current.phase='waiting';await store(current,'ChatGPT 正在生成回复');return;
   }
-  if(current.phase==='sending'){
-   if(!info.submitted){if(Date.now()-current.sentAt>15000)throw Error('网页提交状态不明确，未自动重复发送，请检查专用标签页');return;}
-   await saveDraft(null);
-   current.phase='waiting';await store(current,'ChatGPT 正在生成回复');
-  }
-  if(info.userChanged)throw Error('网页出现其他用户轮次，为避免回传错误回复，已停止读取本轮');
   if(!current.submittedConfirmed&&info.submitted&&info.textMatched===false)
    throw Error('网页用户轮次与本次消息不匹配，已停止读取本轮');
-  if(!info.submitted){if(Date.now()-current.sentAt>20000)throw Error('消息未出现在专用标签页上，未取得本轮回复');return;}
+  if(!info.submitted||info.userChanged){
+   const now=Date.now(),sending=current.phase==='sending';
+   if(!expired&&(info.userChanged||now-current.sentAt>=6000)&&await revealLatestTurn(current,info,'submitted'))return;
+   if(info.userChanged){
+    // During a native scroll the previously mounted slice can survive a poll.
+    if(!expired&&now-(current.submissionRevealAt||0)<4000)return;
+    throw Error('网页出现其他用户轮次，为避免回传错误回复，已停止读取本轮');
+   }
+   const lastAttempt=Math.max(current.sentAt,current.submissionRevealAt||0,current.turnFocusAt||0);
+   if(expired||now-lastAttempt>(sending?15000:20000))throw Error(sending?
+    '网页提交状态不明确，未自动重复发送，请检查专用标签页':'网页未能确认本轮消息，可能已发送，请检查专用标签页');
+   return;
+  }
+  if(current.phase==='sending'){
+   current.phase='waiting';await store(current,'ChatGPT 正在生成回复');
+  }
   await saveDraft(null);
   if(!current.submittedConfirmed){
    current.submittedConfirmed=true;current.submittedUserId=info.userId||'';current.submittedUserText=info.userText;
@@ -429,7 +458,7 @@ async function step(remote){
   const busy=!!info.stopping||/正在生成|生成中|正在创建|正在思考|正在调用|Generating|Thinking|Creating image/i.test(info.busyText);
   const empty=!info.replyLength && !info.images;
   const pendingImage=info.imageLoading || info.pendingGallery || info.pendingMedia || (info.gallery && !info.images);
-  if(!info.pendingMedia)await restoreResourceFocus(current);
+  if(!info.pendingMedia&&!current.turnFocusAt)await restoreResourceFocus(current);
   if(!ownsReply||info.stopping)current.stableAt=Date.now();
   observeReply(current,info,{ownsReply,busy,empty,pendingImage,expired});
   await store(current,info.stopping||busy||empty||pendingImage?'ChatGPT 正在生成回复':'正在等待网页回复结束');
@@ -472,7 +501,9 @@ async function step(remote){
   if(expired && (empty||pendingImage))throw Object.assign(
    Error(info.pendingMedia?'等待回复文件加载超时，未读取到完整图片或文件':info.gallery&&!info.images?'等待网页出图超时，未检测到本轮图片':'等待网页回复超时，未读取到内容'),
    {probe:info.probe});
-  if(info.pendingMedia&&!info.stopping&&!current.resourceFocusTried){await focusReplyResources(current);return;}
+  if(info.pendingMedia&&!info.stopping&&!current.resourceFocusTried&&!current.turnFocusAt){
+   current.resourceFocusTried=true;await activateTaskTab(current,'正在激活网页以加载回复文件');return;
+  }
   if((busy&&!expired)||empty||pendingImage){current.stableAt=Date.now();await store(current,'ChatGPT 正在生成回复');return;}
   if(current.lastSignature!==info.replySignature){current.lastSignature=info.replySignature;current.stableAt=Date.now();await store(current,'正在等待网页回复结束');return;}
   if(Date.now()-current.stableAt<3000)return;

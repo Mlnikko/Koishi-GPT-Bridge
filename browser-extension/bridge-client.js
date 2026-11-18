@@ -2,10 +2,11 @@
 // Reference-image bytes are cached per task while the service worker lives, so a
 // slow upload is never restarted and the data never touches persistent storage.
 const inputs=new Map();
+const bridgeBrowser=typeof navigator!=='undefined'&&/\bEdg\//.test(navigator.userAgent||'')?'edge':'chrome';
 // Only bridge I/O is retryable. Never automatically repeat a DOM send click.
 async function bridgeFetch(url,options){
  try{
-  const response=await fetch(url,options);
+  const response=await fetch(url,{...options,headers:{...options?.headers,'x-bridge-browser':bridgeBrowser}});
   if(!response.ok){
    const detail=response.status===401?'：令牌不匹配，请用 Koishi 实际 dataDir 重新生成 config.js 并重载扩展':
     response.status===403?'：访问被拒绝，请检查扩展的网站访问权限和本机网络权限':'';

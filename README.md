@@ -4,9 +4,9 @@
 网页模式复用已登录账号，无需模型 API Key，能力与额度以账号为准。DeepSeek 不提供生图、改图或原生技能；相关文字请求仍会照常提交并回传答复。
 
 包名 `koishi-plugin-chatgpt-bridge`，市场搜索名与配置键 `chatgpt-bridge`。项目原名 ChatGPT Bridge，更名不影响已有数据和配对。
-当前包版本为 **0.5.3**；仓库后续改动见[更新记录](docs/release-notes.md)。
+当前包版本为 **0.5.4**；仓库后续改动见[更新记录](docs/release-notes.md)。
 
-[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.3/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.3/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.3)
+[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.4/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.4/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.4)
 
 ## 快速安装
 
@@ -18,7 +18,8 @@
 4. 打开 `chrome://extensions` 或 `edge://extensions`，启用开发者模式，加载解压后包含 `manifest.json` 的文件夹。
 5. 在同一浏览器用户配置中登录所需网页，回到向导确认 **浏览器已连接**，在 QQ 私聊机器人发送 `/help`。
 
-只使用 LM Studio 可跳过扩展安装。同一实例只启用一份浏览器扩展，Koishi 和所用服务需保持运行。
+只使用 LM Studio 可跳过扩展安装。Koishi 和所用服务需保持运行，手动连接时同一实例只启用一份浏览器扩展。
+可在插件配置中开启 `autoLaunchBrowser`，选择首选浏览器和 `browserFallbacks` 后备浏览器；首选未安装、启动失败或扩展连接超时后自动顺延。配置后备时，两种浏览器均需加载当前扩展，由插件选择一个执行任务，见[自动启动浏览器](docs/installation.md#自动启动浏览器)。
 更新插件并重启实例后，重新获取 ZIP、覆盖原扩展文件夹并重新加载；保留原数据目录即可沿用会话与配对。
 无控制台安装、旧版源码部署迁移见[安装说明](docs/installation.md)。
 

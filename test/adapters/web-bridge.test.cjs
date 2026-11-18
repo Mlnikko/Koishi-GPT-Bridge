@@ -221,6 +221,35 @@ async function setup(t){
  const asset=(route,bytes,token=b.token)=>fetch(`http://127.0.0.1:${b.port}${route}`,{method:'POST',headers:{'x-bridge-token':token,'Content-Type':'image/png'},body:bytes});
  return {b,root,call,asset,job:{id:'abcdef123456',input:[{type:'text',text:'a blue circle'}],dir:root}};
 }
+
+test('automatic browser selection keeps standby heartbeats and old extensions from claiming tasks',async t=>{
+ const {b,job}=await setup(t);
+ const request=(browser,route='/state',body)=>fetch(`http://127.0.0.1:${b.port}${route}`,{
+  method:body?'POST':'GET',headers:{'x-bridge-token':b.token,'Content-Type':'application/json',...(browser?{'x-bridge-browser':browser}:{})},
+  body:body?JSON.stringify(body):undefined});
+ b.selectBrowser('chrome');
+ assert.equal((await(await request('edge')).json()).paused,true);assert.equal(b.health().online,false);
+ const old=await(await request()).json();assert.equal(old.job,null);assert.match(old.status,/新版扩展/);
+ assert.equal(b.health().online,false);
+ await request('chrome');assert.equal(b.health().online,true);
+ b.selectBrowser('edge');assert.equal(b.health().online,false,'the previous browser heartbeat must not satisfy a fallback');
+ assert.equal((await(await request('chrome')).json()).paused,true);assert.equal(b.health().online,false);
+ await request('edge');assert.equal(b.health().online,true);
+ const task=b.run(job).catch(error=>error);await new Promise(setImmediate);
+ assert.throws(()=>b.selectBrowser('chrome'),/任务执行中/);
+ const active=(await(await request('edge')).json()).job;assert.equal(active.id,job.id);
+ const standby=await(await request('chrome')).json();assert.equal(standby.job,null);assert.equal(standby.paused,true);
+ for(const route of ['/progress','/failure','/result'])
+  assert.equal((await request('chrome',route,{id:job.id,message:'late',phase:'submitted'})).status,409);
+ assert.equal(b.pending.submitted,undefined);
+ assert.equal((await fetch(`http://127.0.0.1:${b.port}/input?id=${job.id}&i=0`,{headers:{'x-bridge-token':b.token,'x-bridge-browser':'chrome'}})).status,409);
+ assert.equal((await fetch(`http://127.0.0.1:${b.port}/result-asset?id=${job.id}&i=0`,{method:'POST',
+  headers:{'x-bridge-token':b.token,'x-bridge-browser':'chrome','Content-Type':'image/png'},body:png()})).status,409);
+ assert.equal(b.pending.assets.size,0);
+ assert.equal((await request('edge','/result',{id:job.id,threadId:id,segments:[{type:'text',text:'selected browser reply'}]})).status,200);
+ assert.deepEqual(await task,[{type:'text',text:'selected browser reply'}]);
+});
+
 test('web bridge requires local token and online extension before accepting a task',async t=>{
  const {b,job,call}=await setup(t);
  assert.equal((await call('/state',undefined,'wrong')).status,401);

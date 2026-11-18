@@ -95,6 +95,7 @@ test/                          契约、行为回归、跨模块集成
 | 平台适配器 | `accepts / owner / read / generationDeadline / expiredMessage / isFresh / assertFresh / render / send` |
 | `app/engines.cjs` | 校验话题、冻结的 mode/provider 和总期限；调用供应商，不判断具体网页或平台 |
 | `app/delivery.cjs` | 按聊天串行回传、持久化游标、关闭后停止、显式重发；平台负责媒体编码和确认 |
+| `app/browser-launcher.cjs` | 可选的首选/后备启动及新心跳等待，合并并发请求、分配等待预算；等待者全部取消后停止顺延，通过注入函数选择和启动浏览器，不退出用户浏览器 |
 | `core/group-memory.cjs` | 按平台、机器人账号和群保存有界消息、去重记录、群设置和随机限频；构造上下文快照 |
 | `app/group-friend.cjs` | 指定群采集、管理员命令、随机触发、群内生成/发送互斥及过期任务保护 |
 | `core/web-providers.cjs` | 网页供应商 ID、模式、能力声明、会话编号校验的统一来源 |

@@ -12,10 +12,43 @@ test('configuration normalizes defaults and deduplicates user IDs', () => {
   assert.equal(config.mediaSendTimeoutMs, 60000);
   assert.equal(config.groupChatShared, false);
   assert.equal(config.commandPermissions, true);
+  assert.equal(config.autoLaunchBrowser, false);
+  assert.equal(config.browserType, 'chrome');
+  assert.deepEqual(config.browserFallbacks, []);
+  assert.equal(config.browserProfileDirectory, '');
+  assert.equal(config.browserLaunchTimeoutMs, 30000);
   assert.deepEqual(config.adminUsers, []);
   assert.deepEqual(config.groupFriendGroups, []);
   assert.equal(config.groupFriendProbability, 0.02);
   assert.equal(config.groupFriendContextChars, 10000);
+});
+
+test('automatic browser settings validate profile names and executable paths before startup', () => {
+  const executable = require('node:path').resolve('browser with spaces');
+  const config = normalizeConfig({ allowedUsers: ['alice'], autoLaunchBrowser: true, browserType: 'edge',
+    browserProfileDirectory: ' Profile 1 ', browserExecutablePath: executable, browserLaunchTimeoutMs: 45000 }, '/tmp/bridge');
+  assert.equal(config.autoLaunchBrowser, true);
+  assert.equal(config.browserProfileDirectory, 'Profile 1');
+  assert.equal(config.browserExecutablePath, executable);
+  for (const bad of [{ autoLaunchBrowser: 'true' }, { browserType: 'firefox' },
+    { browserProfileDirectory: '../Default' }, { browserProfileDirectory: '..' }, { browserProfileDirectory: '--headless' },
+    { browserProfileDirectory: 'Profile\n1' }, { browserProfileDirectory: 1 }, { browserExecutablePath: 'chrome' },
+    { browserExecutablePath: {} }, { browserExecutablePath: '/tmp/chrome\n--headless' },
+    { browserLaunchTimeoutMs: 999 }, { browserLaunchTimeoutMs: 60001 }])
+    assert.throws(() => normalizeConfig({ allowedUsers: ['alice'], ...bad }, '/tmp/bridge'));
+});
+
+test('browser fallback configuration has independent profiles and rejects duplicate or malformed candidates', () => {
+  const config = normalizeConfig({ allowedUsers: ['alice'], browserProfileDirectory: 'Profile 2',
+    browserExecutablePath: require('node:path').resolve('chrome'),
+    browserFallbacks: [{ browserType: 'edge', browserProfileDirectory: ' Default ' }] }, '/tmp/bridge');
+  assert.deepEqual(config.browserFallbacks, [{ browserType: 'edge', browserProfileDirectory: 'Default', browserExecutablePath: '' }]);
+  assert.equal(normalizeConfig({ allowedUsers: ['alice'], browserType: 'edge', browserFallbacks: [{ browserType: 'chrome' }] }, '/tmp/bridge').browserFallbacks[0].browserType, 'chrome');
+  for (const browserFallbacks of ['edge', [null], [[]], [{}], [{ browserType: 'firefox' }],
+    [{ browserType: 'chrome' }], [{ browserType: 'edge' }, { browserType: 'edge' }],
+    [{ browserType: 'edge', browserProfileDirectory: '../Default' }],
+    [{ browserType: 'edge', browserExecutablePath: 'msedge.exe' }]])
+    assert.throws(() => normalizeConfig({ allowedUsers: ['alice'], browserFallbacks }, '/tmp/bridge'));
 });
 
 test('group conversation sharing accepts explicit boolean settings', () => {

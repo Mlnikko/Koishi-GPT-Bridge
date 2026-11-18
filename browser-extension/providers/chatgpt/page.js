@@ -657,20 +657,26 @@ const sameText=(sent,seen)=>{
 };
 const userText=String(userAnchor?.innerText||'');
 const userId=messageId(userAnchor);
-const identityChanged=!!(job.userId&&userId&&job.userId!==userId);
+const comparableIds=!!(job.userId&&userId);
 // Without IDs, exact new text is additional evidence when history counts shrink.
 // Repeated identical prompts or image-only prompts still require IDs or counts.
 const newExactText=job.userText!==undefined&&normalize(job.sentText)&&normalize(userText)===normalize(job.sentText)
  &&normalize(userText)!==normalize(job.userText);
-const newUser=identityChanged||!!newExactText||user.length>(job.userBaseline||0);
+const newUser=comparableIds?job.userId!==userId:!!newExactText||user.length>(job.userBaseline||0);
 const textMatched=sameText(job.sentText,userBody(userAnchor));
-const userChanged=!!((job.submittedUserId&&userId&&job.submittedUserId!==userId)||
+const userChanged=!!userAnchor&&!!((job.submittedUserId&&userId&&job.submittedUserId!==userId)||
  (!job.submittedUserId&&job.submittedUserText!==undefined&&normalize(job.submittedUserText)!==normalize(userText))||
  (!job.submittedConfirmed&&job.sentAt&&newUser&&!textMatched));
-const submitted=job.submittedConfirmed?!userChanged:
+const submitted=job.submittedConfirmed?!!userAnchor&&!userChanged&&(!job.submittedUserId||job.submittedUserId===userId):
  newUser&&textMatched;
 const assistantId=replyRoots.map(messageId).filter(Boolean).join('|')||(!userAnchor?messageId(lastAssistant):'');
-if(['read','image'].includes(operation)&&userChanged)throw Error('网页出现其他用户轮次，未读取不属于本任务的回复');
+if(['read','image'].includes(operation)){
+ if(userChanged)throw Error('网页出现其他用户轮次，未读取不属于本任务的回复');
+ if(job.submittedConfirmed&&!submitted){
+  if(operation==='read')return {pending:true};
+  throw Error('网页未显示已确认的消息，无法确认该文件属于本轮回复');
+ }
+}
 // 排查用：把一张图的祖先链记下来。只看 tag 名和 testid，
 // 一旦某张图被判掉，就能直接看出是哪一层祖先触发的规则。
 const ancestorChain=img=>{
@@ -751,7 +757,19 @@ const probeDom=()=>({
  const busyText=replyRoots.flatMap(root=>Array.from(root.querySelectorAll?.('[role="status"], [role="progressbar"], [aria-busy="true"], [data-testid*="thinking" i], [data-testid*="loading" i]')||[]))
   .filter(node=>visible(node)&&!node.closest?.('.markdown, pre, code'))
   .map(node=>String(node.innerText||'').trim()).filter(text=>text.length<=120).join('\n');
- const snapshot={url:location.href,threadId,users:user.length,assistants:assistant.length,submitted,
+ // Long threads mount only a window of turns. Use the site's own navigation
+ // control, outside message content, to bring the latest turn into that window.
+ const latestButtons=Array.from(conversationArea?.querySelectorAll?.('button[aria-label="滚动到底部"], button[aria-label="Scroll to bottom" i]')||[])
+  .filter(button=>visible(button)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'
+   &&!button.closest(historySelector+', [data-turn-key], nav, aside, form, [role="dialog"]'));
+ const canRevealLatest=latestButtons.length===1;
+ if(operation==='revealLatest'){
+  if(job.threadId&&threadId!==job.threadId)return {scrolled:false};
+  if(canRevealLatest)latestButtons[0].click();
+  return {scrolled:canRevealLatest};
+ }
+ const unreadableHistory=!user.length&&!!conversationArea?.querySelector?.('[data-conversation-role="user"], [data-message-author-role="user"], [data-turn-key], [data-user-message-bubble]');
+ const snapshot={url:location.href,threadId,visibility:document.visibilityState,unreadableHistory,canRevealLatest,users:user.length,assistants:assistant.length,submitted,
   textMatched,userText,userId,userChanged,replyBlocks:replyRoots.length,replyBounded:!!userAnchor,
   editor:!!editor,editorAmbiguous:candidates.length>1,editorSelection:best,unknownDrafts,recoverySafe,stopping:!!stop,images:images.length,imageLoading,gallery,pendingGallery,pendingMedia,attachments:attachments.length,uploading,
   replyLength,assistantId,replySignature:checksum(answerText)+'/'+replyLength+'/'+images.length+'/'+checksum(images.map(mediaKey).join('|')),

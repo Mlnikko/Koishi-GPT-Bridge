@@ -11,6 +11,8 @@ const { ImagePrompts } = require('./core/image-prompts.cjs');
 const { WebBridge } = require('./adapters/transports/web-bridge.cjs');
 const { LMStudioBridge } = require('./adapters/transports/lmstudio-bridge.cjs');
 const { createBot } = require('./app/bot.cjs');
+const { BrowserLauncher } = require('./app/browser-launcher.cjs');
+const { launchBrowser } = require('./lib/browser-launch.cjs');
 const { Platforms } = require('./core/platforms.cjs');
 const { Providers } = require('./core/providers.cjs');
 const { createWebProvider } = require('./adapters/providers/web.cjs');
@@ -50,11 +52,21 @@ exports.apply = (ctx, rawConfig) => {
     try { ctx.logger('codex-image-local')[level](message); } catch {}
   }]));
   if (storage.legacy) logger.warn('沿用旧版数据目录：' + root + '。迁移前请停止实例并完整复制数据，再显式配置 dataDir。');
+  const targets = [{ browserType: config.browserType, browserProfileDirectory: config.browserProfileDirectory,
+    browserExecutablePath: config.browserExecutablePath }, ...config.browserFallbacks];
+  if (config.autoLaunchBrowser && targets.length > 1) web.selectBrowser(config.browserType);
+  const browser = new BrowserLauncher({ enabled: config.autoLaunchBrowser, targets,
+    timeoutMs: config.browserLaunchTimeoutMs, health: () => web.health(), launch: target => launchBrowser(target),
+    selectBrowser: type => { if (targets.length > 1) web.selectBrowser(type); } });
+  if (config.autoLaunchBrowser) void web.ready.then(() => browser.ensureConnected({ fresh: false })).catch(err => {
+    if (!browser.closed) logger.warn('自动启动浏览器：' + err.message);
+  });
   const platforms = new Platforms([createQQPlatform(config)]);
   const providers = new Providers([
-    ...Object.keys(WEB_PROVIDERS).map(id => createWebProvider(id, { web, chats })),
+    ...Object.keys(WEB_PROVIDERS).map(id => createWebProvider(id, { web, chats,
+      ensureBrowser: options => browser.ensureConnected(options) })),
     createLMStudioProvider({ local, version }),
-  ], { onClose: () => web.close() });
+  ], { onClose: () => { browser.close(); web.close(); } });
   const groupMemory = new GroupMemory(path.join(root, 'group-memory'), config);
   const groupFriend = new GroupFriend(config, { memory: groupMemory, platforms, logger,
     submit: (...args) => bot.forwardGroup(...args), cancel: key => bot.cancelGroup(key) });

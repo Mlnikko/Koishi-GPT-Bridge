@@ -117,6 +117,48 @@ const bridgeOf = async root => {
   throw new Error('桥接端口未就绪');
 };
 
+test('automatic browser startup and a web task share the authenticated extension connection', async t => {
+  const root = temp();
+  const app = apply({ dataDir: root, autoLaunchBrowser: true, browserLaunchTimeoutMs: 1000,
+    browserExecutablePath: path.join(root, 'missing-browser'), notifyProgress: false });
+  t.after(() => { for (const dispose of app.disposes) dispose(); fs.rmSync(root, { recursive: true, force: true }); });
+  const { port, token } = await bridgeOf(root);
+  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  const poll = async () => (await fetch(`http://127.0.0.1:${port}/state`, { headers })).json();
+  await poll();
+  const s = session({ elements: [{ type: 'text', attrs: { content: '自动连接后的消息' } }] });
+  await dispatch(app, s);
+  let remote;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    remote = await poll();
+    if (remote.job) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(remote.job, 'the task must wait for a fresh extension heartbeat before submission');
+  const result = await fetch(`http://127.0.0.1:${port}/result`, { method: 'POST', headers,
+    body: JSON.stringify({ id: remote.job.id, threadId: THREAD, segments: [{ type: 'text', text: '连接后正常回复' }] }) });
+  assert.equal(result.status, 200);
+  const [job] = await settle(root);
+  assert.equal(job.status, 'ready');
+  assert.deepEqual(s.sent, ['连接后正常回复']);
+});
+
+test('automatic browser launch errors reach the task without submitting a web request', async t => {
+  const root = temp();
+  const app = apply({ dataDir: root, autoLaunchBrowser: true, browserLaunchTimeoutMs: 1000,
+    browserExecutablePath: path.join(root, 'missing-browser'), notifyProgress: false });
+  t.after(() => { for (const dispose of app.disposes) dispose(); fs.rmSync(root, { recursive: true, force: true }); });
+  const s = session({ elements: [{ type: 'text', attrs: { content: '浏览器未安装' } }] });
+  await dispatch(app, s);
+  const [job] = await settle(root);
+  assert.equal(job.status, 'failed');
+  assert.equal(job.errorCode, 'browser_launch');
+  assert.match(s.sent.join('\n'), /未找到.*browserExecutablePath/);
+  const { port, token } = await bridgeOf(root);
+  const remote = await (await fetch(`http://127.0.0.1:${port}/state`, { headers: { 'x-bridge-token': token } })).json();
+  assert.equal(remote.job, null);
+});
+
 test('all conversation creation routes default to the username', async () => {
   for (const command of ['/new', '/backend', '/reasoning high', '/prompt 角色海报', '/preset 测试角色', '/skill summarize-text', undefined]) {
     const app = apply();

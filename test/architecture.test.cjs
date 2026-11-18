@@ -99,15 +99,16 @@ test('没有从入口不可达的孤立模块', () => {
   assert.deepEqual(modules.filter(rel => !seen.has(rel)), [], '以下模块没有任何路径能到达，疑似死代码');
 });
 
-test('仅系统保存窗口可调用子进程，运行时没有残留 Codex 依赖', () => {
-  // 生图与语义分类全部经由浏览器内的在线页面完成。唯一的子进程
-  // 用于系统另存为窗口：静态程序、数据参数、无 shell，停用插件时终止。
+test('仅系统保存窗口和浏览器启动可调用子进程，运行时没有残留 Codex 依赖', () => {
+  // 子进程仅用于系统保存窗口和用户配置的浏览器，无 shell。
+  // 模型生成仍由网页扩展或本地 HTTP 完成。
   const forbidden = ['child_process', 'execFile', 'codexPath', 'CODEX_HOME', 'runner.cjs'];
   const hits = [];
   for (const rel of modules) {
     const code = fs.readFileSync(path.join(srcDir, rel), 'utf8');
     for (const needle of forbidden) {
       if (rel === 'lib/save-dialog.cjs' && ['child_process', 'execFile'].includes(needle)) continue;
+      if (rel === 'lib/browser-launch.cjs' && needle === 'child_process') continue;
       if (code.includes(needle)) hits.push(`${rel} 含有 ${needle}`);
     }
   }

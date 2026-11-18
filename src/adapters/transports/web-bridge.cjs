@@ -103,6 +103,11 @@ class WebBridge {
       online:!this.closed&&this.lastSeen>0&&Date.now()-this.lastSeen<=90000,
       lastSeen:this.lastSeen,busy:!!this.pending,uptimeMs:Date.now()-this.startedAt };
   }
+  selectBrowser(type) {
+    if (!['chrome', 'edge'].includes(type)) throw error('browser_launch', '无效的启动浏览器');
+    if (this.pending) throw error('bridge_busy', '网页任务执行中，不能切换连接浏览器');
+    if (this.browserTarget !== type) { this.browserTarget = type; this.lastSeen = 0; }
+  }
   supportsProvider(id) {
     const site = webProvider(id);
     return !site.capability || this[site.id + 'Supported'] === true;
@@ -134,6 +139,14 @@ class WebBridge {
     let requestPending;
     try {
       if(req.method==='GET' && req.url==='/health') return send(200,this.health());
+      // Automatic fallback can leave both browser processes alive. Only the
+      // selected browser receives tasks or writes progress/assets/results.
+      if(this.browserTarget && req.headers['x-bridge-browser']!==this.browserTarget) {
+        if(req.method==='GET' && req.url==='/state') return send(200,{version:PROTOCOL_VERSION,job:null,paused:true,
+          status:req.headers['x-bridge-browser']?'当前由另一个浏览器连接，后备扩展待命'
+            :'浏览器自动切换需要新版扩展，请重新导出并加载当前扩展'});
+        return send(409,{error:'browser is not selected'});
+      }
       if(req.method==='GET' && req.url==='/state') {
         this.lastSeen=Date.now();
         const capabilities=String(req.headers['x-bridge-capabilities']||'').split(',');

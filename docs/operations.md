@@ -6,7 +6,7 @@
 
 1. 等待任务结束，再更新插件或修改源码，重启对应 Koishi 实例；单独重载插件可能沿用模块缓存。
 2. 网页扩展有变更时，从运行实例的安装向导重新获取 ZIP，解压覆盖原扩展目录，在 Chrome / Edge 扩展管理页重新加载。
-3. 核对安装向导、扩展弹窗和 doctor 显示的版本与连接。同一实例只启用一份扩展。
+3. 核对安装向导、扩展弹窗和 doctor 显示的版本与连接。手动连接只启用一份扩展；使用当前源码的自动后备时，两种浏览器都需加载当前扩展，由插件选择一个执行任务。
 
 Koishi Desktop 使用实例管理界面重启；应用内部 CLI 路径因安装方式而异。独立服务按自己的进程管理方式重启。
 令牌保存在 `web-bridge-token`，重启复用，无需重新配对。升级时保留原 `dataDir`，从旧源码链接切换到 npm 前按[迁移步骤](installation.md#旧版源码链接部署升级)完整备份。
@@ -17,13 +17,14 @@ Koishi Desktop 使用实例管理界面重启；应用内部 CLI 路径因安装
 在实例目录运行，或将最后一个参数换成实际数据目录的绝对路径：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.3 koishi-gpt-bridge-doctor
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.3 koishi-gpt-bridge-doctor "/实际路径/dataDir"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.4 koishi-gpt-bridge-doctor
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.4 koishi-gpt-bridge-doctor "/实际路径/dataDir"
 ```
 
 源码仓库可用 `npm run doctor -- "/实际路径/dataDir"`。doctor 的参数为数据目录，不支持 setup 的 `--instance-dir` 或 `--data-dir` 选项。
 QQ 管理账号用 `/task` 检查后台连接；`/task 任务编号` 查询任务。健康接口不提交模型任务、不刷新浏览器心跳，也不输出令牌。
 浏览器在线仅表示最近 90 秒内有轮询，不能证明网页登录、额度和网页结构都正常。
+可按[自动启动浏览器](installation.md#自动启动浏览器)选择首选与后备浏览器。任务前等待新心跳，避免浏览器刚退出时沿用旧状态；首选不可启动或扩展连接超时后顺延，全部失败则不提交任务。一分钟内沿用失败原因，当前选中扩展重新连接后可继续。
 
 ## 按阶段定位故障
 
@@ -55,6 +56,8 @@ QQ 管理账号用 `/task` 检查后台连接；`/task 任务编号` 查询任�
 | 现象 | 处理 |
 | --- | --- |
 | 扩展离线、连接超时 | 确认 Koishi、浏览器、扩展均运行，端口一致；检查代理是否接管 `127.0.0.1` |
+| 自动启动后扩展仍未连接 | 核对首选及 browserFallbacks 中各自的浏览器、用户配置和配对；重新导出加载当前扩展，浏览器须在运行 Koishi 的同一系统用户及桌面会话下启动 |
+| 后备扩展显示待命 | 当前任务由另一个浏览器执行；插件仅在提交前切换浏览器，登录或模型额度问题不触发自动切换 |
 | HTTP 401 | 配对令牌不匹配；从实际运行实例重新导出扩展，不从其他电脑复制配置 |
 | `config.js` 缺失或扩展无法启动 | 重新获取完整配对扩展并重载；源码克隆不包含此私密文件 |
 | 提示需要更新扩展 | 覆盖整个导出目录并重载，包含 `worker-state.js` 和嵌套供应商脚本 |

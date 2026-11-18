@@ -3,6 +3,10 @@ const { Schema } = require('koishi');
 const { WEB_PROVIDERS } = require('./web-providers.cjs');
 
 const integer = (min, max = Number.MAX_SAFE_INTEGER) => Schema.number().min(min).max(max).step(1);
+const browserChoice = () => Schema.union([
+  Schema.const('chrome').description('Google Chrome'),
+  Schema.const('edge').description('Microsoft Edge'),
+]);
 
 const Config = Schema.intersect([
   Schema.object({
@@ -44,6 +48,18 @@ const Config = Schema.intersect([
     webBridgePort: integer(0, 65535).default(5141).description('浏览器桥接端口。只监听 127.0.0.1，须与扩展配置一致；0 为系统分配，先启动实例再生成扩展。'),
     replyTimeoutMs: integer(1, 2147483647).default(300000).description('模型处理和结果收集超时（毫秒）；QQ 回复窗口过期后，完整结果保留供 /task retry 取回。'),
   }).description('网页桥接（ChatGPT / Gemini / DeepSeek）'),
+  Schema.object({
+    autoLaunchBrowser: Schema.boolean().default(false).description('自动启动浏览器：插件启动和网页任务执行前，扩展未连接时打开浏览器并等待配对连接。需要运行 Koishi 的电脑具有桌面会话。'),
+    browserType: browserChoice().default('chrome').description('首选启动浏览器。macOS / Windows 自动查找常见安装位置。'),
+    browserProfileDirectory: Schema.string().default('').description('已安装扩展的用户配置目录名，例如 Default 或 Profile 1；不是显示昵称或完整路径。留空使用浏览器默认选择。'),
+    browserExecutablePath: Schema.string().default('').description('浏览器可执行文件的绝对路径；标准 macOS / Windows 安装可留空。'),
+    browserFallbacks: Schema.array(Schema.object({
+      browserType: browserChoice().required().description('后备浏览器，须与首选不同'),
+      browserProfileDirectory: Schema.string().default('').description('该浏览器的用户配置目录名'),
+      browserExecutablePath: Schema.string().default('').description('该浏览器的可执行文件绝对路径，可留空'),
+    })).max(1).default([]).role('table').description('后备浏览器：首选未安装、启动失败或扩展连接超时后自动顺延。两种浏览器均须安装并重新导出加载当前扩展；留空只尝试首选。'),
+    browserLaunchTimeoutMs: integer(1000, 60000).default(30000).description('每个浏览器等待扩展连接的最长时间（毫秒）；总等待仍受任务剩余期限限制。网页登录或模型额度问题不触发浏览器切换。'),
+  }).description('浏览器自动启动'),
   Schema.object({
     lmStudioBaseUrl: Schema.string().default('http://127.0.0.1:1234/v1').description('LM Studio 本机 HTTP 服务，只接受回环地址和 /v1 路径。'),
     lmStudioApiKey: Schema.string().role('secret').description('LM Studio 认证令牌；未启用认证时留空。'),

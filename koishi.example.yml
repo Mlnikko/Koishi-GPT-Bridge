@@ -26,6 +26,21 @@ plugins:
     # 新话题的网页后台，chatgpt、gemini 或 deepseek；已有话题由管理账号用 /admin provider 切换。
     # defaultWebProvider: chatgpt
 
+    # 自动启动浏览器，默认关闭。
+    # 插件启动或网页任务缺少新心跳时打开浏览器，等待扩展连接后继续。
+    # 需要运行 Koishi 的电脑有可用桌面；首次扩展安装和网页登录仍须手动完成。
+    # autoLaunchBrowser: true
+    # browserType: chrome                 # 首选，也可选 edge
+    # browserProfileDirectory: 'Default'   # chrome://version 或 edge://version 的 Profile Path 最后一段
+    # browserExecutablePath: /浏览器可执行文件的绝对路径  # 标准 macOS / Windows 安装可留空
+    # 首选未安装、启动失败或扩展连接超时后顺延，留空只尝试首选。
+    # Chrome / Edge 均须加载当前配对扩展，由插件选择一个执行；登录/额度问题不切换。
+    # browserFallbacks:
+    #   - browserType: edge
+    #     browserProfileDirectory: 'Default'
+    #     browserExecutablePath: ''
+    # browserLaunchTimeoutMs: 30000        # 每个浏览器的连接等待上限
+
     # 新安装默认 <实例>/data/codex-image-local；相对路径从 koishi.yml 所在目录解析。
     # 旧版源码部署切换 npm 安装前，先显式填入原数据目录绝对路径，避免另建空会话库。
     # dataDir: /绝对路径/原项目/data

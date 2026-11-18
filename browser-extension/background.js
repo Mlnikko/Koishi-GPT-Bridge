@@ -22,6 +22,7 @@ async function tick(){
  try{
   if(configurationError){await chrome.storage.local.set({status:configurationError});return;}
   remote=await api('/state');
+  if(remote.paused){await chrome.storage.local.set({status:remote.status||'后备浏览器待命'});return;}
   const {current}=await chrome.storage.local.get('current');
   const provider=webProvider(remote.job||current);
   if(remote.job&&current&&webProvider(current).id!==provider.id){

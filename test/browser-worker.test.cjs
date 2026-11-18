@@ -22,7 +22,7 @@ function stubChrome(){
 }
 // 扩展的页面脚本只能注入，没法 require；这里在沙箱里跑整个 service worker，
 // pageStep 与 tick 都是顶层函数，可以直接调用 —— 不再需要按函数名切源码。
-function sandboxOf({document=createDocument(),location={href:'https://chatgpt.com/',pathname:'/'},chrome,fetch:fetchImpl,
+function sandboxOf({document=createDocument(),location={href:'https://chatgpt.com/',pathname:'/'},chrome,fetch:fetchImpl,userAgent='',
  importScripts:importImpl=()=>{},config={url:'http://127.0.0.1:5141',token:'test'}}={}){
  const sandbox={console,AbortSignal,structuredClone,URL,setTimeout,
   setInterval:()=>{},importScripts:(...files)=>{
@@ -36,7 +36,7 @@ function sandboxOf({document=createDocument(),location={href:'https://chatgpt.co
   InputEvent:class{constructor(type,options){this.type=type;Object.assign(this,options);}},
   Event:class{constructor(type){this.type=type;}},
   fetch:fetchImpl||(async()=>({ok:true,json:async()=>({job:null})})),
-  chrome:chrome||stubChrome(),location,document};
+  chrome:chrome||stubChrome(),location,document,navigator:{userAgent}};
  vm.createContext(sandbox);
  vm.runInContext(WORKER,sandbox);
  sandbox.pageStep=sandbox.chatgptPageStep;
@@ -67,6 +67,35 @@ function worker({state=null,results={},storageSeed={}}={}){
 }
 const opsOf=(calls,op)=>calls.filter(call=>call.op===op);
 const routeOf=(calls,route)=>calls.filter(call=>call.route===route);
+
+for(const [userAgent,browser] of [['Chrome/140.0','chrome'],['Chrome/140.0 Edg/140.0','edge']])
+test(browser+' identifies its browser on every bridge request',async()=>{
+ const requests=[];
+ const sandbox=sandboxOf({userAgent,fetch:async(url,options)=>{
+  requests.push({url,options});return {ok:true,json:async()=>({job:null}),arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer};
+ }});
+ await wait();
+ await sandbox.api('/progress',{id:'test'});
+ await sandbox.loadInputs({id:'test',images:[{index:0,mime:'image/png'}]});
+ await sandbox.uploadAsset('test',0,Buffer.from([1,2,3]).toString('base64'));
+ assert.ok(requests.length>=4);
+ for(const {options} of requests)assert.equal(options.headers['x-bridge-browser'],browser);
+});
+
+test('a standby browser preserves its task state without opening, injecting, cancelling or submitting',async()=>{
+ const current={id:'previous-task',provider:'chatgpt',tabId:2,phase:'waiting'},stored={current},actions=[];
+ const chrome={...stubChrome(),storage:{local:{get:async()=>{actions.push('read');return {current};},
+  set:async values=>Object.assign(stored,plain(values))}},
+  tabs:{get:async()=>{actions.push('tab');throw Error('must not access task tab');}},
+  scripting:{executeScript:async()=>{actions.push('inject');throw Error('must not inject');}}};
+ const sandbox=sandboxOf({chrome,fetch:async(url)=>{
+  actions.push(new URL(url).pathname);return {ok:true,json:async()=>({job:null,paused:true,status:'后备扩展待命'})};
+ }});
+ await wait();await sandbox.tick();
+ assert.deepEqual(stored.current,current);
+ assert.equal(stored.status,'后备扩展待命');
+ assert.ok(actions.every(action=>action==='/state'));
+});
 
 test('native Work tier proof survives worker suspension and is included in submission evidence',async()=>{
  const state={id:'work-tier-proof',mode:'work',reasoningEffort:'tier-4',text:'原文',images:[]};
@@ -1069,6 +1098,110 @@ test('a thread that has just been opened is given time to settle before being de
   sentText:'再改一版',draft:null,padded:false,threadId:THREAD};
  await sandbox.tick();
  assert.equal(routeOf(calls,'/failure').length,0,'刚打开的会话还没稳定，不能判死');
+});
+
+test('8bba942e2a06: recover the virtualized history before taking a baseline and after sending',async()=>{
+ const task={id:'hidden-history',mode:'chat',threadId:THREAD,text:'same question'};
+ let active=42,sent=0,reveals=0;
+ const hidden={editor:true,threadId:THREAD,visibility:'hidden',users:0,assistants:0,unreadableHistory:true,canRevealLatest:true};
+ const mounted={editor:true,threadId:THREAD,visibility:'visible',users:1,assistants:1,
+  userId:'old',userText:task.text,assistantId:'old-reply',canRevealLatest:true};
+ let info=hidden;
+ const {sandbox,storage,calls}=worker({state:task,results:op=>{
+  if(op==='inspect')return info;
+  if(op==='revealLatest'){reveals++;return {scrolled:true};}
+  if(op==='submit')return {filled:true};
+  if(op==='send'){sent++;return {clicked:true};}
+  if(op==='read')return {threadId:THREAD,segments:[{type:'text',text:'current answer'}],imageCount:0};
+ }});
+ await wait();
+ sandbox.chrome.tabs.get=async id=>({url:'https://chatgpt.com/c/'+THREAD,windowId:3,active:active===id});
+ sandbox.chrome.tabs.query=async()=>[{id:active}];
+ sandbox.chrome.tabs.update=async id=>{active=id;};
+ storage.current.openedAt=Date.now()-18000;
+ await sandbox.tick();await sandbox.tick();
+ assert.equal(sent,0);assert.equal(opsOf(calls,'submit').length,0);
+ assert.equal(active,1);assert.equal(reveals,1);
+ info=mounted;
+ for(let i=0;i<5;i++)await sandbox.tick();
+ assert.equal(sent,1);assert.equal(storage.current.userId,'old');
+ storage.current.sentAt=Date.now()-22000;
+ info={...hidden,visibility:'visible',canRevealLatest:true,stopping:true};
+ await sandbox.tick();assert.equal(reveals,2);assert.equal(routeOf(calls,'/failure').length,0);
+ info={...mounted,submitted:true,textMatched:true,userId:'new',assistantId:'new-reply',
+  replyBlocks:1,replyBounded:true,replyLength:14,replySignature:'current'};
+ await sandbox.tick();storage.current.stableAt=Date.now()-5000;
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/result').length,1);assert.equal(sent,1);assert.equal(active,42);
+});
+
+test('an older visible slice gets one navigation before deciding a different user owns the reply',async()=>{
+ const state={id:'older-slice',threadId:THREAD,text:'repeat'};
+ const oldSlice={editor:true,threadId:THREAD,userChanged:true,submitted:false,users:1,assistants:1,
+  canRevealLatest:true,visibility:'visible',userId:'unrelated'};
+ let info=oldSlice;
+ const {sandbox,storage,calls}=worker({state,results:op=>op==='inspect'?info:op==='revealLatest'?{scrolled:true}:{}});
+ await wait();
+ storage.current={...state,tabId:1,phase:'waiting',sentAt:Date.now()-8000,userId:'baseline',sentText:'repeat'};
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/failure').length,0);assert.equal(opsOf(calls,'revealLatest').length,1);
+ await sandbox.tick();assert.equal(routeOf(calls,'/failure').length,0);
+ storage.current.submissionRevealAt=Date.now()-6000;
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/failure').length,1);assert.equal(routeOf(calls,'/result').length,0);
+ assert.equal(opsOf(calls,'send').length,0);assert.equal(opsOf(calls,'revealLatest').length,1);
+});
+
+test('unconfirmed background generation times out without another send or overriding a user tab switch',async()=>{
+ const task={id:'missing-turn',mode:'chat',threadId:THREAD};
+ const info={threadId:THREAD,editor:true,visibility:'hidden',users:0,assistants:0,stopping:true,canRevealLatest:true};
+ const {sandbox,storage,calls}=worker({state:task,results:{inspect:info,revealLatest:{scrolled:true},probe:{}}});
+ await wait();
+ let active=42;const selections=[];
+ sandbox.chrome.tabs.get=async id=>({url:'https://chatgpt.com/c/'+THREAD,windowId:3,active:active===id});
+ sandbox.chrome.tabs.query=async()=>[{id:active}];
+ sandbox.chrome.tabs.update=async id=>{selections.push(id);active=id;};
+ storage.current={...task,tabId:1,phase:'sending',sentAt:Date.now()-22000,userId:'old'};
+ await sandbox.tick();assert.deepEqual(selections,[1]);
+ active=77;
+ await sandbox.tick();assert.equal(opsOf(calls,'revealLatest').length,1);
+ storage.current.submissionRevealAt=storage.current.turnFocusAt=Date.now()-21000;
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/failure').length,1);assert.equal(routeOf(calls,'/result').length,0);
+ assert.equal(opsOf(calls,'send').length,0);assert.deepEqual(selections,[1]);
+});
+
+test('only the native conversation scroll button can reveal a virtualized turn',async()=>{
+ const document=createDocument();document.visibilityState='hidden';
+ const turn=el('div',{'data-turn-key':'stored',inert:''},[el('h4',{'data-conversation-role':'user'})]);
+ const button=()=>el('button',{'aria-label':'滚动到底部'});
+ const native=button(),foreign=button(),historyButton=button(),mirrorButton=button();let clicks=0;
+ native.click=()=>{clicks++;};
+ for(const other of [foreign,historyButton,mirrorButton])other.click=()=>assert.fail('clicked a foreign control');
+ document.body.appendChild(el('main',{},[turn,el('div',{'data-turn-key':'reply'},[historyButton]),
+  el('aside',{},[foreign]),el('div',{hidden:''},[mirrorButton]),native]));
+ const page=sandboxOf({document,location:{href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD}});
+ const info=await page.pageStep('inspect',{});
+ assert.equal(info.unreadableHistory,true);assert.equal(info.visibility,'hidden');assert.equal(info.canRevealLatest,true);
+ await page.pageStep('revealLatest',{threadId:THREAD});assert.equal(clicks,1);
+ await page.pageStep('revealLatest',{threadId:'another-thread'});assert.equal(clicks,1);
+});
+
+test('unmounting the confirmed user while reading cannot return a historical assistant',async()=>{
+ const document=createDocument();
+ document.body.appendChild(el('div',{'data-message-author-role':'assistant'},[el('p',{},['old reply'])]));
+ const page=sandboxOf({document});
+ const job={submittedConfirmed:true,submittedUserId:'current',sentText:'repeat'};
+ assert.equal((await page.pageStep('inspect',job)).submitted,false);
+ assert.deepEqual(plain(await page.pageStep('read',job)),{pending:true});
+ assert.ok((await page.pageStep('image',job)).error);
+});
+
+test('remounting older identical prompts cannot turn the baseline message ID into a submission',async()=>{
+ const document=createDocument();
+ for(const id of ['older','baseline'])document.body.appendChild(el('div',{'data-user-message-bubble':'','data-message-id':id},['repeat']));
+ const info=await sandboxOf({document}).pageStep('inspect',{sentText:'repeat',userBaseline:1,userId:'baseline'});
+ assert.equal(info.users,2);assert.equal(info.submitted,false);
 });
 
 test('history that renders late in a reused thread is never mistaken for this turn', async()=>{
