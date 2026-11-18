@@ -30,10 +30,12 @@ function createTaskFocus(label){
    await chrome.tabs.update(current.previousResourceTab,{active:true}).catch(()=>{});
   if(tab?.active&&current.resourceWindowFocus){
    const window=await chrome.windows.get(current.resourceWindowFocus.id).catch(()=>null);
+   // On macOS a restored background window can render without taking OS focus.
+   // Restore its geometry independently, leaving the foreground window alone.
+   const minimize=current.resourceWindowFocus.minimized&&window?.state==='normal';
+   if(minimize)await chrome.windows.update(window.id,{state:'minimized'}).catch(()=>{});
    if(window?.focused){
     const previous=current.resourceWindowFocus.previousFocusedWindow;
-    const minimize=current.resourceWindowFocus.minimized&&window.state==='normal';
-    if(minimize)await chrome.windows.update(window.id,{state:'minimized'}).catch(()=>{});
     if(previous||!minimize)await chrome.windows.update(previous||window.id,{focused:!!previous}).catch(()=>{});
    }
   }

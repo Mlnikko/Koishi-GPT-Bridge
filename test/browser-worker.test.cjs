@@ -1135,7 +1135,7 @@ test('8bba942e2a06: recover the virtualized history before taking a baseline and
  assert.equal(routeOf(calls,'/result').length,1);assert.equal(sent,1);assert.equal(active,42);
 });
 
-for(const userSwitched of [false,true])test('9f320e9dc8cb: wake a minimized window even when the task tab is already selected; user switched: '+userSwitched,async()=>{
+for(const focus of ['focused','background','user-switched'])test('9f320e9dc8cb: wake a minimized window with the task already selected: '+focus,async()=>{
  const task={id:'minimized-history',threadId:THREAD,text:'new question'};
  let focused=7,state='minimized',active=true;
  const changes=[];
@@ -1148,16 +1148,18 @@ for(const userSwitched of [false,true])test('9f320e9dc8cb: wake a minimized wind
  await wait();
  sandbox.chrome.tabs.get=async()=>({url:'https://chatgpt.com/c/'+THREAD,windowId:3,active});
  sandbox.chrome.windows={get:async()=>({id:3,focused:focused===3,state}),getLastFocused:async()=>({id:focused,focused:true}),
-  update:async(id,options)=>{changes.push([id,plain(options)]);if(options.state)state=options.state;if(options.focused)focused=id;}};
+  update:async(id,options)=>{changes.push([id,plain(options)]);if(options.state)state=options.state;if(options.focused&&focus!=='background')focused=id;}};
  storage.current.openedAt=Date.now()-20000;
  await sandbox.tick();
  assert.deepEqual(changes,[[3,{state:'normal',focused:true}]]);
  assert.equal(opsOf(calls,'submit').length,0);
  await sandbox.tick();await sandbox.tick();
  assert.equal(storage.current.userBaseline,4);assert.equal(storage.current.userId,'older');
- if(userSwitched){active=false;focused=8;}
+ if(focus==='user-switched'){active=false;focused=8;}
  task.cancelled=true;await sandbox.tick();
- assert.deepEqual(changes.slice(1),userSwitched?[]:[[3,{state:'minimized'}],[7,{focused:true}]]);
+ const restored=focus==='user-switched'?[]:[[3,{state:'minimized'}]];
+ if(focus==='focused')restored.push([7,{focused:true}]);
+ assert.deepEqual(changes.slice(1),restored);
  assert.equal(opsOf(calls,'send').length,0);
 });
 
