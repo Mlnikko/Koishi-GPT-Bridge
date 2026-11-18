@@ -1135,6 +1135,32 @@ test('8bba942e2a06: recover the virtualized history before taking a baseline and
  assert.equal(routeOf(calls,'/result').length,1);assert.equal(sent,1);assert.equal(active,42);
 });
 
+for(const userSwitched of [false,true])test('9f320e9dc8cb: wake a minimized window even when the task tab is already selected; user switched: '+userSwitched,async()=>{
+ const task={id:'minimized-history',threadId:THREAD,text:'new question'};
+ let focused=7,state='minimized',active=true;
+ const changes=[];
+ const {sandbox,storage,calls}=worker({state:task,results:op=>{
+  if(op==='inspect')return {editor:true,threadId:THREAD,visibility:state==='minimized'?'hidden':'visible',
+   unreadableHistory:state==='minimized',users:state==='minimized'?0:4,assistants:state==='minimized'?0:4,userId:'older'};
+  if(op==='submit')return {filled:true};
+  return {};
+ }});
+ await wait();
+ sandbox.chrome.tabs.get=async()=>({url:'https://chatgpt.com/c/'+THREAD,windowId:3,active});
+ sandbox.chrome.windows={get:async()=>({id:3,focused:focused===3,state}),getLastFocused:async()=>({id:focused,focused:true}),
+  update:async(id,options)=>{changes.push([id,plain(options)]);if(options.state)state=options.state;if(options.focused)focused=id;}};
+ storage.current.openedAt=Date.now()-20000;
+ await sandbox.tick();
+ assert.deepEqual(changes,[[3,{state:'normal',focused:true}]]);
+ assert.equal(opsOf(calls,'submit').length,0);
+ await sandbox.tick();await sandbox.tick();
+ assert.equal(storage.current.userBaseline,4);assert.equal(storage.current.userId,'older');
+ if(userSwitched){active=false;focused=8;}
+ task.cancelled=true;await sandbox.tick();
+ assert.deepEqual(changes.slice(1),userSwitched?[]:[[3,{state:'minimized'}],[7,{focused:true}]]);
+ assert.equal(opsOf(calls,'send').length,0);
+});
+
 test('an older visible slice gets one navigation before deciding a different user owns the reply',async()=>{
  const state={id:'older-slice',threadId:THREAD,text:'repeat'};
  const oldSlice={editor:true,threadId:THREAD,userChanged:true,submitted:false,users:1,assistants:1,
@@ -1185,6 +1211,21 @@ test('only the native conversation scroll button can reveal a virtualized turn',
  assert.equal(info.unreadableHistory,true);assert.equal(info.visibility,'hidden');assert.equal(info.canRevealLatest,true);
  await page.pageStep('revealLatest',{threadId:THREAD});assert.equal(clicks,1);
  await page.pageStep('revealLatest',{threadId:'another-thread'});assert.equal(clicks,1);
+});
+
+test('a missing jump button uses the scrollable history region and preserves message ownership',async()=>{
+ const document=createDocument(),turn=el('div',{'data-turn-key':'old',inert:''},[el('h4',{'data-conversation-role':'user'})]);
+ const region=el('div',{},[turn]),sidebar=el('aside');
+ const page=sandboxOf({document,location:{href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD}});
+ page.getComputedStyle=()=>({overflowY:'auto'});
+ document.body.appendChild(el('main',{},[sidebar,region]));
+ Object.assign(region,{clientHeight:100,scrollHeight:600,scrollTop:0,scrollTo:opts=>{region.scrollTop=opts.top;}});
+ sidebar.scrollTo=()=>assert.fail('scrolled the sidebar');
+ const info=await page.pageStep('inspect',{threadId:THREAD,sentText:'new'});
+ assert.equal(info.unreadableHistory,true);assert.equal(info.submitted,false);assert.equal(info.canRevealLatest,true);
+ await page.pageStep('revealLatest',{threadId:'wrong'});assert.equal(region.scrollTop,0);
+ await page.pageStep('revealLatest',{threadId:THREAD});assert.equal(region.scrollTop,600);
+ assert.equal((await page.pageStep('inspect',{threadId:THREAD,sentText:'new'})).submitted,false);
 });
 
 test('unmounting the confirmed user while reading cannot return a historical assistant',async()=>{

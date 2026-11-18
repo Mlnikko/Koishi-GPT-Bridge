@@ -18,6 +18,7 @@ async function page(tabId,op,job){
  return results[0].result;
 }
 const store=storeCurrent;
+const turnWindow=createTaskFocus('ChatGPT');
 function timings(current){
  return current.timing||(current.timing={openedAt:current.openedAt,sentAt:current.sentAt});
 }
@@ -222,7 +223,9 @@ async function revealLatestTurn(current,info,stage){
  const key=stage==='opening'?'historyRevealAt':'submissionRevealAt';
  if(info.visibility==='hidden'&&!current.turnFocusAt&&(!info.users||stage!=='opening')){
   current.turnFocusAt=Date.now();
-  await activateTaskTab(current,'正在激活任务标签页以显示最新消息');return true;
+  // A selected tab in a minimized or occluded window can still be hidden.
+  await store(current,'正在唤醒 ChatGPT 会话窗口');
+  await turnWindow.activateTask(current,true);return true;
  }
  if(current[key]||!info.canRevealLatest)return false;
  current[key]=Date.now();
@@ -231,6 +234,7 @@ async function revealLatestTurn(current,info,stage){
  return true;
 }
 async function restoreResourceFocus(current){
+ await turnWindow.restoreFocus(current);
  if(!current?.resourcePreviousTab)return;
  const tab=await chrome.tabs.get(current.tabId).catch(()=>null);
  if(tab?.active&&current.resourcePreviousTab!==current.tabId)

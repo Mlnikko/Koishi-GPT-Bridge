@@ -9,17 +9,18 @@ function createTaskFocus(label){
   const tab=await chrome.tabs.get(current.tabId);
   if(!Number.isInteger(tab.windowId))return;
   const window=chrome.windows?.get?await chrome.windows.get(tab.windowId):null;
-  if(!force&&tab.active!==false&&window?.focused!==false)return;
+  const minimized=window?.state==='minimized';
+  if(!force&&!minimized&&tab.active!==false&&window?.focused!==false)return;
   if(tab.active===false){
    const [previous]=await chrome.tabs.query({active:true,windowId:tab.windowId});
    current.previousResourceTab=previous?.id;
   }
-  if(window?.focused===false&&!current.resourceWindowFocus){
+  if((minimized||window?.focused===false)&&!current.resourceWindowFocus){
    const last=await chrome.windows.getLastFocused();
-   current.resourceWindowFocus={id:tab.windowId,previousFocusedWindow:last.focused?last.id:null};
+   current.resourceWindowFocus={id:tab.windowId,previousFocusedWindow:last.focused&&last.id!==tab.windowId?last.id:null,minimized};
   }
   await storeCurrent(current,'正在激活 '+label+' 窗口以完成渲染');
-  if(chrome.windows?.update)await chrome.windows.update(tab.windowId,{focused:true});
+  if(chrome.windows?.update)await chrome.windows.update(tab.windowId,minimized?{state:'normal',focused:true}:{focused:true});
   if(tab.active===false)await chrome.tabs.update(current.tabId,{active:true});
  }
  async function restoreFocus(current){
@@ -31,7 +32,9 @@ function createTaskFocus(label){
    const window=await chrome.windows.get(current.resourceWindowFocus.id).catch(()=>null);
    if(window?.focused){
     const previous=current.resourceWindowFocus.previousFocusedWindow;
-    await chrome.windows.update(previous||window.id,{focused:!!previous}).catch(()=>{});
+    const minimize=current.resourceWindowFocus.minimized&&window.state==='normal';
+    if(minimize)await chrome.windows.update(window.id,{state:'minimized'}).catch(()=>{});
+    if(previous||!minimize)await chrome.windows.update(previous||window.id,{focused:!!previous}).catch(()=>{});
    }
   }
   delete current.previousResourceTab;delete current.resourceWindowFocus;

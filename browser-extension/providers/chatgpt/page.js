@@ -692,6 +692,8 @@ const ancestorChain=img=>{
 };
 const probeDom=()=>({
  workerVersion:job.workerVersion||'unknown',stopping:!!stop,replyLength,readableImages:images.length,pendingMedia,
+ turnFocusAt:job.turnFocusAt||null,historyRevealAt:job.historyRevealAt||null,submissionRevealAt:job.submissionRevealAt||null,
+ wasMinimized:!!job.resourceWindowFocus?.minimized,
  turns:document.querySelectorAll('[data-testid^="conversation-turn"]').length,
  userNodes:user.length,assistantAnchor:!!lastAssistant,main:!!conversationArea,
  userId,baselineUserId:job.userId||'',submitted,submittedConfirmed:!!job.submittedConfirmed,userChanged,
@@ -762,10 +764,24 @@ const probeDom=()=>({
  const latestButtons=Array.from(conversationArea?.querySelectorAll?.('button[aria-label="滚动到底部"], button[aria-label="Scroll to bottom" i]')||[])
   .filter(button=>visible(button)&&!button.disabled&&button.getAttribute('aria-disabled')!=='true'
    &&!button.closest(historySelector+', [data-turn-key], nav, aside, form, [role="dialog"]'));
- const canRevealLatest=latestButtons.length===1;
+ // When only placeholders are mounted, the native jump button can disappear.
+ // Use the conversation's own scroll region, never a sidebar or a message body.
+ let historyScroll=null;
+ if(!latestButtons.length){
+  const history=conversationArea?.querySelector?.('[data-turn-key], [data-testid^="conversation-turn"]');
+  for(let node=history?.parentElement;node&&conversationArea.contains(node);node=node.parentElement){
+   if(typeof node.scrollTo==='function'&&node.clientHeight>0&&node.scrollHeight-node.clientHeight-node.scrollTop>2&&visible(node)
+    &&typeof getComputedStyle==='function'&&/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)
+    &&!node.closest('aside, nav, form, [role="dialog"], [data-turn-key], [data-testid^="conversation-turn"]')){
+    historyScroll=node;break;
+   }
+  }
+ }
+ const canRevealLatest=latestButtons.length===1||!!historyScroll;
  if(operation==='revealLatest'){
   if(job.threadId&&threadId!==job.threadId)return {scrolled:false};
-  if(canRevealLatest)latestButtons[0].click();
+  if(latestButtons.length===1)latestButtons[0].click();
+  else if(historyScroll)historyScroll.scrollTo({top:historyScroll.scrollHeight,behavior:'instant'});
   return {scrolled:canRevealLatest};
  }
  const unreadableHistory=!user.length&&!!conversationArea?.querySelector?.('[data-conversation-role="user"], [data-message-author-role="user"], [data-turn-key], [data-user-message-bubble]');
@@ -779,6 +795,7 @@ const probeDom=()=>({
   login:!editor && !!byLabel(['登录','Log in','Sign in']),
   challenge:/verify you are human|确认您是真人|验证您是真人|checking your browser/i.test(document.body.innerText.slice(0,1500))};
  if(operation==='probe')return {...probeDom(),phase:job.phase,users:user.length,userBaseline:job.userBaseline,
+  unreadableHistory,canRevealLatest,
   recoveryCount:job.recoveryCount||0,openingStartedAt:job.openingStartedAt||job.openedAt,threadId,expectedThreadId:job.threadId||'',
   attachments:attachments.length,expectedAttachments:job.images?.length||0,uploading,
   editorPresent:!!editor,editorChars:String(editor?.innerText||'').length,
