@@ -17,8 +17,8 @@ Koishi Desktop 使用实例管理界面重启；应用内部 CLI 路径因安装
 在实例目录运行，或将最后一个参数换成实际数据目录的绝对路径：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.5 koishi-gpt-bridge-doctor
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.5 koishi-gpt-bridge-doctor "/实际路径/dataDir"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.4 koishi-gpt-bridge-doctor
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.4 koishi-gpt-bridge-doctor "/实际路径/dataDir"
 ```
 
 源码仓库可用 `npm run doctor -- "/实际路径/dataDir"`。doctor 的参数为数据目录，不支持 setup 的 `--instance-dir` 或 `--data-dir` 选项。
