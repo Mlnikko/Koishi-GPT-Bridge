@@ -1,7 +1,6 @@
 # 发行包准备与发布
 
-本项目是独立 npm 插件包，无需转换为 Koishi 模板工作区或编译 TypeScript。
-入口为 `src/index.cjs`，当前版本为 0.5.4，插件市场标记为「开发中」。
+本项目使用 npm workspaces 管理三个可分别安装的 Koishi 插件。主桥入口为 `src/index.cjs`，当前版本为 0.6.0，插件市场标记为「开发中」。
 遵循 [Koishi 发布规范](https://koishi.chat/zh-CN/guide/develop/publish) 和
 [npm 包文件规范](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#files)。
 
@@ -25,6 +24,7 @@ npm ci --ignore-scripts
 npm run check
 npm test
 npm run check:package
+npm run pack:plugins
 ```
 
 `check:package` 实际生成 tarball，将它安装到含中文和空格路径的临时实例，启动真实 Koishi，
@@ -36,7 +36,7 @@ npm run check:package
 
 通过后生成：
 
-- `dist/koishi-plugin-chatgpt-bridge-0.5.4.tgz`：已验收的发行包。
+- `dist/koishi-plugin-chatgpt-bridge-0.6.0.tgz`：已验收的发行包。
 - `dist/package-validation.json`：版本、Koishi/Node 版本、文件数、大小、SHA-256 和验证范围。
 
 可用 `KOISHI_VERSION` 环境变量指定打包验收所使用的 Koishi 版本。
@@ -45,12 +45,14 @@ CI 配置为 macOS/Windows、Node 20/22/24；Node 22 额外执行发行包验收
 
 ## GitHub Actions 发布
 
+`pack:plugins` 分别为 `koishi-plugin-group-gallery`（群画廊）和 `koishi-plugin-qq-image-draw`（QQ 趣味抽图）生成 tarball，逐包安装到临时 Koishi 实例并验证启停。两个子插件从源码构建，安装包位于 `dist/plugins/`。下述 Git 标签工作流发布主桥。
+
 工作流为仓库的 `.github/workflows/release.yml`，在 GitHub 的 **Actions → Release** 查看运行记录。发布脚本不随 npm 包分发。
 
 常规发布流程：
 
 1. 同步 `package.json`、`package-lock.json`、扩展清单、安装命令和固定版本文档链接，补充 `docs/release-notes.md` 对应版本内容。
-2. 提交并合并到 `main`。对该提交创建稳定版标签（例如 `v0.5.4`）并推送；标签须与包版本一致。
+2. 提交并合并到 `main`。对该提交创建稳定版标签（例如 `v0.6.0`）并推送；标签须与包版本一致。
 3. Actions 自动执行 Windows/macOS × Node 20/22/24 检查。通过后，在独立 Ubuntu 任务中生成并验收同一 tarball。
 4. 使用 npm OIDC 可信发布上传该 tarball；发布后从公开 registry 下载回验 SHA-256，再启动隔离 Koishi 验证安装、控制台向导与扩展配对。
 5. 验收通过后自动创建 GitHub Release，附上 tarball、安装验收报告和 `SHA256SUMS`。
@@ -58,8 +60,8 @@ CI 配置为 macOS/Windows、Node 20/22/24；Node 22 额外执行发行包验收
 ```sh
 git switch main
 git pull --ff-only
-git tag -a v0.5.4 -m "Koishi AI Chat Bridge 0.5.4"
-git push origin refs/tags/v0.5.4
+git tag -a v0.6.0 -m "Koishi AI Chat Bridge 0.6.0"
+git push origin refs/tags/v0.6.0
 ```
 
 标签是正式发布触发器，普通 `main` 提交、PR 和默认手动运行不会发布。当前只支持稳定版本 `x.y.z`，预发布标签会被拒绝。
@@ -107,7 +109,7 @@ Chrome / Edge 扩展通过开发者模式手动加载，升级说明必须包含
 4. 发布已验证的同一 tarball：
 
    ```bash
-   npm publish "./dist/koishi-plugin-chatgpt-bridge-0.5.4.tgz" --access public --registry=https://registry.npmjs.org
+   npm publish "./dist/koishi-plugin-chatgpt-bridge-0.6.0.tgz" --access public --registry=https://registry.npmjs.org
    ```
 
 5. 查询 npm 的版本与 dist 信息，待 Koishi 插件市场收录后，再从市场安装至全新实例复验。

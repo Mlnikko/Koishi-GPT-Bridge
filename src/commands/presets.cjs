@@ -63,7 +63,7 @@ function registerPresets({ command, manage, chats, presets, busy, maxTextChars, 
         + (page < content.length ? `\n（预览已分页；/preset show --page ${page + 1} ${preset.name} 查看下一页。）` : '');
     }
     if (action === 'off' && (argument || lines.length > 1)) throw Error('用法：/preset off');
-    if (current && busy(current.id)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换预设');
+    if (current && busy(current)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换预设');
     if (action === 'off') {
       if (current) chats.setPreset(current.id, owner, chat, undefined);
       return '当前会话已关闭本地预设。已有聊天记录保留，/chat new 开启空白上下文。';

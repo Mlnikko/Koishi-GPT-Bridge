@@ -174,4 +174,13 @@ function toMessages(segments, { maxChars = 1500, maxTotal = 6000 } = {}) {
   return { messages, truncated };
 }
 
-module.exports = { validateSegments, splitText, toMessages, replyText, fenceCode, LIMITS, TRUNCATED_NOTICE };
+function markDeliveredIfComplete(job, at = Date.now()) {
+  // Older pear jobs can have a confirmed card cursor without a saved plan.
+  const count = Array.isArray(job.deliveryPlan) ? job.deliveryPlan.length : job.dailyPear ? 1 : 0;
+  if (!count || job.deliveryCursor !== count) return false;
+  job.delivery = 'sent'; job.deliveredAt = at;
+  delete job.deliveryError; delete job.deliveryErrorCode;
+  return true;
+}
+
+module.exports = { validateSegments, splitText, toMessages, replyText, fenceCode, LIMITS, TRUNCATED_NOTICE, markDeliveredIfComplete };

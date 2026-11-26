@@ -39,37 +39,42 @@ class GroupFriend {
     if (!canManage) return '只有群主、群管理员、配置的群友管理员或开发/管理账号可以修改群友设置。';
     if (extra.length) return '用法：/groupfriend [status|on|off|clear|provider 后台]';
     if (['on', 'off'].includes(action) && !argument) {
-      this.memory.configure(key, { enabled: action === 'on' });
+      if (!this.memory.configure(key, { enabled: action === 'on' }, session.messageId)) return;
       this.cancel(key);
       return `群友模式已${action === 'on' ? '开启' : '关闭'}。`;
     }
     if (action === 'clear' && !argument) {
-      this.memory.clear(key);
+      if (!this.memory.clear(key, session.messageId)) return;
       this.cancel(key);
       return '已清空本群共享记忆；旧任务将不再继续发送。任务存档和模型网站已有记录不在此清理范围内。';
     }
     if (action === 'provider' && ['chatgpt', 'gemini', 'deepseek', 'lmstudio'].includes(argument)) {
-      this.memory.configure(key, { provider: argument });
+      if (!this.memory.configure(key, { provider: argument }, session.messageId)) return;
       this.cancel(key);
       return `群友后台已切换为 ${argument}，共享记忆保留。`;
     }
     return '用法：/groupfriend [status|on|off|clear|provider chatgpt|gemini|deepseek|lmstudio]';
   }
-  async handle(session, dispatch, fallback, next = () => undefined) {
+  async handle(session, dispatch, fallback, next = () => undefined, shortcut) {
     const platform = this.platforms.forSession(session), info = platform.groupMessageInfo(session);
     if (info.isBot || (session.type && !['message', 'message-created'].includes(session.type))) return next();
-    const plain = (session.stripped?.content ?? (session.elements || []).filter(e => e.type === 'text').map(e => e.attrs?.content || '').join('')).trim();
+    const plain = shortcut ?? (session.stripped?.content ?? (session.elements || []).filter(e => e.type === 'text').map(e => e.attrs?.content || '').join('')).trim();
     const key = groupKey(session);
     try {
       const command = /^\/groupfriend(?:\s+([\s\S]*))?$/i.exec(plain);
-      if (command) return info.mentioned ? textMessage(this.command(session, command[1], info)) : next();
+      if (command) {
+        if (!info.mentioned || !session.messageId || !Number.isFinite(session.timestamp) || !platform.isFresh(session)) return next();
+        const reply = this.command(session, command[1], info);
+        if (reply) return textMessage(reply);
+        return;
+      }
       const state = this.memory.get(key);
       if (!state.enabled) return this.config.groupChat && info.mentioned ? dispatch(fallback) : next();
       if (!session.messageId || !Number.isFinite(session.timestamp)) return next();
       let segments;
       try { segments = platform.read(session); }
       catch { segments = [{ type: 'text', text: plain + '\n[引用内容不可用]' }]; }
-      const text = segments.map(s => s.type === 'text' ? s.text : '[图片，未解析内容]').join('\n')
+      const text = shortcut || segments.map(s => s.type === 'text' ? s.text : '[图片，未解析内容]').join('\n')
         || ((session.elements || []).length ? '[非文本消息，未解析内容]' : '');
       if (!text.trim()) return next();
       const name = clip(session.username || session.event?.user?.name || '群成员', 40);

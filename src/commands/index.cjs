@@ -9,7 +9,7 @@ const { conversation, defaultChatName } = require('../app/session-scope.cjs');
 const { textMessage } = require('../lib/feedback.cjs');
 const { CommandPermissions } = require('../core/command-permissions.cjs');
 
-function createCommands({ bot, chats, skills, presets, imagePrompts, config, readCommand }) {
+function createCommands({ bot, chats, skills, presets, imagePrompts, config, readCommand, sendMenu }) {
   const permissions = new CommandPermissions(config);
   const registry = new CommandRegistry({ readCommand, permissions, groupFriendGroups: config.groupFriendGroups });
   const command = (definition, description) => registry.command(definition, description);
@@ -18,7 +18,11 @@ function createCommands({ bot, chats, skills, presets, imagePrompts, config, rea
   const context = { defaultWebProvider: config.defaultWebProvider, command, manage, bot, chats, skills, presets, imagePrompts, maxTextChars: config.maxTextChars,
     busy: bot.busy, currentJob: bot.currentJob, duplicateMessage: bot.duplicateMessage,
     notifications: bot.notifications, status: bot.status, forward: bot.forward, permissions };
-  command('/help [分类:string]', '常用帮助；分类或 all 查看详情').action(({ session }, topic) => registry.help(session, bot.currentChat(session), topic));
+  command('/help [分类:string]', '常用帮助；分类或 all 查看详情').action(async ({ session }, topic) => {
+    const chat = bot.currentChat(session);
+    if (!topic && await sendMenu?.(session, registry.helpMenu(session, chat))) return;
+    return registry.help(session, chat, topic);
+  });
   command('/admin', '后台、模型与推理设置').action(({ session }) => registry.help(session, bot.currentChat(session), 'admin'));
   registerSessions(context);
   registerModes(context);

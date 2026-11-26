@@ -29,5 +29,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
+      - run: npm run pack:plugins
+        if: matrix.node == 22
       - run: npm run check:package
         if: matrix.node == 22

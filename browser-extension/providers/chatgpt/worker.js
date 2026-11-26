@@ -67,14 +67,6 @@ async function waitForComposer(current,info){
 }
 async function returnReply(current){
  const reply=current.reply,timing=timings(current);
- let previousTab;
- // File viewers can defer loading in an inactive tab, and Chrome throttles
- // their timers. Activate only while retrieving preview-backed files.
- if(reply.requiresPreview&&(current.uploaded||0)<reply.imageCount){
-  const tab=await chrome.tabs.get(current.tabId);
-  [previousTab]=await chrome.tabs.query({active:true,windowId:tab.windowId});
-  await chrome.tabs.update(current.tabId,{active:true});
- }
  try{
  timing.returnStartedAt=timing.returnStartedAt||Date.now();
  for(let index=current.uploaded||0;index<reply.imageCount;index++){
@@ -82,6 +74,19 @@ async function returnReply(current){
   timing.uploads[index]=upload;timing.waitReason='image-upload';
   await store(current,'正在读取并回传回复图片');
   const image=await page(current.tabId,'image',{...current,imageIndex:index});
+  if(image.waitingFor==='preview-visibility'){
+   timing.waitReason='preview-visibility';
+   if(!current.previewWakeAt){
+    // A selected tab can still be hidden in a minimized or occluded window.
+    current.previewWakeAt=upload.previewWakeAt=Date.now();
+    await turnWindow.activateTask(current,true);
+   }else if(Date.now()-current.previewWakeAt>=12000){
+    throw Error('ChatGPT 窗口仍不可见，无法加载回复文件预览');
+   }
+   await store(current,'正在等待 ChatGPT 窗口显示以加载回复文件');
+   return;
+  }
+  delete current.previewWakeAt;
   upload.encodedAt=Date.now();
   await uploadAsset(current.id,index,image.base64,image.mime);
   upload.uploadedAt=Date.now();
@@ -92,12 +97,12 @@ async function returnReply(current){
  await store(current,'正在将完整回复交给 Koishi');
  await api('/result',{id:current.id,threadId:reply.threadId,segments:reply.segments,probe:{...reply.probe,timing}});
  await store(null,'回复已交给 Koishi 回传 QQ');
- }finally{
-  if(previousTab&&previousTab.id!==current.tabId){
-   const tab=await chrome.tabs.get(current.tabId).catch(()=>null);
-   // A user switching tabs during retrieval keeps their new selection.
-   if(tab?.active)await chrome.tabs.update(previousTab.id,{active:true}).catch(()=>{});
+ }catch(err){
+  if(err.retryable){
+   await restoreResourceFocus(current);
+   await chrome.storage.local.set({current});
   }
+  throw err;
  }
  await chrome.tabs.remove(current.tabId).catch(()=>{});
 }
@@ -280,10 +285,18 @@ async function step(remote){
   if(task.cancelled){
    await restoreTaskFocus(current);
    if(!current.sentAt){await api('/failure',{id:task.id,message:'任务已取消，未提交网页'});await store(null,'任务已取消');return;}
-   await page(current.tabId,'stop',current);
-   const stopped=await page(current.tabId,'inspect',current);
-   if(stopped.stopping){await store(current,'等待网页确认停止');return;}
-   await api('/failure',{id:task.id,message:'任务已取消'});await store(null,'任务已取消');return;
+   const {stopped,pendingOwnership}=await page(current.tabId,'stop',current);
+   if(pendingOwnership){
+    current.cancelWaitAt=current.cancelWaitAt||Date.now();
+    // Leave time to acknowledge cancellation within the bridge's 15s grace.
+    if(Date.now()-current.cancelWaitAt<10000){await store(current,'正在确认待停止的网页消息');return;}
+   }
+   if(stopped){
+    const info=await page(current.tabId,'inspect',current);
+    if(info.stopping&&info.submitted){await store(current,'等待网页确认停止');return;}
+   }
+   const message=pendingOwnership?'任务已取消，未能确认网页生成已停止':'任务已取消';
+   await api('/failure',{id:task.id,message});await store(null,message);return;
   }
   if(current.phase==='returning'){await returnReply(current);return;}
   // A modal model menu may aria-hide the composer. Finish and close our menu

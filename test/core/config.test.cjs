@@ -11,6 +11,7 @@ test('configuration normalizes defaults and deduplicates user IDs', () => {
   assert.equal(config.sendTimeoutMs, 20000);
   assert.equal(config.mediaSendTimeoutMs, 60000);
   assert.equal(config.groupChatShared, false);
+  assert.equal(config.notifyProgress, false);
   assert.equal(config.commandPermissions, true);
   assert.equal(config.autoLaunchBrowser, false);
   assert.equal(config.browserType, 'chrome');

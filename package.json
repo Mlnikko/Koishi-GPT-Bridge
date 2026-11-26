@@ -1,8 +1,12 @@
 {
   "name": "koishi-plugin-chatgpt-bridge",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "description": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图和改图、原生技能及多话题管理。",
   "main": "src/index.cjs",
+  "workspaces": [
+    "packages/group-gallery",
+    "packages/qq-image-draw"
+  ],
   "author": "Mlnikko",
   "homepage": "https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge#readme",
   "repository": {
@@ -69,6 +73,9 @@
     "koishi": "4.18.11"
   },
   "koishi": {
+    "service": {
+      "implements": ["chatgptBridge"]
+    },
     "description": {
       "zh": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图和原生技能。网页模式需同机 Chrome / Edge 扩展。"
     },
@@ -82,6 +89,7 @@
     "test": "node scripts/test.cjs",
     "check": "node scripts/check-project.cjs",
     "check:package": "node scripts/verify-package.cjs",
+    "pack:plugins": "node scripts/pack-plugins.cjs",
     "prepublishOnly": "npm run check && npm test && npm run check:package",
     "benchmark:queue": "node scripts/benchmark-queue.cjs",
     "benchmark:conversations": "node scripts/benchmark-conversations.cjs",

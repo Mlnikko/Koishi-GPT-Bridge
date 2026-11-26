@@ -35,14 +35,27 @@ class GroupMemory {
     const before = value.messages.length + value.seen.length + value.randomAt.length;
     const cutoff = this.now() - this.config.groupFriendHistoryHours * 3600000;
     value.messages = value.messages.filter(m => m.time >= cutoff).slice(-this.config.groupFriendHistoryMessages);
-    value.seen = value.seen.filter(m => m.time >= cutoff).slice(-Math.max(2000, this.config.groupFriendHistoryMessages));
+    const recent = value.seen.filter(m => m.time >= cutoff);
+    const limit = Math.max(2000, this.config.groupFriendHistoryMessages);
+    // Preserve command IDs until expiry even when ordinary chat fills the buffer.
+    value.seen = recent.length <= limit ? recent
+      : recent.filter(m => m.management).concat(recent.filter(m => !m.management).slice(-limit));
     value.randomAt = value.randomAt.filter(time => time > this.now() - 3600000);
     return before !== value.messages.length + value.seen.length + value.randomAt.length;
   }
-  update(key, mutate) {
+  update(key, mutate, eventId, management = false) {
     const value = structuredClone(this.get(key));
     const trimmed = this.trim(value);
-    const result = mutate(value);
+    // Commit the QQ event ID together with its effects, including admin changes.
+    let result = false;
+    if (eventId === undefined || !value.seen.some(m => m.id === eventId)) {
+      if (eventId !== undefined) {
+        const record = { id: eventId, time: this.now() };
+        if (management) record.management = true;
+        value.seen.push(record);
+      }
+      result = mutate(value);
+    }
     const trimmedAfter = this.trim(value);
     // A mutator returning false made no changes. Duplicates and idle pruning
     // must not rewrite the same snapshot, but expired records still get saved.
@@ -53,22 +66,21 @@ class GroupMemory {
   }
   append(key, message, { nonMention = false } = {}) {
     return this.update(key, value => {
-      if (value.seen.some(m => m.id === message.id)) return false;
-      value.seen.push({ id: message.id, time: this.now() });
       value.messages.push({ ...message, text: clip(message.text, this.config.maxTextChars) });
       if (nonMention) value.lastNonMentionAt = this.now();
       return true;
-    });
+    }, message.id);
   }
-  clear(key) {
-    this.update(key, value => {
-      value.epoch = randomUUID(); value.messages = [];
-      // Keep deduplication and rate limits: clearing must not replay messages
-      // or reset the random reply allowance.
-    });
+  clear(key, eventId) {
+    // Keep deduplication and rate limits across a change of epoch.
+    return this.configure(key, { messages: [] }, eventId);
   }
-  configure(key, changes) {
-    this.update(key, value => { Object.assign(value, changes); value.epoch = randomUUID(); });
+  configure(key, changes, eventId) {
+    return this.update(key, value => {
+      Object.assign(value, changes);
+      value.epoch = randomUUID();
+      return true;
+    }, eventId, true);
   }
   reserveRandom(key) { this.update(key, value => { value.randomAt.push(this.now()); }); }
   canRandom(key) {

@@ -177,6 +177,10 @@ async function verify() {
       '@koishijs/plugin-console@' + pkg.devDependencies['@koishijs/plugin-console']], instance);
     stage('依赖安装完成，正在加载发行包');
     const local = createRequire(path.join(instance, 'package.json'));
+    for (const workspace of pkg.workspaces) {
+      const { name } = require(path.join(root, workspace, 'package.json'));
+      assert.throws(() => local.resolve(name), { code: 'MODULE_NOT_FOUND' }, '桥接单独安装时不应带入 ' + name);
+    }
     const plugin = local(pkg.name);
     const installedRoot = path.dirname(path.dirname(local.resolve(pkg.name)));
     assert.equal(typeof plugin.Config, 'function');

@@ -4,7 +4,7 @@ const { writeJson } = require('../lib/state.cjs');
 
 // Notification preferences belong to a user in a chat, not a web conversation.
 class Preferences {
-  constructor(file, defaultEnabled = true) {
+  constructor(file, defaultEnabled = false) {
     this.file = file;
     this.defaultEnabled = defaultEnabled;
     this.values = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};

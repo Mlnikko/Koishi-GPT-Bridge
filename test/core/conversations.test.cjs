@@ -24,6 +24,51 @@ test('skills are owned per conversation, inherited explicitly and published only
 });
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'drawing-conversations-'));
 const THREAD = '11111111-2222-3333-4444-555555555555';
+test('short IDs retry collisions with open and closed topics across all scopes', t => {
+  const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const c = new Conversations(path.join(root, 'sessions.json'));
+  const available = 'cafebabe', candidates = ['00000001', '00000002', '00000001', '00000002', available];
+  t.mock.method(require('node:crypto'), 'randomUUID', () => {
+    assert.ok(candidates.length);
+    return candidates.shift() + '-1234-4abc-8abc-123456789abc';
+  });
+  const closed = c.create('alice', 'qq:a', 'closed'), open = c.create('bob', 'qq:b', 'open');
+  c.close(closed.id, closed.owner, closed.chat);
+  const fresh = c.create('alice', 'qq:a', 'new');
+  assert.equal(fresh.id, available);
+  assert.equal(c.rename(fresh.id, fresh.owner, fresh.chat, 'changed'), fresh);
+  assert.equal(open.name, 'open');
+  const restored = new Conversations(c.file);
+  assert.deepEqual(restored.data.items.map(item => item.name), ['closed', 'open', 'changed']);
+});
+
+test('legacy duplicate IDs preserve scoped histories, selection, hidden topics and the original snapshot', t => {
+  const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'sessions.json'), id = '1234abcd', chat = 'qq:room';
+  const original = JSON.stringify({ version: 2, current: { '["alice","qq:room"]': id, '["bob","qq:room"]': id },
+    items: [['alice', 'first'], ['bob', 'other'], ['alice', 'selected']].map(([owner, name]) => ({ id, owner, chat, name })) });
+  fs.writeFileSync(file, original);
+  const c = new Conversations(file), [first, selected] = c.list('alice', chat), other = c.current('bob', chat);
+  assert.equal(c.current('alice', chat), selected);
+  assert.equal(selected.id, id); assert.equal(other.id, id);
+  assert.notEqual(first.id, id);
+  assert.equal(new Conversations(file).list('alice', chat)[0].id, first.id);
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+  c.rename(id, 'bob', chat, 'bob renamed');
+  c.setMode(other, 'local', 'model');
+  c.setImagePrompt(id, 'alice', chat, '海报');
+  c.select(first.id, 'alice', chat);
+  c.close(id, 'alice', chat);
+  assert.equal(fs.readFileSync(c.backupFile, 'utf8'), original);
+  const recovered = new Conversations(file);
+  assert.deepEqual(recovered.current('alice', chat), first);
+  assert.equal(recovered.get(id, 'alice', chat), undefined);
+  assert.equal(recovered.current('bob', chat).name, 'bob renamed');
+  assert.equal(recovered.current('bob', chat).mode, 'local');
+  assert.equal(recovered.current('bob', chat).imagePrompt, undefined);
+  assert.equal(selected.imagePrompt, '海报');
+});
+
 test('new topics preserve existing conversations and require explicit closure at the session limit', () => {
   const c = new Conversations(path.join(temp(), 'sessions.json'));
   for (let i = 0; i < 20; i++) c.create('alice', 'qq:a', 'topic');

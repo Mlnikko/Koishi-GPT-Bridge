@@ -102,6 +102,32 @@ test('clear invalidates old epochs and preserves deduplication and persistent ra
   f.advance(3600001); assert.equal(restored.canRandom('group'), true);
 });
 
+test('a replayed clear survives more than 2000 newer ordinary events and restart', t => {
+  const f = setup(t, { groupFriendHistoryHours: 1 });
+  const key = 'busy-group', file = f.memory.file(key);
+  assert.equal(f.memory.clear(key, 'admin-clear'), true);
+  const epoch = f.memory.get(key).epoch;
+  // Seed the ordinary backlog in one write using the existing v1 record format.
+  // The next incoming message exercises normal pruning and atomic persistence.
+  const snapshot = JSON.parse(fs.readFileSync(file));
+  for (let i = 0; i < 2001; i++) snapshot.seen.push({ id: 'ordinary-' + i, time: f.now() });
+  fs.writeFileSync(file, JSON.stringify(snapshot));
+  const busy = new GroupMemory(f.root, f.config, { now: f.now });
+  busy.append(key, message('latest', f.now()));
+
+  const restarted = new GroupMemory(f.root, f.config, { now: f.now });
+  assert.equal(restarted.clear(key, 'admin-clear'), false);
+  const state = restarted.get(key);
+  assert.equal(state.epoch, epoch);
+  assert.deepEqual(state.messages.map(m => m.id), ['latest']);
+  assert.equal(state.seen.length, 2001);
+  assert.equal(state.seen.some(m => m.id === 'ordinary-1'), false);
+  assert.equal(restarted.append(key, message('ordinary-2', f.now())), false);
+  f.advance(3600001);
+  restarted.prune();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)).seen, []);
+});
+
 test('memory identity separates platforms, robot accounts and channels', () => {
   const s = { platform: 'qq', selfId: 'bot1', channelId: 'g' };
   const keys = [s, { ...s, platform: 'other' }, { ...s, selfId: 'bot2' }, { ...s, channelId: 'g2' }].map(groupKey);

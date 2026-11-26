@@ -4,9 +4,9 @@
 网页模式复用已登录账号，无需模型 API Key，能力与额度以账号为准。DeepSeek 不提供生图、改图或原生技能；相关文字请求仍会照常提交并回传答复。
 
 包名 `koishi-plugin-chatgpt-bridge`，市场搜索名与配置键 `chatgpt-bridge`。项目原名 ChatGPT Bridge，更名不影响已有数据和配对。
-当前包版本为 **0.5.4**；仓库后续改动见[更新记录](docs/release-notes.md)。
+当前发布版本为 **0.6.0**。版本差异见[更新记录](docs/release-notes.md)。
 
-[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.4/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.4/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.5.4)
+[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.6.0/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.6.0/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.6.0)
 
 ## 快速安装
 
@@ -22,6 +22,15 @@
 可在插件配置中开启 `autoLaunchBrowser`，选择首选浏览器和 `browserFallbacks` 后备浏览器；首选未安装、启动失败或扩展连接超时后自动顺延。配置后备时，两种浏览器均需加载当前扩展，由插件选择一个执行任务，见[自动启动浏览器](docs/installation.md#自动启动浏览器)。
 更新插件并重启实例后，重新获取 ZIP、覆盖原扩展文件夹并重新加载；保留原数据目录即可沿用会话与配对。
 无控制台安装、旧版源码部署迁移见[安装说明](docs/installation.md)。
+
+## 可选插件
+
+| Koishi 配置键 | 单独启用 | 搭配 0.6.0 主桥 |
+| --- | --- | --- |
+| `group-gallery` | 连接现有画廊服务，续传本机积压的图片 | 收到指定 QQ 群的 ChatGPT 生成图后自动入队上传 |
+| `qq-image-draw`（QQ 趣味抽图） | 在 QQ 使用 `/pear` 抽文字卡 | 用 `/pear` 抽取冻梨卡图，或用 `/coser` 随机生成写实 Cosplay 照片 |
+
+两个插件可分别安装、启停。在源码仓库运行 `npm run pack:plugins` 可生成两个安装包。已有群画廊配置或抽卡记录的实例，请按[安装与迁移步骤](docs/installation.md#安装群画廊和-qq-趣味抽图)启用对应插件并复用原数据目录。
 
 ## 开始使用
 
@@ -49,7 +58,9 @@
 | `/task retry [编号]` | 取回已保存结果，不重新生成 |
 | `/skill`、`/preset`、`/prompt` | 技能、本地角色预设、图片模板 |
 | `/draw 角色名` | 将当前模板展开后提交给网页 |
-| `/notify [on或off]` | 个人过程通知 |
+| `/pear` | 启用 `qq-image-draw` 后抽取每日冻梨，也可点击桥接菜单里的「每日冻梨」 |
+| `/coser` | Coser 盲盒。随机抽取已有 ACGN 角色，生成写实 Cosplay 图并附作品出处。每天不限次数 |
+| `/notify [on或off]` | 过程通知默认关闭，`/notify on` 开启简短提醒 |
 | `/admin` | 管理账号的网页后台、具体模型与推理设置 |
 | `/groupfriend` | 已配置群的群友状态与管理 |
 
@@ -68,12 +79,15 @@
 
 ## 文档与开发
 
-- [使用手册](docs/user-guide.md)：技能、模板、预设与本地模型。
-- [运维排障](docs/operations.md)：重启、诊断、结果恢复与数据备份。
-- [架构](docs/architecture.md) · [运行机制](docs/runtime.md) · [扩展开发](docs/extending.md)。
-- [更新记录](docs/release-notes.md) · [发布流程](docs/publishing.md)。
+准备改代码时，可以按改动类型直接定位实现文件和回归测试。见[开发指南的对照表](docs/extending.md#按改动找代码和测试)。
 
-开发验证：`npm ci --ignore-scripts`，然后运行 `npm run check`、`npm test`、`npm run check:package`。
-自动化检查不替代真实网页和 QQ 验收，当前机器人平台为 QQ。
+| 要解决的问题 | 从哪里看 |
+| --- | --- |
+| QQ 消息经过哪些模块，模型结果由谁发送？ | [项目架构](docs/architecture.md) |
+| 改队列、取消或重试时，哪些状态需要跨重启保留？ | [运行机制](docs/runtime.md) · [网页执行期限](docs/runtime.md#网页执行期限) |
+| 如何配置一个功能，或排查已经生成但没有送达的回复？ | [使用手册](docs/user-guide.md) · [运维排障](docs/operations.md) |
+| 一个改动在哪个版本可用，如何验证和发布？ | [更新记录](docs/release-notes.md) · [发布流程](docs/publishing.md) |
+
+首次在源码仓库开发，运行 `npm ci --ignore-scripts` 安装依赖。改动后运行 `npm run check` 和 `npm test`。涉及扩展脚本、配对 ZIP 或发布文件时，再运行 `npm run check:package`，验证实际安装包。各站点的现场验收命令见[验证入口](docs/extending.md#验证入口)。
 
 MIT License

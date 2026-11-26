@@ -269,19 +269,34 @@ class WebBridge {
       send(err.code==='too_large'?413:400,{error:safeReason(err.message)});
     }
   }
-  async run(job,options={}) {
-    const previous=this.tail;
-    let release;this.tail=new Promise(resolve=>{release=resolve;});
-    try {await previous;if(this.closed)throw error('interrupted','网页连接器已关闭');return await this.runActive(job,options);}
-    finally {release();}
+  run(job, options = {}) {
+    const { signal } = options;
+    return new Promise((resolve, reject) => {
+      const cancelWaiting = () => reject(error('cancelled', '任务已取消，未提交网页'));
+      if (signal?.aborted) return cancelWaiting();
+      signal?.addEventListener('abort', cancelWaiting, { once: true });
+      // A cancelled waiter can finish immediately. Its place in the chain
+      // stays behind the active request so the next waiter cannot overtake it.
+      this.tail = this.tail.then(async () => {
+        signal?.removeEventListener('abort', cancelWaiting);
+        if (signal?.aborted) return;
+        try {
+          if (this.closed) throw error('interrupted', '网页连接器已关闭');
+          resolve(await this.runActive(job, options));
+        } catch (err) { reject(err); }
+      });
+    });
   }
-  async runActive(job,{threadId,requestId=job.id,onThread=()=>{},onProgress=()=>{},signal,timeoutMs=this.timeoutMs}={}) {
+  async runActive(job,{threadId,requestId=job.id,onThread=()=>{},onProgress=()=>{},signal,timeoutMs=this.timeoutMs,remaining}={}) {
     const site=siteOf(job);
     try {await this.ready;}catch {throw error('bridge_unavailable',site.label+' 网页连接器无法监听本机端口，请检查 5141 端口');}
     if(this.closed)throw error('interrupted','网页连接器已关闭，任务未提交');
     if(this.pending)throw error('bridge_busy',site.label+' 网页连接器正在处理其他任务');
     if(threadId && !site.validThread(threadId))throw error('thread_invalid',site.label+' 会话编号无效');
     if(signal?.aborted)throw error('cancelled','任务已取消');
+    // Platform jobs share the runner's original budget across browser startup,
+    // the FIFO and thread recovery. Studio supplies its own execution timeout.
+    const deadlineAt=Date.now()+(remaining ? remaining() : timeoutMs);
     if(modeOf(job)==='local')throw error('mode_mismatch','本地模型任务不能提交到网页');
     if(!site.modes.includes(modeOf(job)))throw error('mode_mismatch',site.label+' 不支持当前模式');
     if(modeOf(job)==='chat'&&job.skill)throw error('mode_mismatch','聊天模式不调用技能');
@@ -298,13 +313,15 @@ class WebBridge {
     if(threadId)bindThread({onThread,job},threadId);
     if(this.closed)throw error('interrupted','网页连接器已关闭，任务未提交');
     if(signal?.aborted)throw error('cancelled','任务已取消');
+    // Binding can synchronously persist state before we publish the request.
+    if(threadId&&remaining)remaining();
     const report=onProgress;
     onProgress=phase=>{try{report(phase);}catch{}};
     return new Promise((resolve,reject)=>{
       let done=false,timer,grace;
       const cancel=reason=>{if(done||p.cancelled)return;p.cancelled=reason;grace=setTimeout(()=>p.finish(reason),15000);onProgress('正在请求网页停止生成');};
       const abort=()=>cancel(error('cancelled','任务已取消；网页生成是否停止取决于浏览器连接状态'));
-      const p={job,requestId,threadId,onThread,onProgress,deadlineAt:Date.now()+timeoutMs,assets:new Map(),finish:(err,segments)=>{
+      const p={job,requestId,threadId,onThread,onProgress,deadlineAt,assets:new Map(),finish:(err,segments)=>{
         if(done)return;done=true;clearTimeout(timer);clearTimeout(grace);signal?.removeEventListener('abort',abort);
         if(this.pending===p)this.pending=null;
         if(err){
@@ -317,7 +334,7 @@ class WebBridge {
       }};
       this.pending=p;
       signal?.addEventListener('abort',abort,{once:true});
-      timer=setTimeout(()=>cancel(error('execution_stopped',site.label+' 网页处理超时，请稍后重试')),timeoutMs);
+      timer=setTimeout(()=>cancel(error('execution_stopped',site.label+' 网页处理超时，请稍后重试')),Math.max(0,deadlineAt-Date.now()));
       if(signal?.aborted)abort();
       else onProgress('等待 '+site.label+' 网页接收任务');
     });

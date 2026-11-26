@@ -16,7 +16,7 @@ const Config = Schema.intersect([
       .description('响应群成员 @ 机器人的消息。开启后群内任何成员均可使用，不受私聊白名单限制。'),
     groupChatShared: Schema.boolean().default(false)
       .description('群内共享会话：开启后，同群成员共用当前话题、上下文和会话设置；关闭时各成员独立。私聊与群友记忆不受影响。'),
-    notifyProgress: Schema.boolean().default(true).description('默认发送任务进度；用户可通过 /notify 单独设置。'),
+    notifyProgress: Schema.boolean().default(false).description('发送简短的接收确认和长任务提醒。用户可用 /notify 单独设置。'),
   }).description('使用权限与通知'),
   Schema.object({
     commandPermissions: Schema.boolean().default(true)

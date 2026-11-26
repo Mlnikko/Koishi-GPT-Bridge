@@ -153,6 +153,8 @@ async function chatgptPageStep(operation,job){
  const threadId=match?.[1]||'';
  if(['reasoning','skill','attach','prepare','submit','send','read','image','stop'].includes(operation) && job.threadId && job.threadId!==threadId)
   throw Error('网页会话与任务不一致');
+ const previewHidden={waitingFor:'preview-visibility'};
+ if(operation==='image'&&job.reply?.requiresPreview&&document.visibilityState==='hidden')return previewHidden;
  if(operation==='skill'){
   if(!job.skill||!/^[-a-z0-9]{1,64}$/.test(job.skill.name))throw Error('网页技能名称无效；本次未提交');
   if(!editor||candidates.length>1||stop)throw Error('网页尚未就绪，无法选择 @技能；本次未提交');
@@ -369,6 +371,16 @@ const imageCollections=[...new Set(replyRoots.flatMap(root=>[
 const collectionFor=node=>imageCollections.find(collection=>collection.group.contains?.(node))
  ||imageCollections.find(collection=>collection.container?.contains?.(node)
   &&collection.members.some(item=>source(item.image)===source(node)));
+// Large thumbnails from web results may display without being readable by canvas.
+// Preserve images loaded with CORS and images belonging to generation controls.
+const externalPreview=img=>{
+ const url=source(img);
+ if(!/^https?:\/\//i.test(url)||img.getAttribute('crossorigin')!==null)return false;
+ try{
+  return new URL(url).origin!=='https://chatgpt.com'
+   &&!img.closest?.('[data-testid*="generated-image" i], '+collectionSelector)&&!collectionFor(img);
+ }catch{return false;}
+};
 const pendingCollection=collection=>collection.members.some((item,index)=>item.index!==index+1
  ||!looksGenerated(item.image)||item.image.complete===false)
  ||new Set(collection.members.map(item=>source(item.image))).size!==collection.members.length;
@@ -448,6 +460,7 @@ const tableText=table=>Array.from(table.querySelectorAll?.('tr')||[])
 // they are read in and therefore the order they must be sent back to QQ in.
 const serializeReply=()=>{
  const segments=[],images=[],fileKeys=new Set(),collections=new Set();
+ let omittedPreview=false;
  const pushFile=node=>{
   const info=fileInfo(node);if(!info)return false;
   if(!fileKeys.has(info.key)){
@@ -468,6 +481,7 @@ const serializeReply=()=>{
    return;
   }
   if((userAnchor&&!after(img,userAnchor))||!looksGenerated(img)||inUserTurn(img)||insideUser(img)||images.includes(img))return;
+  if(externalPreview(img)){omittedPreview||=visible(img);return;}
   segments.push({type:'image',asset:images.length,mime:'image/png'});
   images.push(img);
  };
@@ -628,6 +642,7 @@ const serializeReply=()=>{
   if(asset<0){asset=images.length;images.push(node);}
   segments[i]={type:'image',asset};
  }
+ if(omittedPreview)segments.push({type:'text',text:'（网页参考配图可在 ChatGPT 原回复中查看。）'});
  return {segments,images};
 };
 // The turn is identified by counting, not by a marker: nothing the connector needs
@@ -663,12 +678,21 @@ const comparableIds=!!(job.userId&&userId);
 const newExactText=job.userText!==undefined&&normalize(job.sentText)&&normalize(userText)===normalize(job.sentText)
  &&normalize(userText)!==normalize(job.userText);
 const newUser=comparableIds?job.userId!==userId:!!newExactText||user.length>(job.userBaseline||0);
-const textMatched=sameText(job.sentText,userBody(userAnchor));
+const observedBody=userBody(userAnchor);
+const textMatched=sameText(job.sentText,observedBody);
 const userChanged=!!userAnchor&&!!((job.submittedUserId&&userId&&job.submittedUserId!==userId)||
  (!job.submittedUserId&&job.submittedUserText!==undefined&&normalize(job.submittedUserText)!==normalize(userText))||
  (!job.submittedConfirmed&&job.sentAt&&newUser&&!textMatched));
 const submitted=job.submittedConfirmed?!!userAnchor&&!userChanged&&(!job.submittedUserId||job.submittedUserId===userId):
  newUser&&textMatched;
+if(operation==='stop'){
+ if(!stop)return {stopped:false};
+ if(submitted){stop.click();return {stopped:true};}
+ // The Stop button can mount before the user bubble or its text.
+ const differentId=job.submittedUserId&&userId&&job.submittedUserId!==userId;
+ const foreignTurn=differentId||userChanged&&!!normalize(observedBody);
+ return {stopped:false,pendingOwnership:!foreignTurn};
+}
 const assistantId=replyRoots.map(messageId).filter(Boolean).join('|')||(!userAnchor?messageId(lastAssistant):'');
 if(['read','image'].includes(operation)){
  if(userChanged)throw Error('网页出现其他用户轮次，未读取不属于本任务的回复');
@@ -752,7 +776,7 @@ const probeDom=()=>({
   '[data-chatgpt-copy-reference] [data-loading-indicator], [data-markdown-copy="contents"] [data-loading-indicator], [data-file-reference="true"][aria-busy="true"]')||[])
   .some(node=>visible(node)&&!node.closest?.('pre, code'))||Array.from(root.querySelectorAll?.(
    '[data-chatgpt-copy-reference] img, [data-markdown-copy="contents"] img')||[])
-   .some(node=>visible(node)&&(node.complete===false||!(Number(node.naturalWidth)>0))));
+   .some(node=>visible(node)&&(node.complete===false||!(Number(node.naturalWidth)>0))&&!externalPreview(node)));
  const checksum=value=>{let hash=0;for(let i=0;i<value.length;i++)hash=(hash*31+value.charCodeAt(i))|0;return hash;};
  // Read status widgets, never answer prose: a completed explanation of
  // "Generating" must not hold the reply for four minutes.
@@ -848,7 +872,6 @@ const probeDom=()=>({
   if(!workButton||workButton.disabled)return {pending:true,waitingFor:'work-mode-control'};
   workButton.click();return snapshot;
  }
- if(operation==='stop'){if(stop)stop.click();return {stopped:!!stop};}
  if(operation==='attach'){
   if(stop||(requestedMode==='work'?snapshot.needsWork:snapshot.needsChat))throw Error('网页不在所需模式，未上传附件');
   if(job.threadId&&job.threadId!==threadId)throw Error('网页会话与任务不一致');
@@ -969,6 +992,7 @@ const probeDom=()=>({
    // New file controls open the site's own viewer, whose img carries the raw
    // data/blob bytes. Do not flatten an animation through canvas.
    if(file.href&&!file.href.startsWith('sandbox:'))return await readImage(file.href);
+   if(document.visibilityState==='hidden')return previewHidden;
    const previews=()=>Array.from(document.querySelectorAll('img[alt="图片预览"], img[alt="Image preview"]')).filter(visible);
    if(previews().length)throw Error('网页已有文件预览，未读取不属于本任务的文件');
    const previewButton=replyRoots.flatMap(root=>Array.from(root.querySelectorAll('button')))
@@ -977,10 +1001,12 @@ const probeDom=()=>({
    const started=Date.now();let preview;
    try{
     while(Date.now()-started<15000){
-     preview=previews().find(node=>node.complete!==false&&source(node));
+     if(document.visibilityState==='hidden')return previewHidden;
+     preview=previews().find(node=>node.complete!==false&&node.naturalWidth>0&&source(node));
      if(preview)break;
      await new Promise(resolve=>setTimeout(resolve,200));
     }
+    if(document.visibilityState==='hidden')return previewHidden;
     if(!preview)throw Error('回复文件预览未加载，无法读取原始文件');
     const latest=roles('user').at(-1);
     if(latest!==userAnchor&&messageId(latest)!==userId)throw Error('网页出现其他用户轮次，未读取不属于本任务的文件');
@@ -998,13 +1024,17 @@ const probeDom=()=>({
   const explicitGif=/(?:\.gif(?:[?#]|$)|^data:image\/gif[;,])/i.test(source(img));
   try{return await readImage(source(img));}
   catch(err){
-   // Keep the established canvas fallback for ordinary cross-origin previews.
+   // Re-encode readable previews when their original bytes are unavailable.
    // Explicit GIFs and size-limit failures must not be flattened or bypassed.
    if(explicitGif||/20 MB|大小异常/.test(err.message))throw err;
   }
   const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
   canvas.getContext('2d').drawImage(img,0,0);
-  return {base64:canvas.toDataURL('image/png').split(',')[1]};
+  try{return {base64:canvas.toDataURL('image/png').split(',')[1]};}
+  catch(err){
+   if(err.name!=='SecurityError')throw err;
+   throw Error('ChatGPT 回复图片无法导出，网页跨域限制了图片读取，请在原会话下载');
+  }
  }
  throw Error('unknown operation');
  }catch(err){return {error:String(err.message||err)};}

@@ -76,7 +76,7 @@ plugins:
     # 群内 @ 机器人 /groupfriend 查看状态；管理员可 on/off/clear/provider 后台。
     # 完整行为、消息范围与清空说明见 docs/group-friend.md。
 
-    # 是否默认发送接收确认和进度提醒。默认 true；false 表示只发最终回复或失败原因。
+    # 过程通知默认关闭。设为 true 可发送简短的接收确认，处理超过一分钟时再提醒一次。
     # 用户可用 /notify on|off 覆盖，按用户和聊天位置保存。
     # notifyProgress: false
 
@@ -133,3 +133,23 @@ plugins:
     # 设为大于 0 时，已结束（完成/失败/取消/中断）的任务超过该天数会在启动时
     # 及之后每 6 小时整体删除，回收参考图与结果图占用；排队中和运行中的永不删除。
     # retentionDays: 30
+
+  # 可选插件，分别安装并按需取消注释。两个键都与 chatgpt-bridge 同级。
+  # group-gallery:
+  #   dataDir: data/codex-image-local  # 已有 gallery-upload.json 和 gallery-outbox/ 的父目录
+  #   # 新安装可在插件表单填写 url、groupId、key，已有文件可直接复用。
+  # qq-image-draw:
+  #   dataDir: data/codex-image-local  # 旧冻梨收据所在 daily-pear/ 的父目录
+  #   enableCoser: true               # 与主桥一起启用时开放「Coser 盲盒」和 /coser
+  #   coserWorks:                    # 留空使用全部内置作品
+  #     - work: 间谍过家家            # 内置作品的角色可留空
+  #     - work: 明日方舟              # 这类作品自动读取 Wiki 名单
+  #     - work: 东方 Project
+  #     - work: 碧蓝航线
+  #     - work: 碧蓝档案
+  #     - work: 原神
+  #     - work: 绝区零
+  #     - work: 航海王
+  #       characters: 娜美、妮可·罗宾  # 指定角色，使用顿号或逗号分隔
+  #   allowedUsers: ['替换为你的 QQ openid']  # 独立文字抽卡的私聊白名单
+  #   groupChat: true                        # 独立文字抽卡允许群内 @

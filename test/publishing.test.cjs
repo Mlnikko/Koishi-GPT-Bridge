@@ -28,7 +28,7 @@ test('Koishi schema requires a deliberate private allowlist and preserves dynami
   assert.equal(config.commandPermissions, true);
   assert.deepEqual(config.adminUsers, []);
   assert.equal(config.groupChat, false);
-  assert.equal(config.notifyProgress, true);
+  assert.equal(config.notifyProgress, false);
   assert.equal(config.lmStudioHistoryImages, 6);
   assert.equal(config.lmStudioHistoryImageBytes, 60 * 1024 * 1024);
   assert.equal(config.mediaSendTimeoutMs, 90000);

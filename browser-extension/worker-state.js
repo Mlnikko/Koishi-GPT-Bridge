@@ -4,6 +4,31 @@ async function storeCurrent(current,status){
  await chrome.storage.local.set({current,status});
 }
 
+// Gemini and DeepSeek allow four minutes for an incomplete answer. A reload
+// during generation also has its own, shorter, continuous navigation timeout.
+function checkReplyWait(current,now,label){
+ if(now-current.sentAt>240000)throw Error('等待 '+label+' 网页回复超时，未读取到完整内容');
+}
+
+async function waitingForPage(current,loading,now,label){
+ if(!loading){
+  if(current.navigationAt!==undefined){
+   delete current.navigationAt;
+   await storeCurrent(current,label+' 页面已就绪');
+  }
+  return false;
+ }
+ if(current.sentAt)checkReplyWait(current,now,label);
+ const start=current.phase==='opening'?current.openedAt:current.navigationAt;
+ if(start!==undefined&&now-start>=60000)throw Error(label+' 页面加载超时');
+ if(start===undefined){
+  current.navigationAt=now;
+  delete current.signature;delete current.stableAt;
+  await storeCurrent(current,'正在等待 '+label+' 页面加载');
+ }
+ return true;
+}
+
 function createTaskFocus(label){
  async function activateTask(current,force=false){
   const tab=await chrome.tabs.get(current.tabId);

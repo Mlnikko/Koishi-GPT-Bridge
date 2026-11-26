@@ -40,6 +40,8 @@ adminUsers:
 | `/preset`、list/show、选择名称、off | 可用 | 可用 | 使用公共预设 |
 | `/prompt`、list/show/preview、选择名称、off | 可用 | 可用 | 浏览、预览和使用公共图片模板 |
 | `/draw 角色名` | 可用 | 可用 | 使用当前模板生成内容 |
+| `/pear`、菜单里的「每日冻梨」 | 可用 | 可用 | 启用 `qq-image-draw` 后可见。每个 QQ 用户每天一抽，群内共享会话也按个人计数 |
+| `/coser`、菜单里的「Coser 盲盒」 | 可用 | 可用 | `qq-image-draw` 搭配主桥时默认可用。按主桥的 QQ 准入规则执行，每天不限次数 |
 | `/admin`、`/admin provider` | 不可用 | 可用 | 管理帮助、查看或切换网页供应商 |
 | `/admin model` | 不可用 | 可用 | 查看或选择本机具体模型 |
 | `/backend` | 不可用 | 可用 | 旧版后台切换入口，与新入口采用相同权限 |

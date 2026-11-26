@@ -101,6 +101,145 @@ test('restart recovers an acknowledged structured result without resubmitting', 
   assert.deepEqual(fullJob(recovered).output, segments);
 });
 
+test('a recovery write failure keeps the collected reply visible and deduplicated until it can be committed', async t => {
+  const dir = root();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let generations = 0;
+  const open = () => new JobQueue(dir, async () => { generations++; }, undefined, { historyCacheSize: 1 });
+  const original = open(), message = input('redelivered');
+  const job = original.enqueue(message).job, file = path.join(job.dir, 'job.json');
+  const segments = [{ type: 'text', text: '已生成的回答' }];
+  fs.writeFileSync(path.join(job.dir, 'result.json'), JSON.stringify({ id: job.id, segments }));
+  const old = original.enqueue(input('prunable')).job;
+  old.status = 'ready'; old.finishedAt = Date.now() - 10 * 86400000; original.save(old);
+  original.close();
+
+  const rename = fs.renameSync;
+  let blocked = true, failures = 0;
+  t.mock.method(fs, 'renameSync', function (from, to) {
+    if (blocked && to === file) { failures++; throw Object.assign(Error('file busy'), { code: 'EBUSY' }); }
+    return rename(from, to);
+  });
+  const queue = open();
+  t.after(() => queue.close());
+  assert.equal(failures, 1);
+  queue.find(old.id, old.owner, old.conversation);
+  assert.equal(queue.prune(1), 1);
+  const { job: duplicate, duplicate: repeated } = queue.enqueue(message);
+  assert.equal(repeated, true); assert.equal(duplicate.id, job.id);
+  assert.equal(duplicate.status, 'ready'); assert.deepEqual(duplicate.output, segments);
+  assert.equal(JSON.parse(fs.readFileSync(file)).status, 'queued');
+  assert.equal(queue.pendingJobs.size, 0);
+  await queue.pump();
+  assert.equal(generations, 0); assert.deepEqual(fs.readdirSync(dir), [job.id]);
+
+  blocked = false;
+  assert.equal(queue.find(job.id, job.owner, job.conversation), duplicate);
+  assert.equal(JSON.parse(fs.readFileSync(file)).status, 'ready');
+  const restarted = open();
+  assert.deepEqual(restarted.duplicate(job.owner, job.conversation, job.messageId).output, segments);
+  restarted.close();
+});
+
+test('a temporarily unreadable body is recovered on lookup without requeueing its incoming message', async t => {
+  const dir = root();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const original = new JobQueue(dir, () => assert.fail('must not generate'));
+  const message = input('blocked-read'), job = original.enqueue(message).job;
+  original.close();
+  const file = path.join(job.dir, 'job.json'), read = fs.readFileSync;
+  let blocked = true;
+  t.mock.method(fs, 'readFileSync', function (name, ...args) {
+    if (name === file && blocked) throw Error('read failed');
+    return read(name, ...args);
+  });
+  const queue = new JobQueue(dir, () => assert.fail('must not generate'));
+  t.after(() => queue.close());
+  assert.throws(() => queue.enqueue(message), /read failed/);
+  assert.equal(queue.jobs.length, 1);
+  blocked = false;
+  const seen = queue.enqueue(message);
+  assert.equal(seen.duplicate, true); assert.equal(seen.job.status, 'interrupted');
+  assert.equal(queue.pendingJobs.size, 0); await queue.pump();
+});
+
+test('daily pear recovery retains its draw key and requires an actual collected image', () => {
+  const dir = root(), initial = new JobQueue(dir, () => assert.fail('must not submit'));
+  const text = { type: 'text', text: '图片说明' };
+  const image = { type: 'image', asset: 0, mime: 'image/gif' };
+  const card = { name: '龙鳞冻梨', rarity: '传说', probability: 2 };
+  const good = initial.enqueue(input('pear-with-image')).job;
+  good.dailyPear = card; initial.save(good);
+  const bad = initial.enqueue(input('pear-no-image')).job;
+  bad.dailyPear = true; initial.save(bad);
+  fs.writeFileSync(path.join(good.dir, 'result-0.gif'), require('../helpers/media.cjs').animatedGif());
+  for (const [job, segments] of [[good, [text, image]], [bad, [text]]]) {
+    fs.writeFileSync(path.join(job.dir, 'result.json'), JSON.stringify({ id: job.id, provider: 'chatgpt', segments }));
+  }
+  initial.close();
+  const recovered = new JobQueue(dir, () => assert.fail('must not resubmit'));
+  try {
+    assert.ok(recovered.jobs.every(record => record.dailyPear));
+    const ready = recovered.duplicate('alice', 'qq:alice', good.messageId);
+    assert.deepEqual(ready.output, [image]);
+    assert.deepEqual(ready.dailyPear, card);
+    const failed = recovered.duplicate('alice', 'qq:alice', bad.messageId);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.errorCode, 'no_image');
+  } finally { recovered.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('reopening an in-flight single-card delivery preserves the QQ acknowledgement boundary', t => {
+  const dir = root();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const original = new JobQueue(dir, () => assert.fail('must not generate'));
+  for (const cursor of [0, 1]) {
+    const job = original.enqueue({ ...input('card-' + cursor), imageCaption: '今日冻梨' }).job;
+    Object.assign(job, { status: 'ready', delivery: 'sending', deliveryCursor: cursor,
+      deliveryPlan: [{ type: 'image', asset: 0, caption: '今日冻梨' }] });
+    original.save(job);
+  }
+  original.close();
+  const recovered = new JobQueue(dir, () => assert.fail('must not generate'));
+  t.after(() => recovered.close());
+  const unconfirmed = recovered.duplicate('alice', 'qq:alice', 'card-0');
+  assert.equal(unconfirmed.delivery, 'failed');
+  assert.equal(unconfirmed.deliveryErrorCode, 'delivery_uncertain');
+  const confirmed = recovered.duplicate('alice', 'qq:alice', 'card-1');
+  assert.equal(confirmed.delivery, 'sent');
+  assert.equal(confirmed.deliveryCursor, 1);
+});
+
+test('ordinary deliveries recover the full confirmed plan and resume partial or unknown plans conservatively', t => {
+  const dir = root();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const original = new JobQueue(dir, () => assert.fail('must not generate'));
+  const plan = [{ type: 'text', text: 'one' }, { type: 'text', text: 'two' }];
+  for (const [id, delivery, cursor, deliveryPlan] of [
+    ['partial', 'sending', 1, plan], ['complete', 'sending', 2, plan],
+    ['old-failure', 'failed', 2, plan], ['unknown', 'sending', 2, undefined],
+  ]) {
+    const job = original.enqueue(input(id)).job;
+    Object.assign(job, { status: 'ready', output: plan, delivery, deliveryPlan, deliveryCursor: cursor,
+      deliveryError: 'previous failure' });
+    original.save(job);
+  }
+  original.close();
+  const queue = new JobQueue(dir, () => assert.fail('must not generate'));
+  t.after(() => queue.close());
+  for (const id of ['complete', 'old-failure']) {
+    const job = queue.duplicate('alice', 'qq:alice', id);
+    assert.equal(job.delivery, 'sent'); assert.equal(job.deliveryCursor, 2);
+    assert.ok(job.deliveredAt); assert.equal(job.deliveryError, undefined);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(job.dir, 'job.json'))).delivery, 'sent');
+  }
+  for (const [id, cursor] of [['partial', 1], ['unknown', 2]]) {
+    const job = queue.duplicate('alice', 'qq:alice', id);
+    assert.equal(job.delivery, 'failed'); assert.equal(job.deliveryCursor, cursor);
+    assert.match(job.deliveryError, /未确认/);
+  }
+});
+
 test('a failing notification does not prevent submission or block the next task', async () => {
   let runs = 0;
   const q = new JobQueue(root(), async () => { runs++; return [{ type: 'text', text: 'ok' }]; }, async () => { throw Error('notification failed'); });
@@ -132,6 +271,36 @@ test('a save failure releases the active slot and does not submit untracked work
   await q.pump(); q.close();
   assert.equal(runs, 0); assert.equal(q.active, null);
   assert.equal(j.status, 'failed'); assert.match(j.persistenceError, /disk full/);
+});
+
+for (const failedWrite of ['running', 'ready'])
+test('a recovered ' + failedWrite + ' write notifies the committed final state once', async t => {
+  const dir = root(), notifications = [];
+  let runs = 0;
+  const q = new JobQueue(dir, async () => {
+    runs++;
+    return [{ type: 'text', text: '答复' }];
+  }, async job => {
+    const committed = JSON.parse(fs.readFileSync(path.join(job.dir, 'job.json'), 'utf8'));
+    notifications.push([job.status, committed.status, q.active?.job === job]);
+  });
+  t.after(() => { q.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const { job } = q.enqueue(input('transient-write'));
+  const rename = fs.renameSync;
+  let failed = false;
+  t.mock.method(fs, 'renameSync', function (from, to) {
+    if (!failed && to === path.join(job.dir, 'job.json') && job.status === failedWrite) {
+      failed = true;
+      throw Error('temporary write failure');
+    }
+    return rename(from, to);
+  });
+  await q.pump();
+  assert.equal(failed, true);
+  assert.equal(runs, failedWrite === 'running' ? 0 : 1);
+  assert.deepEqual(notifications, failedWrite === 'running'
+    ? [['failed', 'failed', false]]
+    : [['running', 'running', true], ['ready', 'ready', false]]);
 });
 
 test('duplicate incoming message does not enqueue another job; owner and chat are isolated', () => {
@@ -209,6 +378,23 @@ test('staged reference images move into the job directory and survive a restart'
   const recovered = new JobQueue(dir, async () => {});
   assert.deepEqual(recovered.find(job.id, 'alice', 'qq:alice').input, job.input);
 });
+test('a colliding task directory retains its original files', t => {
+  const dir = root(), q = new JobQueue(dir, () => assert.fail('must not submit'));
+  t.after(() => { q.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const mkdir = fs.mkdirSync;
+  let existingFile;
+  t.mock.method(fs, 'mkdirSync', (target, options) => {
+    if (path.dirname(target) === dir && !existingFile) {
+      mkdir(target, options);
+      existingFile = path.join(target, 'job.json');
+      fs.writeFileSync(existingFile, 'existing task');
+    }
+    return mkdir(target, options);
+  });
+  assert.throws(() => q.enqueue(input('collision')), { code: 'EEXIST' });
+  assert.equal(fs.readFileSync(existingFile, 'utf8'), 'existing task');
+  assert.equal(q.jobs.length, 0);
+});
 test('an empty message or too many images is rejected without leaving a job directory', () => {
   const dir = root();
   const q = new JobQueue(dir, async () => {});
@@ -279,6 +465,9 @@ test('latest and duplicate indexes rebuild after retention pruning and preserve 
  assert.equal(q.prune(7),1);assert.equal(q.find(undefined,'alice','qq:alice','same').id,first.id);
  assert.equal(q.duplicate('alice','qq:alice','m2'),undefined);assert.equal(q.busy('same'),false);
  assert.ok(q.enqueue({...input('m2'),sessionId:'same'}).job);assert.equal(q.busy('same'),true);
+ assert.equal(q.busy('same', { owner: 'alice', chat: 'qq:alice' }), true);
+ assert.equal(q.busy('same', { owner: 'bob', chat: 'qq:alice' }), false);
+ assert.equal(q.busy('same', { owner: 'alice', chat: 'qq:other' }), false);
 });
 
 test('failed state writes cannot leave a false full or busy slot after disk recovery',async()=>{

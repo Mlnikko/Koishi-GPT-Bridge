@@ -11,6 +11,7 @@ const { ImagePrompts } = require('./core/image-prompts.cjs');
 const { WebBridge } = require('./adapters/transports/web-bridge.cjs');
 const { LMStudioBridge } = require('./adapters/transports/lmstudio-bridge.cjs');
 const { createBot } = require('./app/bot.cjs');
+const { StudioWorker } = require('./app/studio-worker.cjs');
 const { BrowserLauncher } = require('./app/browser-launcher.cjs');
 const { launchBrowser } = require('./lib/browser-launch.cjs');
 const { Platforms } = require('./core/platforms.cjs');
@@ -22,8 +23,9 @@ const { createQQPlatform } = require('./adapters/platforms/qq.cjs');
 const { toSegments } = require('./adapters/koishi/message.cjs');
 const { registerOnboarding } = require('./app/onboarding.cjs');
 const { accessFilter } = require('./app/session-scope.cjs');
-const { GroupMemory } = require('./core/group-memory.cjs');
+const { GroupMemory, groupKey } = require('./core/group-memory.cjs');
 const { GroupFriend } = require('./app/group-friend.cjs');
+const { publishGeneratedImages } = require('./app/generated-images.cjs');
 const { createCommands } = require('./commands/index.cjs');
 const { version } = require('../package.json');
 
@@ -61,7 +63,8 @@ exports.apply = (ctx, rawConfig) => {
   if (config.autoLaunchBrowser) void web.ready.then(() => browser.ensureConnected({ fresh: false })).catch(err => {
     if (!browser.closed) logger.warn('自动启动浏览器：' + err.message);
   });
-  const platforms = new Platforms([createQQPlatform(config)]);
+  const qq = createQQPlatform(config, logger);
+  const platforms = new Platforms([qq]);
   const providers = new Providers([
     ...Object.keys(WEB_PROVIDERS).map(id => createWebProvider(id, { web, chats,
       ensureBrowser: options => browser.ensureConnected(options) })),
@@ -70,13 +73,30 @@ exports.apply = (ctx, rawConfig) => {
   const groupMemory = new GroupMemory(path.join(root, 'group-memory'), config);
   const groupFriend = new GroupFriend(config, { memory: groupMemory, platforms, logger,
     submit: (...args) => bot.forwardGroup(...args), cancel: key => bot.cancelGroup(key) });
-  const bot = createBot(config, { chats, presets, skills, preferences, providers, platforms, logger, groupFriend });
-  const commands = createCommands({ bot, chats, skills, presets, imagePrompts, config, readCommand: toSegments });
+  const bot = createBot(config, { chats, presets, skills, preferences, providers, platforms, logger, groupFriend,
+    onGeneratedImages: (job, session) => publishGeneratedImages(ctx, job, session) });
+  const commands = createCommands({ bot, chats, skills, presets, imagePrompts, config, readCommand: toSegments,
+    sendMenu: (session, menu) => platforms.forSession(session).sendHelpMenu?.(session, menu) });
+  ctx.set('chatgptBridge', { dataDir: root, registerImageCommand: spec => commands.registerImageCommand(spec),
+    findImageJob: bot.findImageJob, submitImage: bot.submitImage, currentJob: bot.currentJob, retry: bot.retry });
+  ctx.on('interaction/button', session => {
+    if (!(config.groupChat || (groupFriend.accepts(session) && groupMemory.get(groupKey(session)).enabled))) return;
+    return qq.handleHelpButton(session,
+      id => commands.helpForSection(session, bot.currentChat(session), id),
+      buttonId => {
+        const action = commands.visibleRoutes(session).find(item => item.buttonId === buttonId);
+        if (action) return actor => commands.dispatch(actor, () => undefined, action.name);
+      });
+  });
   const authorized = accessFilter(platforms);
   const scope = ctx.intersect(session => authorized(session) || groupFriend.accepts(session));
-  scope.middleware((session, next) => groupFriend.accepts(session)
-    ? groupFriend.handle(session, fallback => commands.dispatch(session, fallback), () => bot.forward(session), next)
-    : commands.dispatch(session, next), true);
+  scope.middleware((session, next) => {
+    const shortcut = qq.isBareGroupMention(session) ? '/help' : undefined;
+    const dispatch = fallback => commands.dispatch(session, fallback, shortcut);
+    return groupFriend.accepts(session)
+      ? groupFriend.handle(session, dispatch, () => bot.forward(session), next, shortcut)
+      : dispatch(next);
+  }, true);
   scope.middleware((session, next) => groupFriend.accepts(session) ? next() : next(() => bot.forward(session)));
   if (config.retentionDays > 0) {
     bot.prune();
@@ -86,5 +106,10 @@ exports.apply = (ctx, rawConfig) => {
   if (config.groupFriendGroups.length) ctx.setInterval(() => {
     try { groupMemory.prune(); } catch (err) { logger.warn('群记忆清理失败：' + err.message); }
   }, 60000);
-  ctx.on('dispose', () => bot.close());
+  const studio = new StudioWorker(root, web, logger, { otherWork: () => bot.hasPendingWork() });
+  if (studio.config) {
+    ctx.setInterval(() => studio.tick(), 5000);
+    void studio.tick();
+  }
+  ctx.on('dispose', () => { studio.close(); bot.close(); });
 };

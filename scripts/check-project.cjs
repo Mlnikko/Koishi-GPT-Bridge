@@ -8,21 +8,26 @@ const root = path.join(__dirname, '..');
 function sources(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) return sources(file);
+    if (entry.isDirectory()) return ['dist', 'node_modules'].includes(entry.name) ? [] : sources(file);
     return /\.(?:cjs|js)$/.test(entry.name) && entry.name !== 'config.js' ? [file] : [];
   });
 }
 
-const files = ['src', 'browser-extension', 'scripts', 'test'].flatMap(dir => sources(path.join(root, dir)));
+const pkg = require('../package.json');
+const files = ['src', 'browser-extension', 'scripts', 'test', ...pkg.workspaces].flatMap(dir => sources(path.join(root, dir)));
 for (const file of files) new vm.Script(fs.readFileSync(file, 'utf8'), { filename: path.relative(root, file) });
 const clientFile = path.join(root, 'client', 'index.js');
 const clientCheck = spawnSync(process.execPath, ['--input-type=module', '--check'], {
   input: fs.readFileSync(clientFile, 'utf8'), encoding: 'utf8',
 });
 if (clientCheck.status !== 0) throw Error('控制台入口语法无效：' + clientCheck.stderr);
-const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
 const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json')));
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'browser-extension/manifest.json')));
+for (const workspace of pkg.workspaces) {
+  const plugin = require(path.join(root, workspace, 'package.json'));
+  if (plugin.version !== lock.packages[workspace]?.version) throw Error('子插件与锁文件版本不一致：' + workspace);
+  if (!fs.existsSync(path.join(root, workspace, plugin.main))) throw Error('子插件入口缺失：' + workspace);
+}
 if (pkg.version !== manifest.version) throw Error('插件与扩展版本不一致');
 if (pkg.version !== lock.version || pkg.version !== lock.packages[''].version) throw Error('插件与依赖锁文件版本不一致');
 for (const reference of [pkg.main, 'browser-extension/' + manifest.background.service_worker,

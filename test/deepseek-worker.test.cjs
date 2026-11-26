@@ -4,11 +4,11 @@ const source=['worker-state.js','provider-settings.js','providers/deepseek/worke
 const THREAD='ca37877b-db66-4a69-a97a-337f3d15387d';
 const task={id:'ds-task',provider:'deepseek',mode:'chat',text:'prompt',images:[]};
 const current=extra=>({...task,tabId:4,threadId:THREAD,baseline:[],openedAt:Date.now()-15000,...extra});
-function worker(saved,result){
- const storage={current:saved},calls=[];const sandbox={inputs:new Map(),loadInputs:async()=>[],deepseekPageStep(){},
+function worker(saved,result,tabs={}){
+ const storage={current:saved},calls=[];const sandbox={Date,inputs:new Map(),loadInputs:async()=>[],deepseekPageStep(){},
   api:async(route,body)=>{calls.push({route,body});return {};},
   chrome:{storage:{local:{get:async()=>storage,set:async d=>Object.assign(storage,JSON.parse(JSON.stringify(d)))}},
-   tabs:{get:async()=>({url:'https://chat.deepseek.com/a/chat/s/'+THREAD}),create:async opts=>{calls.push({create:opts});return {id:4};},remove:async()=>{}},
+   tabs:{get:async()=>({url:'https://chat.deepseek.com/a/chat/s/'+THREAD}),create:async opts=>{calls.push({create:opts});return {id:4};},remove:async()=>{},...tabs},
    scripting:{executeScript:async o=>{const [op,job]=o.args;calls.push({op,job});return [{result:await result(op,job)}];}}}};
  vm.createContext(sandbox);vm.runInContext(source,sandbox);return {storage,calls,step:job=>vm.runInContext('deepseekWorker',sandbox).step({job:job===undefined?task:job})};
 }
@@ -51,6 +51,20 @@ test('DeepSeek slow thinking retains reply budget and stops at its deadline',asy
  for(const elapsed of [65000,241000]){
   const w=worker(current({phase:'waiting',sentAt:Date.now()-elapsed}),()=>({owns:true,turnId:'-2',busy:true}));await w.step();assert.equal(w.calls.some(c=>c.route==='/failure'),elapsed>240000);
  }
+});
+test('DeepSeek can resume after a late page reload and another reload cannot extend generation',async t=>{
+ let now=Date.now(),url='about:blank',status='loading';
+ t.mock.method(Date,'now',()=>now);
+ const w=worker(current({phase:'waiting',sentAt:now-90000,turnId:'-2'}),
+  ()=>({owns:true,turnId:'-2',busy:true}),{get:async()=>({url,status})});
+ await w.step();assert.equal(w.storage.current.navigationAt,now);
+ now+=1000;url='https://chat.deepseek.com/a/chat/s/'+THREAD;status='complete';await w.step();
+ assert.equal(w.storage.current.phase,'waiting');assert.equal(w.storage.current.navigationAt,undefined);
+ now+=148000;status='loading';await w.step();assert.equal(w.storage.current.navigationAt,now);
+ now+=2000;await w.step();
+ const failure=w.calls.find(c=>c.route==='/failure').body;
+ assert.match(failure.message,/等待 DeepSeek 网页回复超时/);assert.equal(failure.beforeSubmission,false);
+ assert.equal(w.calls.some(c=>c.op==='send'),false);
 });
 test('DeepSeek never clicks send while its prepared page is hidden',async()=>{
  const w=worker(current({phase:'filled'}),()=>({visibility:'hidden'}));await w.step();

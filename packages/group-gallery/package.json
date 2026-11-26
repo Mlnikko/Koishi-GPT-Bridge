@@ -1,0 +1,15 @@
+{
+  "name": "koishi-plugin-group-gallery",
+  "version": "0.1.0",
+  "description": "将指定 QQ 群的 ChatGPT 生成图片自动上传至画廊，失败后从本机队列重试。",
+  "author": "Mlnikko",
+  "main": "index.cjs",
+  "files": ["index.cjs", "gallery-upload.cjs"],
+  "license": "MIT",
+  "keywords": ["koishi", "qq", "gallery"],
+  "peerDependencies": { "koishi": "^4.18.0" },
+  "engines": { "node": ">=20" },
+  "koishi": {
+    "description": { "zh": "将指定 QQ 群的 ChatGPT 生成图片自动上传至画廊，失败后从本机队列重试。" }
+  }
+}

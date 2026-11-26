@@ -17,8 +17,8 @@ Koishi Desktop 使用实例管理界面重启；应用内部 CLI 路径因安装
 在实例目录运行，或将最后一个参数换成实际数据目录的绝对路径：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.4 koishi-gpt-bridge-doctor
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.5.4 koishi-gpt-bridge-doctor "/实际路径/dataDir"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.6.0 koishi-gpt-bridge-doctor
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.6.0 koishi-gpt-bridge-doctor "/实际路径/dataDir"
 ```
 
 源码仓库可用 `npm run doctor -- "/实际路径/dataDir"`。doctor 的参数为数据目录，不支持 setup 的 `--instance-dir` 或 `--data-dir` 选项。
@@ -42,8 +42,8 @@ QQ 管理账号用 `/task` 检查后台连接；`/task 任务编号` 查询任�
 
 ### 网页等待与 QQ 回复窗口
 
-原 QQ 消息超过约 270 秒不再启动新提交或恢复提交。已启动任务按 `replyTimeoutMs`（默认 5 分钟）继续收集完整回复，ChatGPT 扩展使用下发的固定期限。
-最终发送检查约 298 秒的被动回复窗口，过期后保留结果和游标，从新消息执行 `/task retry 编号`。
+QQ 任务在进入网页桥接前、获得共享浏览器后都会检查原消息的 270 秒提交期限。如果收到“消息等待过久”，可先检查工作台是否占用浏览器，待空闲后重新发送。已生成的结果可通过 `/task retry` 取回。[网页执行期限](runtime.md#网页执行期限)
+已启动的生成按 `replyTimeoutMs`（默认 5 分钟）收集结果。QQ 最终发送检查约 298 秒的被动回复窗口。如果结果已取回，可从新消息执行 `/task retry 编号`。
 停止请求不保证网页或 LM Studio 立即终止计算；取消、提交状态不明或重启中断时，不自动重新提问。
 
 ### 网页会话失效恢复
@@ -64,6 +64,8 @@ QQ 管理账号用 `/task` 检查后台连接；`/task 任务编号` 查询任�
 | 在线但网页失败 | 在安装扩展的同一浏览器用户配置检查登录、额度、网站访问权限及故障页 |
 | 参考图上传失败 | 查看附件数量、加载状态和输入区探针；附件未确认时不会降为纯文字提交 |
 | 网页已有结果但未回传 | 先分清未确认提交、未提取、桥接接收失败还是 QQ 发送失败，查看对应记录 |
+| QQ 已收到图片，画廊还看不到 | 确认配置的群和网页后台，检查 Koishi 的画廊上传日志及 `gallery-outbox/`。画廊会自动重试待传文件。 |
+| 生图工作台重启后有任务未回报 | 核对当前工作台 URL 和 `studio-jobs/<站点摘要>/<任务编号>/` 中的收据。看到任务文件暂不可用时，检查对应目录及磁盘权限。标记 `.invalid-` 的目录保留了无法识别租约的原始记录。[状态落盘](runtime.md#状态落盘) |
 | 图片缺失或不对 | 查 `result-probe.json`、`dom-probe.json` 的本轮边界、图片 `picked`、`chromeReason` 等字段 |
 | 输入框留有草稿 | 扩展只清理与自身记录完全一致的草稿；其他草稿、附件需手动处理 |
 | 改代码后行为未变 | 重启实例、重新导出并重载扩展，再核对两端版本 |
@@ -83,6 +85,19 @@ QQ 管理账号用 `/task` 检查后台连接；`/task 任务编号` 查询任�
 底层 `@satorijs/adapter-qq 4.12.0` 及更早版本会给纯媒体消息填充空格，QQ 因而显示额外空行；要求版本至少为 `4.13.0`。
 在 Koishi 实例中核对并通过其包管理方式升级，本插件只发送图片元素，不需要额外空文本。
 群友模式的全量消息、@ 与成员角色支持另见[群友接入](group-friend.md#开启)。
+
+## 可选服务配置
+
+站点生图工作台由主桥读取 `dataDir/studio-worker.json` 启用。使用群画廊时，先安装并启用 `group-gallery` 插件，再在该插件配置中填写发布地址、群标识和密钥。已有配置文件的实例可按下表复用。[安装与迁移](installation.md#安装群画廊和-qq-趣味抽图)
+
+| 文件 | 必填字段 | 如何确认启用 |
+| --- | --- | --- |
+| `studio-worker.json` | `url` 指向工作台的 `/api/studio/worker`，`key` 为工作台密钥。生产连接使用 HTTPS，本机验收可用 `http://127.0.0.1` 加端口和相同路径。 | 启动日志显示「站点生图后台已启用」。浏览器在线且空闲、QQ 队列无待办时，插件会尝试领取工作台任务。 |
+| `gallery-upload.json` | 在 `group-gallery` 的 `dataDir` 中读取。插件表单的三个发布字段一起留空时沿用文件里的 `url`（HTTPS 路径 `/api/koishi/publish`）、`groupId`（群的字符串 channelId）和 `key`（画廊密钥）。 | 启动日志显示「QQ 群画廊自动上传已启用」。上传确认和 QQ 送达可以分别在日志与任务记录中核对。 |
+
+切换工作台 URL 后，原站的待传图片保留在原目录。恢复原 URL 并重启即可续传。同一 URL 更换密钥会继续使用原队列。站点目录名取规范化 URL（`new URL(url).href`）的 SHA-256 十六进制摘要。
+
+升级前遗留的 `studio-jobs/<UUID>/` 缺少来源，插件会提示并保留。需要续传时，先通过原站记录核对任务编号与租约，再停止实例并备份。如果归属明确且目标站点目录下没有同名任务，可将整个任务目录移入该站点目录，重启后查看回报。归属不明或编号冲突的记录留存供核查。
 
 ## 数据保留与备份
 

@@ -203,5 +203,5 @@ async function downloadImage(source, dir, options = {}) {
   return { file, mime: type.mime, ext: type.ext, size: bytes.length };
 }
 
-module.exports = { downloadImage, sniffImage, pngSize, isPrivateAddress, decodeDataUrl,
+module.exports = { downloadImage, readCapped, sniffImage, pngSize, isPrivateAddress, decodeDataUrl,
   MAX_INPUT_BYTES, MAX_INPUT_IMAGES };

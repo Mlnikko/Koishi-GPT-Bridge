@@ -13,7 +13,9 @@ function testFiles(dir) {
 }
 
 if (require.main === module) {
-  const files = testFiles(path.join(__dirname, '..', 'test'));
+  const root = path.join(__dirname, '..');
+  const workspaces = require('../package.json').workspaces;
+  const files = ['', ...workspaces].flatMap(workspace => testFiles(path.join(root, workspace, 'test')));
   if (!files.length) throw Error('没有发现测试文件');
   const result = spawnSync(process.execPath, ['--test', ...process.argv.slice(2), ...files], { stdio: 'inherit' });
   if (result.error) console.error(result.error.message);

@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const plugin = require('../src/index.cjs');
+const imageDraw = require('../packages/qq-image-draw');
 const { visionPng } = require('../scripts/vision-fixture.cjs');
 const { animatedGif } = require('./helpers/media.cjs');
 
@@ -32,18 +33,23 @@ const apps = [];
 // `next(fallback)` semantics, where the remaining stages run first and the
 // fallback only fires when nothing downstream produced a result.
 function harness() {
-  const stages = [], intervals = [], disposes = [], timers = [];
+  const stages = [], intervals = [], disposes = [], timers = [], events = new Map();
   const scope = filter => ({
     command: definition => ({ action: handler => { stages.push({ kind: 'command', name: definition.split(' ')[0], handler, filter }); } }),
     middleware: callback => { stages.push({ kind: 'middleware', callback, filter }); },
   });
   const ctx = {
     intersect: filter => scope(filter),
+    filter: () => true,
+    middleware: scope().middleware,
+    set(name, service) { this[name] = service; },
+    inject(names, bind) { if (names.every(name => this[name])) bind(this); },
+    emit: (session, event, data) => events.get(event)?.call(session, data),
     setInterval: (fn, ms) => { intervals.push(ms); timers.push({ fn, ms }); },
-    on: (event, fn) => { if (event === 'dispose') disposes.push(fn); },
+    on: (event, fn) => { if (event === 'dispose') disposes.push(fn); else events.set(event, fn); },
     logger: () => ({ info: () => {} }),
   };
-  return { ctx, stages, intervals, disposes, timers };
+  return { ctx, stages, intervals, disposes, timers, events };
 }
 function session({ userId = 'alice', isDirect = true, channelId = 'alice', messageId = 'm1', elements = [], sent = [], stripped } = {}) {
   return { platform: 'qq', userId, channelId, isDirect, messageId, elements, sent, timestamp: Date.now(), stripped,
@@ -73,12 +79,13 @@ async function dispatch({ stages }, s, text) {
     return outcome.handled ? outcome.value : undefined;
   } finally { s.stripped = previous; }
 }
-const apply = (config = {}) => {
+const apply = (config = {}, withCards = false) => {
   const root = config.dataDir || temp();
   const built = harness();
   // Existing feature scenarios exercise the explicit legacy mode. Permission
   // scenarios opt in below; production defaults are verified separately.
   plugin.apply(built.ctx, { allowedUsers: ['*'], commandPermissions: false, dataDir: root, webBridgePort: 0, ...config });
+  if (withCards) imageDraw.apply(built.ctx, {});
   apps.push(built);
   return { ...built, root };
 };
@@ -217,12 +224,12 @@ test('rename persists without changing context and only changes the current owne
 });
 
 test('a private message is forwarded as-is and persisted as a job', async () => {
-  const app = apply();
+  const app = apply({ notifyProgress: true });
   const s = session({ elements: [{ type: 'img', attrs: { src: png() } }, { type: 'text', attrs: { content: '把背景改成夜晚' } }] });
   await dispatch(app, s, undefined);
-  assert.match(s.sent[0], /已接收 \S+（含 1 张图片）/);
   const jobs = jobFiles(app.root);
   assert.equal(jobs.length, 1);
+  assert.equal(s.sent[0], `已接收 ${jobs[0].id}。`);
   assert.equal(jobs[0].version, 2);
   assert.deepEqual(jobs[0].input, [
     { type: 'image', file: 'input-0.png', mime: 'image/png', size: 300 },
@@ -273,7 +280,7 @@ test('every message from one user stays in the same persistent conversation', as
   const app = apply();
   const s = session({ elements: [{ type: 'text', attrs: { content: '画一只猫' } }], messageId: 'm1' });
   await dispatch(app, s, undefined);
-  assert.match(s.sent[0], /会话：alice（\S{8}）/, '第一次发消息就该自动进入alice，不需要任何命令');
+  assert.match(await dispatch(app, s, '/chat'), /当前：alice（\S{8}）/, '第一次发消息就该自动进入alice，不需要任何命令');
   await settle(app.root);
   s.messageId = 'm2';
   s.elements = [{ type: 'text', attrs: { content: '把它改成橘色的' } }];
@@ -476,6 +483,7 @@ test('a mentioned group message lands in the group conversation', async () => {
   const app = apply({ groupChat: true });
   const s = session({ isDirect: false, channelId: 'group-1', stripped: { appel: true, content: '帮我写首诗' },
     elements: [{ type: 'at', attrs: { id: 'bot' } }, { type: 'text', attrs: { content: '帮我写首诗' } }] });
+  await dispatch(app, s, '/notify on');
   await dispatch(app, s, undefined);
   const jobs = jobFiles(app.root);
   assert.equal(jobs.length, 1);
@@ -483,7 +491,7 @@ test('a mentioned group message lands in the group conversation', async () => {
   assert.equal(jobs[0].conversation, 'qq:group-1');
   // The bot mention is stripped, so no QQ openid is forwarded to the web page.
   assert.deepEqual(jobs[0].input, [{ type: 'text', text: '帮我写首诗' }]);
-  assert.match(s.sent[0], /已接收/);
+  assert.equal(s.sent[0], `已接收 ${jobs[0].id}。`);
 });
 
 test('the reply is delivered in order, with images in their original position', async () => {
@@ -518,10 +526,10 @@ test('the reply is delivered in order, with images in their original position', 
   const [finished] = await settle(app.root);
   assert.equal(finished.status, 'ready');
   assert.equal(finished.delivery, 'sent');
-  const delivered = s.sent.slice(1);
-  assert.equal(delivered[0], '方案一：');
-  assert.match(delivered[1], /^<img src="data:image\/png;base64,/);
-  assert.match(delivered[2], /```python\nprint\(1\)\n```/);
+  assert.equal(s.sent.length, 3);
+  assert.equal(s.sent[0], '方案一：');
+  assert.match(s.sent[1], /^<img src="data:image\/png;base64,/);
+  assert.match(s.sent[2], /```python\nprint\(1\)\n```/);
 });
 
 test('QQ receives original GIF and PNG bytes and retries unfinished delivery from persisted media',async()=>{
@@ -1046,8 +1054,7 @@ test('command permissions protect shared group changes while users can read and 
   assert.doesNotMatch(await dispatch(app, bob, '/help 任务'), /\/task stop/);
   await dispatch(app, bob); const [job] = await settle(app.root);
   assert.equal(job.status, 'ready');
-  assert.match(bob.sent[0], /联系开发\/管理账号/);
-  assert.doesNotMatch(bob.sent[0], /\/stop/);
+  assert.deepEqual(bob.sent, ['本地回答 大家继续聊']);
   assert.match(await dispatch(app, bob, '/status'), /回复已取回/);
   const nativeAdmin = groupSession('native-admin', '', { stripped: { appel: true }, event: { member: { roles: [{ id: 'admin' }] } } });
   assert.match(await dispatch(app, nativeAdmin, '/provider gemini'), /需要开发 \/ 管理权限/);
@@ -1151,6 +1158,375 @@ test('daily help lists only common commands and stays local and authorized', asy
   assert.deepEqual(jobFiles(app.root), []);
 });
 
+test('QQ /help sends one Markdown menu using the incoming private or group message', async () => {
+  const app = apply({ allowedUsers: ['alice'], commandPermissions: true, adminUsers: ['manager'], groupFriendGroups: ['friends'] }, true);
+  const calls = [];
+  const material = { file_name: 'bridge-help-koishi-ssr006.jpg', url: 'qqbot-media://image/v1/fixture' };
+  let lookups = 0;
+  const bot = { http: { get: async () => { lookups++; return { images: [material] }; } }, internal: {
+    sendPrivateMessage: async (channelId, data) => { calls.push({ kind: 'private', channelId, data }); return { id: 'private-card' }; },
+    sendMessage: async (channelId, data) => { calls.push({ kind: 'group', channelId, data }); return { id: 'group-card' }; },
+  } };
+  const direct = Object.assign(session({ messageId: 'private-help' }), { bot });
+  assert.equal(await dispatch(app, direct, '/help'), undefined);
+  assert.deepEqual(direct.sent, []);
+  const [privateCall] = calls;
+  assert.equal(privateCall.kind, 'private');
+  assert.equal(privateCall.channelId, 'alice');
+  const { data } = privateCall;
+  assert.equal(data.msg_type, 2);
+  assert.equal(data.msg_id, 'private-help');
+  assert.equal(data.msg_seq, 1);
+  const paragraphs = data.markdown.content.split('\n\n');
+  const [banner, title, status] = paragraphs;
+  assert.equal(paragraphs.length, 3);
+  assert.equal(banner, `![古明地恋 #480px #270px](${material.url})`);
+  assert.equal(title, '**Koishi AI Chat Bridge**');
+  assert.equal(status, '聊天 · 普通用户　|　<qqbot-cmd-input text="%2Fhelp%20all" show="%E5%85%A8%E9%83%A8%E5%91%BD%E4%BB%A4" reference="false" />');
+  assert.equal(data.markdown.force_verify_image_resource, true);
+  assert.doesNotMatch(data.markdown.content, /\/admin|\/groupfriend/);
+  const rows = data.keyboard.content.rows.map(row => row.buttons);
+  assert.deepEqual(rows.map(row => row.map(b => b.render_data.label)), [['会话', '任务', '资源'], ['通知'], ['每日冻梨'], ['Coser 盲盒']]);
+  const [coserInput] = rows.at(-1);
+  assert.deepEqual(coserInput.action, { type: 2, permission: { type: 2 }, data: '/coser', enter: true });
+  for (const b of rows.slice(0, -2).flat()) {
+    assert.equal(b.render_data.visited_label, b.render_data.label);
+    assert.deepEqual(b.action, { type: 2, permission: { type: 2 }, data: '/help ' + b.render_data.label, enter: true });
+    assert.match(await dispatch(app, direct, b.action.data), /命令权限：普通用户/);
+  }
+  const allHelp = await dispatch(app, direct, '/help all');
+  assert.match(allHelp, /命令权限：普通用户/);
+  assert.match(allHelp, /\/pear.*每日冻梨/);
+  assert.match(allHelp, /\/coser.*每天不限次数/);
+
+  const group = Object.assign(session({ isDirect: false, channelId: 'friends', userId: 'manager', messageId: 'group-help',
+    elements: [{ type: 'text', attrs: { content: '/help' } }], stripped: { appel: true } }), { bot, seq: 2 });
+  assert.equal(await dispatch(app, group, '/help'), undefined);
+  assert.deepEqual(group.sent, []);
+  assert.equal(calls.length, 2);
+  const groupCall = calls[1];
+  assert.equal(groupCall.kind, 'group');
+  assert.equal(groupCall.data.markdown.content.split('\n')[0], data.markdown.content.split('\n')[0]);
+  assert.equal(lookups, 1);
+  assert.equal(groupCall.channelId, 'friends');
+  assert.equal(groupCall.data.msg_id, 'group-help');
+  assert.equal(groupCall.data.msg_seq, 3);
+  assert.doesNotMatch(groupCall.data.markdown.content, /\/chat|\/groupfriend|\/admin|点选下方|每日冻梨|Coser 盲盒/);
+  assert.equal(groupCall.data.keyboard.content.rows[0].buttons[0].action.enter, false);
+  assert.deepEqual(groupCall.data.keyboard.content.rows.at(-1).buttons[0].action, { ...coserInput.action, enter: false });
+  bot.config = { intents: 1 << 26 };
+  group.messageId = 'group-help-with-callback';
+  await dispatch(app, group, '/help');
+  const buttons = calls[2].data.keyboard.content.rows.flatMap(row => row.buttons);
+  assert.deepEqual(buttons.map(b => b.render_data.label), ['会话', '任务', '资源', '通知', '管理', '群友', '每日冻梨', 'Coser 盲盒']);
+  assert.deepEqual(buttons.map(b => b.render_data.visited_label), buttons.map(b => b.render_data.label));
+  assert.deepEqual(buttons.at(-1).action, { type: 1, permission: { type: 2 }, data: 'bridge_daily_coser' });
+  const admin = buttons.find(b => b.render_data.label === '管理');
+  assert.equal(admin.action.type, 1);
+  const click = Object.assign(session({ isDirect: false, channelId: 'friends', userId: 'ordinary' }), {
+    bot, event: { button: { id: admin.id, data: admin.action.data } },
+    qq: { t: 'INTERACTION_CREATE', id: 'reply-event', d: { type: 11, id: 'interaction', group_openid: 'friends' } },
+  });
+  await app.events.get('interaction/button')(click);
+  assert.equal(calls[3].channelId, 'friends');
+  assert.equal(calls[3].data.event_id, 'reply-event');
+  assert.match(calls[3].data.content, /没有当前账号可用的操作/);
+  click.userId = 'manager';
+  await app.events.get('interaction/button')(click);
+  assert.match(calls[4].data.content, /\/admin provider/);
+  click.event.button.data = 'unrelated';
+  await app.events.get('interaction/button')(click);
+  assert.equal(calls.length, 5);
+  assert.deepEqual(jobFiles(app.root), []);
+});
+
+test('daily pear waits for generation and replies to the originating click with an image and text', async () => {
+  const app = apply({ groupChat: false, groupFriendGroups: ['friends'], commandPermissions: true }, true);
+  const { port, token } = await bridgeOf(app.root);
+  const headers = { 'x-bridge-token': token };
+  const web = (route, init) => fetch(`http://127.0.0.1:${port}${route}`, { headers, ...init });
+  await web('/state');
+  const replies = [], bytes = visionPng();
+  const bot = {
+    http: { post: assert.fail, delete: assert.fail },
+    internal: {
+      sendFileGuild: async (channel, data) => {
+        assert.equal(channel, 'friends');
+        assert.equal(data.srv_send_msg, false);
+        assert.deepEqual(Buffer.from(data.file_data, 'base64'), bytes);
+        return { file_info: 'pear' };
+      },
+      sendMessage: async (channel, data) => { assert.equal(channel, 'friends'); replies.push(data); return { id: 'reply' }; },
+    },
+  };
+  const click = channelId => Object.assign(session({ isDirect: false, channelId }), {
+    bot,
+    event: { button: { id: 'bridge_daily_pear', data: 'bridge_daily_pear' } },
+    qq: { t: 'INTERACTION_CREATE', id: 'button-event', d: { id: 'click', type: 11, group_openid: channelId, group_member_openid: 'alice' } },
+  });
+  const onClick = app.events.get('interaction/button');
+  await onClick(click('disabled'));
+  assert.deepEqual(replies, []);
+  assert.deepEqual(jobFiles(app.root), []);
+  const origin = click('friends');
+  await Promise.all([onClick(origin), onClick(click('friends'))]);
+  const [job] = jobFiles(app.root);
+  assert.match(job.imageCaption, /今日冻梨/);
+  assert.equal(job.owner, 'alice');
+  assert.deepEqual(replies, []);
+  assert.deepEqual(origin.sent, []);
+  assert.equal(await slash(app, '/pear'), undefined);
+  assert.equal(jobFiles(app.root).length, 1);
+  let remote;
+  for (let i = 0; i < 100 && !remote; i++) {
+    remote = (await (await web('/state')).json()).job;
+    if (!remote) await wait();
+  }
+  assert.equal(remote?.id, job.id);
+  assert.match(remote.text, /生成一张.*冻梨/s);
+  assert.equal((await web('/result-asset?id=' + job.id + '&i=0', { method: 'POST', body: bytes })).status, 200);
+  assert.equal((await web('/result', { method: 'POST', body: JSON.stringify({ id: job.id, threadId: THREAD,
+    segments: [{ type: 'image', asset: 0 }] }) })).status, 200);
+  await settle(app.root);
+  assert.deepEqual(origin.sent, []);
+  assert.deepEqual(replies, [
+    { msg_type: 7, media: { file_info: 'pear' }, content: '', event_id: 'button-event', msg_seq: 1 },
+    { msg_type: 2, markdown: { content: `<qqbot-at-user id="alice" /> ${job.imageCaption}` }, event_id: 'button-event', msg_seq: 2 },
+  ]);
+  assert.equal(await slash(app, '/pear'), undefined);
+  const replay = click('friends');
+  replay.qq.id = 'new-click';
+  await onClick(replay);
+  assert.deepEqual(replies.slice(2), replies.slice(0, 2).map(body => ({ ...body, event_id: 'new-click' })));
+  assert.equal(jobFiles(app.root).length, 1);
+});
+
+test('/pear reports a failed generation and a fresh request in the original chat regenerates the same draw once', async () => {
+  const app = apply({ groupChat: true }, true);
+  const { port, token } = await bridgeOf(app.root);
+  const web = (route, init) => fetch(`http://127.0.0.1:${port}${route}`, { headers: { 'x-bridge-token': token }, ...init });
+  await web('/state');
+  const direct = session();
+  assert.equal(await dispatch(app, direct, '/pear'), undefined);
+  assert.equal(await dispatch(app, direct, '/pear'), undefined);
+  assert.deepEqual(direct.sent, []);
+  let remote;
+  for (let i = 0; i < 100 && !remote; i++) {
+    remote = (await (await web('/state')).json()).job;
+    if (!remote) await wait();
+  }
+  assert.ok(remote);
+  assert.equal((await web('/result', { method: 'POST', body: JSON.stringify({ id: remote.id, threadId: THREAD,
+    segments: [{ type: 'text', text: '未返回图片' }] }) })).status, 200);
+  const [job] = await settle(app.root);
+  assert.equal(job.status, 'failed');
+  assert.equal(direct.sent.length, 1);
+  assert.equal(typeof direct.sent[0], 'string');
+  assert.ok(direct.sent[0].includes(job.imageCaption));
+  assert.match(direct.sent[0], /卡图生成失败/);
+  assert.match(await dispatch(app, direct, '/pear'), /再发 \/pear 补图/);
+  await dispatch(app, session({ isDirect: false, channelId: 'elsewhere', messageId: 'other-chat', stripped: { appel: true } }), '/pear');
+  assert.equal(jobFiles(app.root).length, 1);
+  const retry = session({ messageId: 'new-request' });
+  const replies = [];
+  retry.bot = { internal: {
+    sendFilePrivate: async () => ({ file_info: 'pear' }),
+    sendPrivateMessage: async (_channel, message) => { replies.push(message); return { id: 'reply' }; },
+  } };
+  await dispatch(app, retry, '/pear');
+  await dispatch(app, session({ messageId: 'one-more-click' }), '/pear');
+  const jobs = jobFiles(app.root);
+  assert.equal(jobs.length, 2);
+  const replacement = jobs.find(item => item.id !== job.id);
+  assert.deepEqual(replacement.input, job.input);
+  assert.equal(replacement.imageCaption, job.imageCaption);
+  let next;
+  for (let i = 0; i < 100 && !next; i++) {
+    next = (await (await web('/state')).json()).job;
+    if (!next) await wait();
+  }
+  assert.equal(next?.id, replacement.id);
+  assert.equal((await web('/result-asset?id=' + next.id + '&i=0', { method: 'POST', body: visionPng() })).status, 200);
+  assert.equal((await web('/result', { method: 'POST', body: JSON.stringify({ id: next.id, threadId: THREAD,
+    segments: [{ type: 'image', asset: 0 }] }) })).status, 200);
+  const completed = (await settle(app.root)).find(item => item.id === next.id);
+  assert.equal(completed.status, 'ready');
+  assert.equal(completed.delivery, 'sent');
+  assert.deepEqual(replies.map(item => item.msg_type), [7, 0]);
+  assert.equal(replies[1].content, job.imageCaption);
+});
+
+test('Coser draws and resends an attributed character while deduplicating QQ redelivery', async () => {
+  const app = apply({ groupChat: true, groupChatShared: true, commandPermissions: true }, true);
+  const { port, token } = await bridgeOf(app.root);
+  const web = (route, init) => fetch(`http://127.0.0.1:${port}${route}`, { headers: { 'x-bridge-token': token }, ...init });
+  await web('/state');
+  const replies = [];
+  const bot = { internal: {
+    sendFileGuild: async () => ({ file_info: 'coser-image' }),
+    sendMessage: async (channelId, data) => { replies.push({ channelId, ...data }); return { id: 'sent' }; },
+  } };
+  const buttonId = 'bridge_daily_coser';
+  const click = (id, envelopeId, userId = 'alice') => Object.assign(session({ isDirect: false, channelId: 'target', userId }), {
+    bot, event: { button: { id: buttonId, data: buttonId } },
+    qq: { t: 'INTERACTION_CREATE', id: envelopeId, d: {
+      type: 11, id, group_openid: 'target', group_member_openid: userId,
+    } },
+  });
+  const onClick = app.events.get('interaction/button');
+  await onClick(click('interaction-1', 'event-1'));
+  await onClick(click('interaction-1', 'redelivery-1'));
+  await onClick(click('interaction-2', 'event-2', 'bob'));
+  const message = Object.assign(session({ isDirect: false, channelId: 'target', messageId: 'command-1',
+    stripped: { appel: true } }), { bot });
+  const acknowledgement = await dispatch(app, message, '/coser');
+  assert.match(acknowledgement, /已提交Coser 盲盒（任务 [a-f0-9]{12}）/);
+  assert.equal(await dispatch(app, message, '/coser'), undefined);
+  assert.equal(replies.length, 2);
+  assert.deepEqual(replies.map(item => [item.msg_type, item.event_id]), [[0, 'event-1'], [0, 'event-2']]);
+  const jobs = jobFiles(app.root);
+  assert.equal(jobs.length, 3);
+  assert.equal(new Set(jobs.map(job => job.messageId)).size, 3);
+  assert.equal(fs.existsSync(path.join(app.root, 'daily-pear')), false);
+  const expectedOrigins = new Map(replies.map(item => [item.content.match(/[a-f0-9]{12}/)[0], item.event_id]));
+  expectedOrigins.set(acknowledgement.match(/[a-f0-9]{12}/)[0], undefined);
+
+  const completed = new Set();
+  for (let draw = 0; draw < jobs.length; draw++) {
+    let remote;
+    for (let attempt = 0; attempt < 100 && !remote; attempt++) {
+      const candidate = (await (await web('/state')).json()).job;
+      if (candidate && !completed.has(candidate.id)) remote = candidate;
+      else await wait();
+    }
+    assert.ok(remote);
+    const match = /成年女性 Coser，扮演《(.+?)》中的「(.+?)」。/.exec(remote.text);
+    assert.ok(match, '网页生图请求应包含角色名和作品名');
+    const [, work, role] = match;
+    const job = jobs.find(item => item.id === remote.id);
+    assert.equal(job.sessionId, undefined);
+    const eventId = expectedOrigins.get(job.id);
+    const member = eventId === 'event-2' ? 'bob' : 'alice';
+    assert.equal(job.owner, member);
+    assert.equal((await web('/result-asset?id=' + job.id + '&i=0', { method: 'POST', body: visionPng() })).status, 200);
+    assert.equal((await web('/result', { method: 'POST', body: JSON.stringify({ id: job.id, threadId: THREAD,
+      segments: [{ type: 'image', asset: 0 }] }) })).status, 200);
+    completed.add(job.id);
+    const index = 2 + draw * 2;
+    for (let attempt = 0; attempt < 100 && !replies[index + 1]; attempt++) await wait();
+    const parts = replies.slice(index, index + 2);
+    assert.deepEqual(parts.map(part => part.msg_type), [7, 2]);
+    for (const part of parts) {
+      assert.equal(part.channelId, 'target');
+      assert.equal(part.event_id, eventId);
+      assert.equal(part.msg_id, eventId ? undefined : 'command-1');
+    }
+    assert.equal(parts[1].msg_seq, parts[0].msg_seq + 1);
+    assert.deepEqual(parts[0].media, { file_info: 'coser-image' });
+    assert.equal(job.imageCaption, `${role} · 《${work}》`);
+    assert.equal(parts[1].markdown.content, `<qqbot-at-user id="${member}" /> ${job.imageCaption}`);
+  }
+  assert.ok((await settle(app.root)).every(job => job.delivery === 'sent'));
+  await onClick(click('interaction-1', 'redelivery-after-send'));
+  assert.equal(jobFiles(app.root).length, 3);
+  assert.equal(replies.length, 8);
+  const commandJob = [...expectedOrigins].find(([, eventId]) => !eventId)[0];
+  const replay = { ...message, messageId: 'retry-1' };
+  assert.equal(await dispatch(app, replay, '/task retry ' + commandJob), undefined);
+  assert.deepEqual(replies.slice(8).map(r => [r.msg_type, r.msg_id]), [[7, 'retry-1'], [2, 'retry-1']]);
+  const { imageCaption } = jobs.find(job => job.id === commandJob);
+  assert.equal(replies.at(-1).markdown.content, `<qqbot-at-user id="alice" /> ${imageCaption}`);
+  assert.equal(jobFiles(app.root).length, 3);
+});
+
+test('mentioning only the QQ bot opens the existing group help card', async () => {
+  for (const groupFriend of [false, true]) {
+    const app = apply({ commandPermissions: true, groupChat: !groupFriend, groupFriendGroups: groupFriend ? ['friends'] : [] });
+    const cards = [];
+    const bot = { selfId: 'bridge', config: { intents: 1 << 26 }, internal: {
+      sendMessage: async (id, data) => { cards.push(data); return { id: 'card' }; },
+    } };
+    const at = { type: 'at', attrs: { id: bot.selfId } };
+    const message = (id, content) => Object.assign(session({ isDirect: false, channelId: 'friends', messageId: id,
+      elements: [at, { type: 'text', attrs: { content } }], stripped: { appel: true, content: content.trim() } }), { bot });
+    await dispatch(app, message('explicit', '/help'));
+    const bare = message('mention', ' \u00a0');
+    await dispatch(app, bare);
+    if (groupFriend) await dispatch(app, bare);
+    assert.deepEqual(cards.map(card => card.msg_id), ['explicit', 'mention']);
+    assert.deepEqual(cards[1], { ...cards[0], msg_id: 'mention' });
+    assert.deepEqual(jobFiles(app.root), []);
+    if (groupFriend) {
+      bare.channelId = 'outside';
+      await dispatch(app, bare);
+      assert.equal(cards.length, 2);
+    }
+  }
+});
+
+test('QQ /help retains the keyboard on a rejected banner and refreshes the material on the next call', async () => {
+  const app = apply();
+  let lookups = 0;
+  const requests = [];
+  const bot = {
+    http: { get: async () => ({ images: [{ file_name: 'bridge-help-koishi-ssr006.jpg', url: 'qqbot-media://image/v1/ref' + ++lookups }] }) },
+    internal: { sendPrivateMessage: async (_, data) => {
+      requests.push(data);
+      if (requests.length === 1) throw Object.assign(Error('image expired'), { response: { data: { code: 40035009 } } });
+      return { id: 'ok' };
+    } },
+  };
+  for (const messageId of ['m1', 'm2']) await dispatch(app, Object.assign(session({ messageId }), { bot }), '/help');
+  assert.equal(requests.length, 3);
+  assert.match(requests[0].markdown.content, /image\/v1\/ref1/);
+  assert.equal(requests[1].markdown.content, requests[0].markdown.content.split('\n\n').slice(1).join('\n\n'));
+  assert.deepEqual(requests[1].keyboard, requests[0].keyboard);
+  assert.match(requests[2].markdown.content, /image\/v1\/ref2/);
+});
+
+test('QQ /help skips the text fallback when the menu has already entered moderation', async () => {
+  const app = apply();
+  const audit = { code: 304023, data: { message_audit: { audit_id: 'audit' } } };
+  for (const sendPrivateMessage of [
+    async () => audit,
+    async () => { throw Object.assign(Error('pending audit'), { response: { data: audit } }); },
+  ]) {
+    const direct = Object.assign(session(), { bot: { internal: { sendPrivateMessage } } });
+    assert.equal(await dispatch(app, direct, '/help'), undefined);
+    assert.equal(direct.seq, 1);
+  }
+});
+
+test('QQ /help falls back to the same authorized text on explicit Markdown rejections', async () => {
+  const app = apply({ commandPermissions: true });
+  const expected = await slash(app, '/help');
+  for (const sendPrivateMessage of [
+    async () => { throw Object.assign(Error('rejected'), { response: { status: 403 } }); },
+    async () => ({ code: 40034001 }),
+  ]) {
+    const direct = Object.assign(session(), { bot: { internal: { sendPrivateMessage } } });
+    assert.equal(await dispatch(app, direct, '/help'), expected);
+    assert.equal(direct.seq, 1, 'text fallback can use the next reply sequence');
+  }
+});
+
+test('QQ /help submits one menu when the final acknowledgement is lost or ambiguous', async () => {
+  const app = apply();
+  for (const ack of [
+    async () => { throw Object.assign(Error('connection reset'), { code: 'ECONNRESET' }); },
+    async () => { throw Object.assign(Error('timed out'), { response: { status: 408 } }); },
+    async () => { throw Object.assign(Error('bad gateway'), { response: { status: 502, data: { code: 40035009 } } }); },
+    async () => ({}),
+  ]) {
+    const submitted = [];
+    const direct = Object.assign(session(), { bot: { internal: { sendPrivateMessage: async (_channel, data) => {
+      submitted.push(data); return ack();
+    } } } });
+    assert.equal(await dispatch(app, direct, '/help'), undefined);
+    assert.deepEqual(submitted.map(message => message.msg_type), [2]);
+  }
+});
+
 test('mode help stays concise, advanced commands remain available, and invalid switches do not generate', async t => {
   const provider = await localServer(t), app = apply({ allowedUsers: ['alice'], lmStudioBaseUrl: provider.url, groupChat: true });
   assert.match(await slash(app, '/mode'), /当前模式：聊天/);
@@ -1174,16 +1550,17 @@ test('mode help stays concise, advanced commands remain available, and invalid s
 
 test('notification preferences persist and remain isolated by user and chat', async () => {
   const app = apply({ groupChat: true });
-  assert.match(await slash(app, '/notify off'), /已关闭/);
-  assert.match(await slash(app, '/logs'), /已关闭/);
+  assert.match(await slash(app, '/notify'), /已关闭/);
+  assert.match(await slash(app, '/notify on'), /已开启/);
   assert.match(await slash(app, '/logs wat'), /用法/);
-  assert.match(await slash(app, '/logs'), /已关闭/);
-  assert.match(await slash(app, '/logs', { userId: 'bob' }), /已开启/);
-  assert.match(await slash(app, '/logs', { isDirect: false, channelId: 'group', stripped: { appel: true, content: '/logs' } }), /已开启/);
+  assert.match(await slash(app, '/logs'), /已开启/);
+  assert.match(await slash(app, '/logs', { userId: 'bob' }), /已关闭/);
+  assert.match(await slash(app, '/logs', { isDirect: false, channelId: 'group', stripped: { appel: true, content: '/logs' } }), /已关闭/);
   const { Preferences } = require('../src/core/preferences.cjs');
-  assert.equal(new Preferences(path.join(app.root, 'preferences.json')).enabled('alice', 'qq:alice'), false);
-  assert.match(await dispatch(app, session(), '/logs on'), /已开启/);
-  assert.match(await slash(app, '/notify'), /已开启/);
+  assert.equal(new Preferences(path.join(app.root, 'preferences.json')).enabled('alice', 'qq:alice'), true);
+  assert.match(await dispatch(app, session(), '/logs off'), /已关闭/);
+  assert.match(await slash(app, '/notify'), /已关闭/);
+  assert.equal(new Preferences(path.join(app.root, 'preferences.json'), true).enabled('alice', 'qq:alice'), false);
   assert.deepEqual(jobFiles(app.root), []);
 });
 
@@ -1194,8 +1571,8 @@ test('slash routing preserves full names, accepts case and whitespace, and rejec
   assert.match(await slash(app, '/help extra'), /用法：\/help/);
   assert.match(await slash(app, '/status one two'), /用法：\/task/);
   assert.match(await slash(app, '/close one two'), /用法：\/chat close/);
-  assert.match(await slash(app, '/logs off extra'), /用法：\/notify/);
-  assert.match(await slash(app, '/logs'), /已开启/);
+  assert.match(await slash(app, '/logs on extra'), /用法：\/notify/);
+  assert.match(await slash(app, '/logs'), /已关闭/);
   assert.deepEqual(jobFiles(app.root), []);
 });
 
@@ -1306,8 +1683,8 @@ test('bare words and image captions are forwarded; unknown slash commands return
   assert.equal(jobs.find(j => j.messageId === 'caption').input[0].text, '/stop');
 });
 
-test('silent mode suppresses receipts and progress but delivers results; live toggles take effect', async () => {
-  const app = apply({ notifyProgress: false });
+test('receipts and progress are silent by default and live toggles take effect', async () => {
+  const app = apply();
   const { port, token } = await bridgeOf(app.root);
   const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: { 'x-bridge-token': token } });
   await beat();
@@ -1321,18 +1698,24 @@ test('silent mode suppresses receipts and progress but delivers results; live to
   }
   assert.ok(job);
   // Move only Date.now forward: no real minute-long sleeps or timeout expiry.
+  const [{ startedAt }] = jobFiles(app.root);
   const now = Date.now;
-  Date.now = () => now() + 61000;
+  let elapsed = 59999;
+  Date.now = () => startedAt + elapsed;
   try {
     const tick = app.timers.find(t => t.ms === 10000).fn;
+    await slash(app, '/notify on');
+    await tick();
+    assert.deepEqual(s.sent, []);
+    await slash(app, '/notify off');
+    elapsed = 60000;
     await tick();
     assert.deepEqual(s.sent, []);
     assert.match(await dispatch(app, s, '/status'), /任务/);
     await slash(app, '/logs on');
     await tick();
     await tick();
-    assert.equal(s.sent.length, 1);
-    assert.match(s.sent[0], /仍在 ChatGPT/);
+    assert.deepEqual(s.sent, [`任务 ${job.id} 仍在处理。`]);
     await slash(app, '/logs off');
   } finally { Date.now = now; }
   const response = await fetch(`http://127.0.0.1:${port}/result`, {
@@ -1346,8 +1729,8 @@ test('silent mode suppresses receipts and progress but delivers results; live to
   assert.equal(jobFiles(app.root).length, 1);
 });
 
-test('silent mode still reports terminal failures', async () => {
-  const app = apply({ notifyProgress: false });
+test('the default notification setting still reports terminal failures', async () => {
+  const app = apply();
   const s = session({ elements: [{ type: 'text', attrs: { content: '你好' } }] });
   await dispatch(app, s);
   await settle(app.root);
@@ -1479,7 +1862,7 @@ test('disposing the plugin stops after the in-flight QQ segment and retains the 
 });
 
 test('a stuck QQ acknowledgement times out and the job still reaches the browser', async()=>{
- const app=apply({sendTimeoutMs:15});
+ const app=apply({notifyProgress:true,sendTimeoutMs:15});
  const {port,token}=await bridgeOf(app.root);
  const headers={'x-bridge-token':token,'Content-Type':'application/json'};
  await fetch(`http://127.0.0.1:${port}/state`,{headers});
@@ -1646,7 +2029,12 @@ test('mode switching is blocked while image preparation owns the conversation', 
   const { Conversations } = require('../src/core/conversations.cjs');
   const { normalizeConfig } = require('../src/core/config.cjs');
   const { downloadImage } = require('../src/lib/image.cjs');
-  const root = temp(), chats = new Conversations(path.join(root, 'conversations.json'));
+  const root = temp(), file = path.join(root, 'conversations.json');
+  const id = '01234567';
+  fs.writeFileSync(file, JSON.stringify({ version: 2,
+    items: ['alice', 'bob'].map(owner => ({ owner, chat: 'qq:' + owner, id, name: owner })),
+    current: { '["alice","qq:alice"]': id, '["bob","qq:bob"]': id } }));
+  const chats = new Conversations(file);
   const config = normalizeConfig({ allowedUsers: ['alice'], dataDir: root, notifyProgress: false }, root);
   let release; const gate = new Promise(resolve => { release = resolve; });
   const bot = createBot(config, { chats, presets: {}, skills: {}, preferences: { enabled: () => false },
@@ -1657,6 +2045,9 @@ test('mode switching is blocked while image preparation owns the conversation', 
     const pending = bot.forward(s);
     assert.equal(bot.busy(bot.currentChat(s).id), true);
     await assert.rejects(bot.switchMode(s, 'work'), /正在处理任务/);
+    const other = session({ userId: 'bob', channelId: 'bob' });
+    assert.equal(bot.busy(bot.currentChat(other)), false);
+    assert.match(await bot.switchMode(other, 'work'), /工作/);
     release(); await pending; await settle(root);
     assert.equal(jobFiles(root)[0].mode, 'chat');
   } finally { release(); bot.close(); }

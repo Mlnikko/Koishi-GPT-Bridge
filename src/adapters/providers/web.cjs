@@ -16,7 +16,7 @@ function createWebProvider(id, { web, chats, ensureBrowser }) {
         const settings = providerContextOf(chat, mode, id);
         const threadId = id === 'chatgpt' ? settings.webThreadId : settings.threadId;
         try {
-          return await web.run(job, { signal, timeoutMs: remaining(), onProgress, threadId,
+          return await web.run(job, { signal, timeoutMs: remaining(), remaining, onProgress, threadId,
             requestId: recovered ? job.id + '-recovery' : job.id,
             onThread: next => { if (chat) chats.bindProvider(chat, id, next, mode); onThread(next); } });
         } catch (err) {

@@ -1,6 +1,6 @@
 'use strict';
 const fs = require('node:fs');
-const { randomUUID, createHash } = require('node:crypto');
+const crypto = require('node:crypto');
 const { writeJson, writeAtomic } = require('../lib/state.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { providerOf } = require('./providers.cjs');
@@ -52,6 +52,29 @@ function inheritedSettings(source) {
   return { mode: source ? modeOf(source) : 'chat', contexts, imagePrompt: source?.imagePrompt };
 }
 
+// Within a scope the former index exposed the last open topic for each ID.
+// Keep that ID (and its task/local-history references) on the same topic.
+function restoreHiddenTopics(items) {
+  const visible = new Map(), reserved = new Set(items.map(item => item.id));
+  if (reserved.size === items.length) return false;
+  for (const item of items) {
+    const key = JSON.stringify([item.owner, item.chat, item.id]);
+    if (!item.closed || !visible.has(key)) visible.set(key, item);
+  }
+  let repaired = false;
+  items.forEach((item, index) => {
+    const key = JSON.stringify([item.owner, item.chat, item.id]);
+    if (visible.get(key) === item) return;
+    let attempt = 0;
+    do {
+      item.id = crypto.createHash('sha256').update(JSON.stringify([key, index, attempt++])).digest('hex').slice(0, 8);
+    } while (reserved.has(item.id));
+    reserved.add(item.id);
+    repaired = true;
+  });
+  return repaired;
+}
+
 class Conversations {
   constructor(file, { defaultWebProvider = 'chatgpt' } = {}) {
     this.defaultWebProvider = normalizeWebProvider(defaultWebProvider);
@@ -61,12 +84,15 @@ class Conversations {
     if (!data || typeof data !== 'object') throw Error('会话数据格式无效');
     if (data.version != null && data.version > FORMAT_VERSION) throw Error('会话数据来自更新版本，未修改原文件');
     if (!Array.isArray(data.items) || !data.current || typeof data.current !== 'object' || Array.isArray(data.current)) throw Error('会话数据格式无效');
-    if (original !== undefined && (data.version == null || data.version < FORMAT_VERSION)) {
-      this.legacySource = original;
-      this.backupFile = file + '.v1-' + createHash('sha256').update(original).digest('hex').slice(0, 12) + '.bak';
-    }
     // Migrate in memory; only a successful atomic mutation writes the new format.
     this.data = { ...data, version: FORMAT_VERSION, items: data.items.map(migrateConversation) };
+    const repaired = restoreHiddenTopics(this.data.items);
+    if (original !== undefined && (repaired || data.version == null || data.version < FORMAT_VERSION)) {
+      this.legacySource = original;
+      const sourceVersion = data.version === FORMAT_VERSION ? FORMAT_VERSION : 1;
+      const digest = crypto.createHash('sha256').update(original).digest('hex').slice(0, 12);
+      this.backupFile = file + '.v' + sourceVersion + '-' + digest + '.bak';
+    }
     this.index();
   }
   key(owner, chat) { return JSON.stringify([owner, chat]); }
@@ -89,23 +115,29 @@ class Conversations {
     writeJson(this.file, data);
     this.legacySource = undefined;
   }
-  commit(mutate) {
-    const next = structuredClone(this.data);
-    const id = mutate(next);
+  commit(item, mutate) {
+    // Mutations affect one scoped topic and its selection. Stage only those
+    // values, then update live references once the complete snapshot is durable.
+    const next = { ...this.data, items: this.data.items.slice(), current: { ...this.data.current } };
+    const draft = structuredClone(item);
+    mutate(draft, next.current);
+    const prior = this.data.items.indexOf(item);
+    const index = prior < 0 ? next.items.length : prior;
+    next.items[index] = draft;
     this.save(next);
-    const existing = new Map(this.data.items.map(item => [item.id, item]));
-    next.items = next.items.map(item => {
-      const target = existing.get(item.id);
-      if (!target) return item;
-      for (const key of Object.keys(target)) if (!(key in item)) delete target[key];
-      return Object.assign(target, item);
-    });
+    for (const key of Object.keys(item)) if (!(key in draft)) delete item[key];
+    next.items[index] = Object.assign(item, draft);
     this.data = next;
     this.index();
-    return next.items.find(item => item.id === id);
+    return item;
   }
   list(owner, chat) { return Array.from(this.openByScope.get(this.key(owner, chat))?.values() || []); }
   get(id, owner, chat) { return this.openByScope.get(this.key(owner, chat))?.get(id); }
+  requireOpen(id, owner, chat) {
+    const item = this.get(id, owner, chat);
+    if (!item) throw Error('未找到你的会话');
+    return item;
+  }
   current(owner, chat) { return this.get(this.data.current[this.key(owner, chat)], owner, chat); }
   name(name) {
     name = name?.trim() || DEFAULT_NAME;
@@ -125,38 +157,33 @@ class Conversations {
     if (options.preset !== undefined) contexts.local.preset = presetName(options.preset);
     if (options.skill !== undefined) contexts[settings.mode === 'local' ? 'local' : 'work'].skill = skillName(options.skill);
     const imagePrompt = settings.imagePrompt === undefined ? undefined : promptName(settings.imagePrompt);
-    const s = { id: randomUUID().replaceAll('-', '').slice(0, 8), owner, chat, name: this.name(name),
+    let id;
+    do { id = crypto.randomUUID().slice(0, 8); } while (this.data.items.some(item => item.id === id));
+    const s = { id, owner, chat, name: this.name(name),
       createdAt: Date.now(), mode: settings.mode, contexts, ...(imagePrompt ? { imagePrompt } : {}) };
-    return this.commit(data => { data.items.push(s); data.current[this.key(owner, chat)] = s.id; return s.id; });
+    return this.commit(s, (_item, current) => { current[this.key(owner, chat)] = id; });
   }
   select(id, owner, chat) {
-    if (!this.get(id, owner, chat)) throw Error('未找到你的会话');
-    return this.commit(data => { data.current[this.key(owner, chat)] = id; return id; });
+    return this.commit(this.requireOpen(id, owner, chat), (_item, current) => { current[this.key(owner, chat)] = id; });
   }
   rename(id, owner, chat, name) {
-    if (!this.get(id, owner, chat)) throw Error('未找到你的会话');
+    const item = this.requireOpen(id, owner, chat);
     if (!name?.trim()) throw Error('请输入新名称');
     name = this.name(name);
-    return this.commit(data => { data.items.find(item => item.id === id).name = name; return id; });
+    return this.commit(item, draft => { draft.name = name; });
   }
   setMode(s, mode, model) {
     mode = normalizeMode(mode);
     if (mode === 'local' && !(model || contextOf(s, 'local').model)) throw Error('请选择本地聊天模型');
-    return this.commit(data => {
-      const item = data.items.find(item => item.id === s.id);
-      if (!item || item.closed) throw Error('会话已关闭或不存在');
+    const open = this.get(s.id, s.owner, s.chat);
+    if (!open) throw Error('会话已关闭或不存在');
+    return this.commit(open, item => {
       item.mode = mode;
       if (mode === 'local' && model) item.contexts.local.model = model;
-      return s.id;
     });
   }
   updateContext(id, owner, chat, mode, update) {
-    if (!this.get(id, owner, chat)) throw Error('未找到你的会话');
-    return this.commit(data => {
-      const item = data.items.find(item => item.id === id);
-      update(item.contexts[mode], item);
-      return id;
-    });
+    return this.commit(this.requireOpen(id, owner, chat), item => update(item.contexts[mode], item));
   }
   setReasoning(id, owner, chat, value) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
@@ -186,12 +213,10 @@ class Conversations {
     });
   }
   setImagePrompt(id, owner, chat, value) {
-    if (!this.get(id, owner, chat)) throw Error('未找到你的会话');
+    const s = this.requireOpen(id, owner, chat);
     if (value !== undefined) value = promptName(value);
-    return this.commit(data => {
-      const item = data.items.find(item => item.id === id);
+    return this.commit(s, item => {
       if (value === undefined) delete item.imagePrompt; else item.imagePrompt = value;
-      return id;
     });
   }
   setSkill(id, owner, chat, value) {
@@ -204,12 +229,10 @@ class Conversations {
     });
   }
   close(id, owner, chat) {
-    if (!this.get(id, owner, chat)) throw Error('未找到你的会话');
     const key = this.key(owner, chat);
-    return this.commit(data => {
-      data.items.find(item => item.id === id).closed = true;
-      if (data.current[key] === id) delete data.current[key];
-      return id;
+    return this.commit(this.requireOpen(id, owner, chat), (item, current) => {
+      item.closed = true;
+      if (current[key] === id) delete current[key];
     });
   }
   bindWeb(s, threadId, mode = modeOf(s)) {

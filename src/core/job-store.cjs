@@ -9,7 +9,7 @@ const { modeOf } = require('./modes.cjs');
 const JOB_VERSION = 2;
 const SUMMARY_VERSION = 1;
 const FIELDS = ['version', 'id', 'owner', 'conversation', 'messageId', 'sessionId', 'createdAt', 'updatedAt',
-  'finishedAt', 'status', 'delivery', 'provider'];
+  'finishedAt', 'status', 'delivery', 'provider', 'imageCaption', 'dailyPear'];
 const fingerprint = stat => [stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino];
 const checksum = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const validIdentity = (job, id) => job?.version === JOB_VERSION && job.id === id && Number.isFinite(job.createdAt)

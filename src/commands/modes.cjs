@@ -13,7 +13,7 @@ function registerModes({ command, bot, chats, manage, defaultWebProvider, permis
     const current = bot.currentChat(session) || { contexts: { chat: { provider: defaultWebProvider } } };
     if (!value) return '当前后台：' + providerOf(current) + '。\n' + providerUsage + ' 切换到该网页聊天；/mode 工作 使用 ChatGPT Work。';
     const id = normalizeWebProvider(value), chat = bot.ensureChat(session);
-    if (bot.busy(chat.id)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换后台');
+    if (bot.busy(chat)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换后台');
     chats.setProvider(chat, id);
     return '已切换到 ' + webProvider(id).label + ' 网页聊天。各后台历史分别保留；/chat new 开启新话题。';
   });

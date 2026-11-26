@@ -19,7 +19,7 @@ function registerSessions({ command, manage, chats, busy }) {
     const current = chats.current(owner, chat);
     const list = chats.list(owner, chat);
     return `当前：${current ? current.name + '（' + current.id + '）' : '暂无（发消息自动创建）'}\n`
-      + (list.map(s => `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${providerOf(s)}]${busy(s.id) ? ' [处理中]' : ''}${modeOf(s) === 'local' ? ' [LM Studio：' + contextOf(s, 'local').model + ']' : ''}${contextOf(s, 'local').preset ? ' [本地预设：' + contextOf(s, 'local').preset + ']' : ''}${contextOf(s).skill ? ' [技能：' + contextOf(s).skill + ']' : ''}${providerContextOf(s).webModel ? ' [网页模型：' + providerContextOf(s).webModel + ']' : ''}${providerContextOf(s).reasoningEffort && modeOf(s) !== 'local' ? ' [推理：' + reasoningLabel(providerContextOf(s).reasoningEffort, modeOf(s)) + ']' : ''}`).join('\n') || '暂无会话');
+      + (list.map(s => `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${providerOf(s)}]${busy(s) ? ' [处理中]' : ''}${modeOf(s) === 'local' ? ' [LM Studio：' + contextOf(s, 'local').model + ']' : ''}${contextOf(s, 'local').preset ? ' [本地预设：' + contextOf(s, 'local').preset + ']' : ''}${contextOf(s).skill ? ' [技能：' + contextOf(s).skill + ']' : ''}${providerContextOf(s).webModel ? ' [网页模型：' + providerContextOf(s).webModel + ']' : ''}${providerContextOf(s).reasoningEffort && modeOf(s) !== 'local' ? ' [推理：' + reasoningLabel(providerContextOf(s).reasoningEffort, modeOf(s)) + ']' : ''}`).join('\n') || '暂无会话');
   }));
   command('/rename [名称:text]', '重命名当前会话；最多 40 字').action(manage((owner, chat, name) => {
     if (!name?.trim()) throw Error('用法：/chat rename 新名称');
@@ -31,7 +31,7 @@ function registerSessions({ command, manage, chats, busy }) {
   command('/close [会话编号:string]', '关闭当前或指定会话').action(manage((owner, chat, id) => {
     const s = chats.get(id || chats.current(owner, chat)?.id, owner, chat);
     if (!s) throw Error('未找到你的会话');
-    if (busy(s.id)) throw Error('该会话仍在处理消息，请等待完成或先用 /task stop 取消');
+    if (busy(s)) throw Error('该会话仍在处理消息，请等待完成或先用 /task stop 取消');
     chats.close(s.id, owner, chat); return `已关闭：${s.name}（${s.id}）。历史回复可用 /task retry 任务编号取回。`;
   }));
 }

@@ -1,36 +1,30 @@
 # 项目架构
 
-项目由 Koishi 入口装配，任务和回复管线共用，模型供应商与机器人平台独立扩展。
-当前实现为 ChatGPT、Gemini、DeepSeek 网页、LM Studio 和 QQ；Telegram 尚未接入。DeepSeek 不提供生图或改图能力。
-安装和命令保持兼容，运行数据不因目录重构搬迁。
+仓库包含三个可独立安装和启停的 Koishi 插件。主桥接由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊消费生成图片事件，QQ 趣味抽图通过可选的桥接服务生成冻梨卡图和 Coser 照片。站点生图工作台（Studio）仍由主桥接装配。按改动查找源码和测试见[扩展开发](extending.md)。
 
 ## 运行关系
 
 ```mermaid
-flowchart LR
-  K[Koishi Session] --> P[机器人平台适配器]
-  P --> A[命令与应用服务]
-  A --> Q[持久化队列]
-  Q --> R[执行器与供应商注册表]
-  R --> C[ChatGPT 供应商]
-  R --> E[Gemini 供应商]
-  E --> W
-  R --> S[DeepSeek 供应商]
-  S --> W
-  R --> L[LM Studio 供应商]
-  C --> W[本机网页桥接协议]
-  W --> B[浏览器供应商分发]
-  B --> G[ChatGPT 工作流与 DOM]
-  B --> V[Gemini 工作流与 DOM]
-  B --> F[DeepSeek 工作流与 DOM]
-  L --> H[本地模型 HTTP]
-  G --> O[有序回复片段]
-  V --> O
-  F --> O
-  H --> O
-  O --> D[共享发送游标与重发]
-  D --> P
+flowchart TD
+  QQ["QQ 消息或按钮"] --> A["平台适配器、命令与 bot.cjs"]
+  A -->|生成请求| Q["JobQueue：任务落盘与串行执行"]
+  QQ -->|/pear 或 /coser| P["QQ 趣味抽图"]
+  P -->|独立运行时的 /pear| T["文字卡片"]
+  P -->|chatgptBridge.submitImage| Q
+  Q --> R["执行器与供应商注册表"]
+  R -->|本地任务| L["LM Studio HTTP"]
+  R -->|网页任务| W["WebBridge：串行执行网页任务"]
+  S["StudioWorker（可选）"] -->|ChatGPT 生图| W
+  W <--> B["浏览器扩展：ChatGPT / Gemini / DeepSeek"]
+  Q -->|结果就绪| F["bot.cjs 完成回调"]
+  F --> D["Delivery：按聊天发送到 QQ"]
+  F -->|chatgpt-bridge/generated-images| G["群画廊插件：匹配指定群 → 上传队列 → 画廊"]
 ```
+
+QQ 的 `JobQueue` 串行生成。结果落盘后先释放生成位置，再由完成回调安排发送，因此一条慢速 QQ 图片回复可以与下一条任务的生成同时进行。
+
+- **Studio** 由 `dataDir/studio-worker.json` 启用。`app/studio-worker.cjs` 轮询站点并按租约领取任务，直接调用 `WebBridge.run()`，从结果收据取图后回传工作台。任务目录按站点 URL 隔离。Studio 与 QQ 共用网页执行队列，QQ 取得执行机会时复核提交期限。[网页执行期限](runtime.md#网页执行期限)
+- **群画廊**由 `koishi-plugin-group-gallery` 启用。普通任务、仍有效的群友任务或 Coser 盲盒结果就绪时，主桥接在投递 QQ 前通过 `app/generated-images.cjs` 发布 `chatgpt-bridge/generated-images`。事件按原 Koishi 会话过滤，载荷包含 `jobId`、`provider`、`platform`、`isDirect`、`channelId`、`conversation` 和结果图片绝对路径列表 `files`。画廊插件筛选目标 QQ 群的 ChatGPT 结果，独立排队、上传和重试。
 
 | 概念 | 当前取值 | 职责 |
 | --- | --- | --- |
@@ -58,6 +52,9 @@ src/
     koishi/                    Koishi 元素与引用消息转换
     transports/                网页桥接 HTTP、LM Studio HTTP 与持久化
   lib/                         回复工具、媒体、原子文件、扩展打包
+packages/
+  group-gallery/               群画廊插件、上传队列及测试
+  qq-image-draw/               QQ 趣味抽图及玩法测试
 browser-extension/
   background.js                配置、定时轮询、供应商分发
   providers.js                 明确注册已安装的网页工作流
@@ -93,33 +90,38 @@ test/                          契约、行为回归、跨模块集成
 | 供应商适配器 | `id / label / modes / capabilities / run / status`，可选 `models / resolveModel / close` |
 | `core/platforms.cjs` | 按 `session.platform` 查询平台；未注册的平台不通过授权过滤 |
 | 平台适配器 | `accepts / owner / read / generationDeadline / expiredMessage / isFresh / assertFresh / render / send` |
-| `app/engines.cjs` | 校验话题、冻结的 mode/provider 和总期限；调用供应商，不判断具体网页或平台 |
+| `app/engines.cjs` | 执行前校验话题和任务已保存的 mode/provider，将剩余超时预算和取消信号交给供应商 |
 | `app/delivery.cjs` | 按聊天串行回传、持久化游标、关闭后停止、显式重发；平台负责媒体编码和确认 |
 | `app/browser-launcher.cjs` | 可选的首选/后备启动及新心跳等待，合并并发请求、分配等待预算；等待者全部取消后停止顺延，通过注入函数选择和启动浏览器，不退出用户浏览器 |
 | `core/group-memory.cjs` | 按平台、机器人账号和群保存有界消息、去重记录、群设置和随机限频；构造上下文快照 |
 | `app/group-friend.cjs` | 指定群采集、管理员命令、随机触发、群内生成/发送互斥及过期任务保护 |
 | `core/web-providers.cjs` | 网页供应商 ID、模式、能力声明、会话编号校验的统一来源 |
-| `adapters/providers/web.cjs` | 根据注册信息创建各网页适配器；隔离会话、共享状态查询与一次失效恢复，共用原期限 |
+| `adapters/providers/web.cjs` | 根据注册信息创建网页适配器，隔离各站点会话。确认原会话已失效且任务尚未提交时，可在新会话尝试一次 |
 | `adapters/platforms/qq.cjs` | 原有白名单/@门槛、270 秒提交窗口、298 秒发送窗口和 QQ 确认规则 |
 
-任务输入和结果使用有序片段，媒体保留本地资产引用；供应商不调用机器人发送接口，平台不读取网页 DOM。
-`run()` 收到 `signal`、`remaining()`、`onProgress()`、`onThread()` 和当前话题。
-结果持久化和跨重启恢复仍遵循原有收据规则。
+供应商的 `run()` 收到 `signal`、`remaining()`、`onProgress()`、`onThread()` 和当前话题，返回有序的文字、代码或图片片段。媒体保留本地资产引用，平台负责转成 QQ 消息。`core/job-store.cjs` 保存任务，`app/delivery.cjs` 在平台确认每一段后推进发送游标。收据和重发规则见[运行机制](runtime.md)。
 
-网页传输由入口创建，并通过 `Providers` 的 `onClose` 回调统一关闭，不依赖某个网站适配器存在。
-浏览器各站点继续拥有自己的工作流和 DOM；`worker-state.js` 只复用状态保存及窗口/标签页焦点恢复。
-`Conversations` 按用户和聊天索引打开的话题，查询不扫描已关闭历史；修改仍在原子快照保存成功后发布数据、更新索引，并保留已有对象引用。
-群记忆仅在消息、配置、限频或过期记录发生变化时写盘，重复消息和空闲清理不重写快照。
+网页传输由入口创建，并通过 `Providers` 的 `onClose` 回调统一关闭。浏览器扩展按站点维护工作流和 DOM 操作，`worker-state.js` 共用状态保存及焦点恢复。
 
-群友模式是独立于 `mode` 的参与策略。入口在普通 @ 过滤之外允许配置群进入采集；普通命令仍要求 @，沿用实际操作者身份。群友任务带 `groupFriend` 快照元数据，复用同一个队列，使用独立上下文预算，不绑定个人 `Conversations`。网页任务每次新建远端会话；LM Studio 不读写个人历史。发送前检查群记忆 epoch，确认送达后逐段写回共享记忆；清空、关闭或换后台会变更 epoch 并取消旧生成。随机任务没有进度通知，且不填充已经忙碌的全局队列。
+### 会话归属与权限
 
-普通群聊通过 `groupChatShared` 选择会话范围，默认仍按成员隔离。开启后，`app/session-scope.cjs` 按平台、机器人账号和群生成共享 owner，`Conversations`、任务队列及供应商历史使用同一范围，话题切换、模式设置与任务管理同步到全群。通知偏好和公共模板、预设的作者权限继续使用真实用户 owner；群友任务仍使用独立群记忆。个人与共享记录分别保存，切换配置不会迁移或合并历史。
+- **普通对话**由 `Conversations` 按用户和聊天索引。打开 `groupChatShared` 后，`app/session-scope.cjs` 用平台、机器人账号和群构造共享 owner，供话题、队列和供应商历史共用。通知偏好和公共资源作者仍按实际用户保存。
+- **群友回复**使用群记忆快照和独立的上下文预算，复用 QQ 队列。发送前会核对记忆版本（epoch），确认送达后才逐段写回。采集范围、随机触发和管理员设置见[群友模式](group-friend.md)。
+- **命令权限**由 `core/command-permissions.cjs` 定义。注册表在执行命令前检查角色及参数，并据此生成可见帮助。共享群会话的变更与群友管理分别检查相应权限，详见[命令权限](command-permissions.md)。
 
-命令角色与参数权限由 `core/command-permissions.cjs` 统一定义。注册表拒绝没有角色声明的新命令，在执行、创建会话或请求服务前检查权限，并从同一策略生成按身份过滤的帮助。混合命令按子操作检查；共享群会话的变更提高到管理权限。群友入口单独应用全局管理账号与本群角色，普通状态查询不触发后台连接探测。公共库的管理覆盖仅向已认证的管理账号传递，普通账号和开放模式继续遵守原创建者限制。
+## 抽卡与桥接服务
+
+| 变更点 | 当前实现 |
+| --- | --- |
+| 独立抽取 | `packages/qq-image-draw/index.cjs` 在 QQ 中处理 `/pear`。`packages/qq-image-draw/daily-pear.cjs` 按北京时间日期和发送人的 `session.userId` 原子保存卡片，独立运行时直接返回卡名、稀有度和概率。 |
+| 接入生图 | 主桥接提供 `ctx.chatgptBridge`。QQ 趣味抽图调用 `registerImageCommand()` 注册命令、帮助及 QQ 按钮，卸载时撤销注册。它通过 `findImageJob(key)` 找回已入队任务，或用 `submitImage(session, { key, prompt, caption })` 创建个人 ChatGPT 任务并补记编号。 |
+| Coser 盲盒 | `packages/qq-image-draw/coser.cjs` 先从配置或内置作品池里抽作品，再抽角色和构图并提交个人生图任务。作品出处和角色名随图注写入任务，重发时一起取回。它按 QQ 消息或交互编号去重。每次新操作独立抽取。 |
+| 选图与恢复 | `core/queue.cjs` 的 `jobOutput()` 在正常完成与重启读取结果收据时都只选第一张图，纯文字按生图失败处理。队列也识别单张卡片的已确认游标。 |
+| 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送原生图片，再将 `imageCaption` 作为文字回复。每段单独记录回执。每日冻梨再次抽取时，插件通过服务的 `currentJob(session, id)` 检查原聊天的任务并用 `retry(session, id)` 取回卡图。主桥接也识别旧任务的 `dailyPear` 标记，可在停用抽卡插件后继续处理已有任务的 `/task retry`。 |
 
 ## 兼容边界
 
-- npm 包名、插件名、命令、配置项、默认路由和桥接协议 v2 保持不变。
+- 配置键 `chatgpt-bridge` 对应 npm 包 `koishi-plugin-chatgpt-bridge`，插件导出名与默认数据目录仍沿用 `codex-image-local`。网页扩展和服务端使用桥接协议 v2。
 - 新入队任务保存 `provider`，防止排队期间切换供应商后执行到另一个后台；旧记录只读推断。
 - `contexts.chat/work/local`、ChatGPT `webThreadId`、本地历史、QQ owner 和配对令牌沿用原格式。
 - Gemini / DeepSeek 会话号保存在 `contexts.chat.providers.<provider>.threadId`；ChatGPT 的 `webThreadId` 原位保留。`providerContextOf()` 隔离设置，`/chat new` 清除各后台远端编号但继承选择与设置。

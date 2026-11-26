@@ -39,7 +39,7 @@ function registerSkills({ command, manage, chats, skills, busy, maxTextChars, pe
         + (page < pages.length ? `\n/skill show --page ${page + 1} ${skill.name} 查看下一页。` : '');
     }
     if (action === 'off' && argument) throw Error('用法：/skill off');
-    if (current && busy(current.id)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换技能');
+    if (current && busy(current)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换技能');
     if (action === 'off') {
       if (current) chats.setSkill(current.id, owner, chat, undefined);
       return '当前会话后续消息不再选择技能。历史内容仍保留；需要空白上下文时请 /chat new。';

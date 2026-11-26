@@ -312,6 +312,30 @@ test('GIF viewer returns the original animation bytes and closes before the next
  assert.equal(retried.base64,asset.base64);
 });
 
+test('a hidden document defers opening the reply viewer and cleans up if hidden during loading',async()=>{
+ const {document,preview,viewer}=fileReplyFixture();
+ let opens=0,hideOnOpen=true,downloads=0;
+ const open=preview.click;
+ preview.click=()=>{opens++;open();if(hideOnOpen)document.visibilityState='hidden';};
+ const sandbox=sandboxOf({document,fetch:async url=>{
+  if(String(url).startsWith('data:image/')){downloads++;return new Response(animatedGif());}
+  return {ok:true,json:async()=>({job:null})};
+ }});
+ const reply=await sandbox.pageStep('read',{});
+ document.visibilityState='hidden';
+ const pending={waitingFor:'preview-visibility'};
+ assert.deepEqual(plain(await sandbox.pageStep('image',{reply})),pending);
+ assert.equal(opens,0);
+ document.visibilityState='visible';
+ assert.deepEqual(plain(await sandbox.pageStep('image',{reply})),pending);
+ assert.equal(viewer.getAttribute('hidden'),'');
+ assert.equal(downloads,0);
+ document.visibilityState='visible';hideOnOpen=false;
+ const asset=await sandbox.pageStep('image',{reply});
+ assert.deepEqual(Buffer.from(asset.base64,'base64'),animatedGif());
+ assert.equal(downloads,1);
+});
+
 test('Chinese download labels without a separating space resolve the owned preview and deduplicate the file',async()=>{
  const {document,link,preview,viewer}=fileReplyFixture();
  link.childNodes=[];link.appendChild('下载工程验收红蓝.gif');link.setAttribute('aria-label','Open 下载工程验收红蓝.gif');
@@ -441,31 +465,82 @@ test('worker uploads GIF bytes with the real MIME and can resume an unacknowledg
 });
 test('preview-backed files activate their task tab and restore the original tab on a transport retry',async()=>{
  const task={id:'preview-focus',text:'send GIF'};
- const {sandbox,storage}=worker({state:task,results:{image:{base64:animatedGif().toString('base64'),mime:'image/gif'}}});
+ let active=false;
+ const {sandbox,storage}=worker({state:task,results:op=>op==='image'&&(active?
+  {base64:animatedGif().toString('base64'),mime:'image/gif'}:{waitingFor:'preview-visibility'})});
  await wait();
  storage.current={id:task.id,tabId:1,phase:'returning',reply:{threadId:THREAD,imageCount:1,requiresPreview:true,segments:[{type:'image',asset:0}]}};
  const updates=[];
- sandbox.chrome.tabs.get=async()=>({url:'https://chatgpt.com/c/'+THREAD,windowId:7,active:true});
+ sandbox.chrome.tabs.get=async()=>({url:'https://chatgpt.com/c/'+THREAD,windowId:7,active});
  sandbox.chrome.tabs.query=async options=>{assert.equal(options.windowId,7);return [{id:42}];};
- sandbox.chrome.tabs.update=async id=>{updates.push(id);};
+ sandbox.chrome.tabs.update=async id=>{updates.push(id);active=id===1;};
  const fetch=sandbox.fetch;
  sandbox.fetch=async(url,options)=>{if(new URL(url).pathname==='/result-asset')throw Error('network retry');return fetch(url,options);};
+ await sandbox.tick();assert.deepEqual(updates,[1]);
  await sandbox.tick();assert.deepEqual(updates,[1,42]);assert.equal(storage.current.phase,'returning');
+ assert.equal(storage.current.previousResourceTab,undefined);
 });
 for(const switched of [false,true])test('successful file retrieval restores the original selection unless the user switched tabs: '+switched,async()=>{
  const task={id:'preview-success',text:'send GIF'};
  const {sandbox,storage}=worker({state:task,results:{image:{base64:animatedGif().toString('base64'),mime:'image/gif'}}});
  await wait();
  storage.current={id:task.id,tabId:1,phase:'returning',reply:{threadId:THREAD,imageCount:1,requiresPreview:true,segments:[{type:'image',asset:0}]}};
- let active=true;const events=[];
+ let active=false;const events=[];
  sandbox.chrome.tabs.get=async()=>({url:'https://chatgpt.com/c/'+THREAD,windowId:7,active});
  sandbox.chrome.tabs.query=async()=>[{id:42}];
- sandbox.chrome.tabs.update=async id=>{events.push(id);};
+ sandbox.chrome.tabs.update=async id=>{events.push(id);active=id===1;};
  sandbox.chrome.tabs.remove=async id=>{events.push('remove '+id);};
  const inject=sandbox.chrome.scripting.executeScript;
- sandbox.chrome.scripting.executeScript=async args=>{if(args.args[0]==='image'&&switched)active=false;return inject(args);};
- await sandbox.tick();assert.equal(storage.current,null);
+ sandbox.chrome.scripting.executeScript=async args=>{
+  if(args.args[0]==='image'){
+   if(!active)return [{result:{waitingFor:'preview-visibility'}}];
+   if(switched)active=false;
+  }
+  return inject(args);
+ };
+ await sandbox.tick();await sandbox.tick();assert.equal(storage.current,null);
  assert.deepEqual(events,switched?[1,'remove 1']:[1,42,'remove 1']);
+});
+
+for(const staysHidden of [false,true])test('243f22e5e7aa: selected preview tab in a minimized window, remains hidden: '+staysHidden,async()=>{
+ const task={id:'243f22e5e7aa',text:'send GIF'};
+ const {document,viewer}=fileReplyFixture();
+ document.visibilityState='hidden';
+ const page=sandboxOf({document,fetch:async()=>new Response(animatedGif())});
+ const reply=await page.pageStep('read',{});
+ const {sandbox,storage,calls}=worker({state:task});
+ await wait();
+ storage.current={id:task.id,tabId:1,phase:'returning',turnFocusAt:Date.now()-60000,reply:plain(reply)};
+ let state='minimized',focused=8;
+ const updates=[];
+ sandbox.chrome.tabs.get=async()=>({url:'https://chatgpt.com/c/'+THREAD,windowId:7,active:true});
+ sandbox.chrome.windows={
+  get:async()=>({id:7,state,focused:focused===7}),
+  getLastFocused:async()=>({id:focused,focused:true}),
+  update:async(id,change)=>{
+   updates.push([id,plain(change)]);
+   if(change.state)state=change.state;
+   if(change.focused)focused=id;
+   if(!staysHidden)document.visibilityState=state==='normal'?'visible':'hidden';
+  },
+ };
+ sandbox.chrome.scripting.executeScript=async({args})=>[{result:await page.pageStep(...args)}];
+ await sandbox.tick();
+ assert.deepEqual(updates,[[7,{state:'normal',focused:true}]]);
+ assert.ok(storage.current.previewWakeAt);
+ assert.equal(routeOf(calls,'/result-asset').length,0);
+ if(staysHidden)storage.current.previewWakeAt-=12000;
+ await sandbox.tick();
+ assert.equal(storage.current,null);
+ assert.equal(viewer.getAttribute('hidden'),'');
+ assert.deepEqual(updates,[[7,{state:'normal',focused:true}],[7,{state:'minimized'}],[8,{focused:true}]]);
+ if(staysHidden){
+  assert.match(routeOf(calls,'/failure')[0].body.message,/窗口仍不可见/);
+  assert.equal(routeOf(calls,'/result-asset').length,0);
+ }else{
+  assert.equal(routeOf(calls,'/result-asset')[0].bytes,animatedGif().length);
+  assert.equal(routeOf(calls,'/result').length,1);
+ }
 });
 
 for(const existing of [{unknownDrafts:true},{attachments:1},{uploading:true}])test('opening never appends input to existing composer content '+JSON.stringify(existing),async()=>{
@@ -529,20 +604,70 @@ test('cancellation clicks only the visible Stop in the current composer',async()
  unrelated.click=()=>assert.fail('another tool must never be stopped');
  const stop=el('button',{'data-testid':'stop-button'});stop.click=()=>clicked++;
  const composer=el('div',{'data-testid':'composer'},[el('div',{id:'prompt-textarea',contenteditable:'true'}),stop]);
+ document.body.appendChild(el('div',{'data-message-author-role':'user'},['owned question']));
  for(const node of [hidden,unrelated,composer])document.body.appendChild(node);
  const sandbox=sandboxOf({document});
  assert.equal((await sandbox.pageStep('inspect',{})).stopping,true);
- assert.equal((await sandbox.pageStep('stop',{})).stopped,true);
+ assert.equal((await sandbox.pageStep('stop',{sentText:'owned question',userBaseline:0})).stopped,true);
  assert.equal(clicked,1);
+});
+
+test('cancelling a task after a manual follow-up preserves the new generation and releases the task',async()=>{
+ const task={id:'cancel-old-turn',text:'question'};
+ const {sandbox,storage,calls}=worker({state:task});
+ await wait();
+ storage.current={...task,tabId:1,phase:'waiting',sentAt:Date.now(),sentText:task.text,
+  submittedConfirmed:true,submittedUserId:'owned'};
+ task.cancelled=true;
+ const document=createDocument(),stop=el('button',{'aria-label':'Stop generating'});
+ let clicks=0;stop.click=()=>clicks++;
+ for(const id of ['owned','manual'])document.body.appendChild(el('div',{'data-message-author-role':'user','data-message-id':id},[task.text]));
+ document.body.appendChild(el('form',{},[el('div',{id:'prompt-textarea',contenteditable:'true'}),stop]));
+ const page=sandboxOf({document});
+ sandbox.chrome.scripting.executeScript=async({args})=>[{result:await page.pageStep(...args)}];
+ await sandbox.tick();
+ assert.equal(clicks,0);
+ assert.equal(storage.current,null);
+ assert.equal(routeOf(calls,'/failure').length,1);
+});
+
+for(const outcome of ['new turn','hydrated text','unmounted turn'])test('cancellation waits for generation ownership: '+outcome,async()=>{
+ const task={id:'cancel-before-render',text:'question'};
+ const {sandbox,storage,calls}=worker({state:task});
+ await wait();
+ storage.current={...task,tabId:1,phase:'waiting',sentAt:Date.now(),sentText:task.text,userBaseline:0,
+  ...(outcome==='unmounted turn'?{submittedConfirmed:true,submittedUserId:'owned'}:{})};
+ task.cancelled=true;
+ const document=createDocument(),stop=el('button',{'aria-label':'Stop generating'});
+ const user=el('div',{'data-message-author-role':'user','data-message-id':'owned'});
+ if(outcome==='hydrated text')document.body.appendChild(user);
+ let clicks=0;stop.click=()=>{clicks++;stop.setAttribute('hidden','');};
+ document.body.appendChild(el('form',{},[el('div',{id:'prompt-textarea',contenteditable:'true'}),stop]));
+ const page=sandboxOf({document});
+ sandbox.chrome.scripting.executeScript=async({args})=>[{result:await page.pageStep(...args)}];
+ await sandbox.tick();
+ assert.equal(clicks,0);
+ assert.equal(routeOf(calls,'/failure').length,0);
+ if(outcome==='unmounted turn')storage.current.cancelWaitAt=Date.now()-11000;
+ else{
+  user.appendChild(task.text);
+  if(outcome==='new turn')document.body.appendChild(user);
+ }
+ await sandbox.tick();
+ assert.equal(clicks,outcome==='unmounted turn'?0:1);
+ assert.equal(storage.current,null);
+ assert.equal(routeOf(calls,'/failure').length,1);
+ if(outcome==='unmounted turn')assert.match(storage.status,/未能确认网页生成已停止/);
 });
 
 test('a nested busy composer is still resolved after Send is replaced by Stop',async()=>{
  const document=createDocument();let clicked=0;
  const stop=el('button',{'aria-label':'停止生成'});stop.click=()=>clicked++;
+ document.body.appendChild(el('div',{'data-message-author-role':'user','data-message-id':'owned'},['question']));
  document.body.appendChild(el('div',{},[el('div',{},[el('div',{role:'textbox',contenteditable:'true'})]),stop]));
  const sandbox=sandboxOf({document});
  assert.equal((await sandbox.pageStep('inspect',{})).stopping,true);
- assert.equal((await sandbox.pageStep('stop',{})).stopped,true);
+ assert.equal((await sandbox.pageStep('stop',{submittedConfirmed:true,submittedUserId:'owned'})).stopped,true);
  assert.equal(clicked,1);
 });
 
@@ -1629,9 +1754,10 @@ test('a page with nothing readable fails once, with a page snapshot attached', a
 });
 
 test('a task cancelled by the bridge is stopped and reported, never submitted', async()=>{
+ const info={submitted:true,stopping:true};
  const {sandbox,storage,calls}=worker({
   state:{id:'abcdef123456',text:'一只猫',threadId:'',cancelled:true,images:[]},
-  results:{inspect:{editor:true,assistants:0,users:0,threadId:'',submitted:false,stopping:false,replyLength:0,images:0,gallery:false,imageLoading:false,replySignature:'0/0/0'},stop:{stopped:true}},
+  results:{inspect:info,stop:{stopped:true}},
  });
  await wait();
  calls.length=0; // Ignore the initial tick acknowledging an unstarted cancelled task.
@@ -1639,6 +1765,10 @@ test('a task cancelled by the bridge is stopped and reported, never submitted', 
   userBaseline:0,sentText:'一只猫',threadId:'',draft:null};
  await sandbox.tick();
  assert.equal(opsOf(calls,'stop').length,1);
+ assert.equal(routeOf(calls,'/failure').length,0);
+ assert.match(storage.status,/等待网页确认停止/);
+ info.stopping=false;
+ await sandbox.tick();
  assert.equal(opsOf(calls,'submit').length,0);
  assert.equal(routeOf(calls,'/failure').length,1);
 });
@@ -2328,6 +2458,69 @@ test('reply root identity reads attributes on the root itself and deduplicates I
  const {document}=splitReplyFixture();
  const info=await sandboxOf({document}).pageStep('inspect',{});
  assert.equal(info.assistantId,'new-assistant');assert.equal(info.userId,'new-user');
+});
+
+for(const withGenerated of [false,true])test('52a9b9e2fa1a: external previews preserve the reply and its generated assets: '+withGenerated,async()=>{
+ const document=createDocument(),task={id:'external-preview',threadId:THREAD,text:'describe my reference'};
+ const generated='blob:https://chatgpt.com/result';
+ document.body.appendChild(el('div',{'data-message-author-role':'user','data-message-id':'user'},[task.text]));
+ const body=el('div',{'data-markdown-copy':'contents'},[
+  el('p',{},['I found this ',el('a',{href:'https://example.com/source'},['reference']),'.']),
+  el('div',{},[img('https://example.com/photo.jpg?signature=private',{width:1210,height:681})]),
+ ]);
+ if(withGenerated){
+  body.appendChild(img('https://example.com/loading.jpg',{width:0,height:0,complete:false}));
+  body.appendChild(el('div',{'data-testid':'generated-image-gallery'},[img(generated)]));
+ }
+ body.appendChild(el('p',{},['Here is the full explanation.']));
+ document.body.appendChild(el('div',{'data-message-author-role':'assistant','data-message-id':'assistant'},[body]));
+ let canvasExports=0;
+ document.createElement=()=>({getContext:()=>({drawImage(){}}),toDataURL(){
+  canvasExports++;throw new DOMException('Tainted canvases may not be exported.','SecurityError');
+ }});
+ const {sandbox,storage,calls}=worker({state:task});await wait();
+ sandbox.document=document;sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
+ sandbox.chrome.scripting.executeScript=async({args:[op,job]})=>[{result:await sandbox.pageStep(op,job)}];
+ const fetch=sandbox.fetch;
+ sandbox.fetch=async(url,options)=>url===generated?new Response(animatedGif()):fetch(url,options);
+ storage.current={...task,tabId:1,phase:'waiting',sentText:task.text,sentAt:Date.now()-10000,baseline:0,userBaseline:0};
+ await sandbox.tick();storage.current.stableAt=Date.now()-5000;
+ await sandbox.tick();
+ assert.equal(routeOf(calls,'/failure').length,0);
+ assert.equal(canvasExports,0);
+ assert.equal(routeOf(calls,'/result-asset').length,Number(withGenerated));
+ assert.deepEqual(routeOf(calls,'/result')[0].body.segments,[
+  {type:'text',text:'I found this reference (https://example.com/source).'},
+  ...(withGenerated?[{type:'image',asset:0,mime:'image/png'}]:[]),
+  {type:'text',text:'Here is the full explanation.'},
+  {type:'text',text:'（网页参考配图可在 ChatGPT 原回复中查看。）'},
+ ]);
+});
+
+test('a tainted generated gallery image reports a recoverable location for the original',async()=>{
+ const document=createDocument();
+ document.body.appendChild(el('div',{'data-message-author-role':'assistant'},[
+  el('div',{'data-testid':'generated-image-gallery'},[img('https://files.oaiusercontent.com/generated.png')]),
+ ]));
+ document.createElement=()=>({getContext:()=>({drawImage(){}}),toDataURL(){
+  throw new DOMException('Tainted canvases may not be exported.','SecurityError');
+ }});
+ const sandbox=sandboxOf({document,fetch:async()=>new Response('',{status:403})});
+ const reply=await sandbox.pageStep('read',{});
+ assert.equal(reply.imageCount,1);
+ assert.match((await sandbox.pageStep('image',{reply})).error,/跨域限制了图片读取，请在原会话下载/);
+});
+
+test('an external image loaded with CORS can still be exported',async()=>{
+ const document=createDocument(),image=img('https://example.com/readable.png');
+ image.attrs.crossorigin='anonymous';
+ document.body.appendChild(el('div',{'data-message-author-role':'assistant'},[image]));
+ document.createElement=()=>({getContext:()=>({drawImage(node){assert.equal(node,image);}}),
+  toDataURL:()=> 'data:image/png;base64,aW1hZ2U='});
+ const sandbox=sandboxOf({document});
+ const reply=await sandbox.pageStep('read',{});
+ assert.equal(reply.imageCount,1);
+ assert.equal((await sandbox.pageStep('image',{reply})).base64,'aW1hZ2U=');
 });
 
 

@@ -4,7 +4,7 @@ const source=['worker-state.js','provider-settings.js','providers/gemini/worker.
 const task={id:'gemini-task',provider:'gemini',mode:'chat',text:'prompt',images:[]};
 const plain=v=>JSON.parse(JSON.stringify(v));
 function worker(current,result,tabs={},windows){
- const storage={current},calls=[];const sandbox={inputs:new Map(),loadInputs:async()=>[],geminiPageStep(){},geminiOriginalImage(){},
+ const storage={current},calls=[];const sandbox={Date,inputs:new Map(),loadInputs:async()=>[],geminiPageStep(){},geminiOriginalImage(){},
   api:async(route,body)=>{calls.push({route,body});return {};},uploadAsset:async(...args)=>{calls.push({upload:args});},
   chrome:{windows,storage:{local:{get:async()=>storage,set:async data=>Object.assign(storage,plain(data))}},
    tabs:{get:async()=>({url:'https://gemini.google.com/app/0123456789abcdef'}),create:async()=>({id:4}),remove:async()=>{},...tabs},
@@ -61,6 +61,23 @@ test('Gemini navigation retains its own timeout before any submission',async()=>
  assert.equal(failure.beforeSubmission,true);
  assert.equal(w.calls.some(c=>c.op==='send'),false);
 });
+test('Gemini reloads during a long answer get separate continuous navigation windows across worker restarts',async t=>{
+ let now=Date.now(),status='complete';
+ t.mock.method(Date,'now',()=>now);
+ const tabs={get:async()=>({url:'https://gemini.google.com/app/0123456789abcdef',status})};
+ const inspect=()=>({owns:true,turnId:'new',busy:true});
+ let w=worker(current({phase:'waiting',sentAt:now-90000,turnId:'new'}),inspect,tabs);
+ await w.step();status='loading';await w.step();
+ const first=w.storage.current.navigationAt;assert.equal(first,now);
+ w=worker(w.storage.current,inspect,tabs);
+ now+=59000;await w.step();assert.equal(w.storage.current.navigationAt,first);
+ status='complete';await w.step();assert.equal(w.storage.current.navigationAt,undefined);
+ status='loading';now+=2000;await w.step();assert.equal(w.storage.current.navigationAt,now);
+ now+=60000;await w.step();
+ const failure=w.calls.find(c=>c.route==='/failure').body;
+ assert.match(failure.message,/页面加载超时/);assert.equal(failure.beforeSubmission,false);
+ assert.equal(w.calls.some(c=>c.op==='send'),false);
+});
 
 test('Gemini keeps its task visible through generation and restores the original tab after the result',async()=>{
  let active=9;const changes=[];
@@ -84,7 +101,7 @@ test('Gemini opens and activates text tasks before rendering can stall in the ba
  const changes=[];
  const w=worker(null,()=>({}),{get:async()=>({active:false,windowId:1}),query:async()=>[{id:9}],update:async id=>changes.push(id)});
  await w.step();assert.deepEqual(changes,[4]);assert.equal(w.storage.current.phase,'opening');assert.equal(w.storage.current.previousResourceTab,9);
- assert.equal(w.calls.find(c=>c.route==='/progress').body.timing.workerRevision,9);
+ assert.equal(w.calls.find(c=>c.route==='/progress').body.timing.workerRevision,10);
 });
 
 for(const userMovesAway of [false,true])test('Gemini focuses a background browser window and respects later user focus: '+userMovesAway,async()=>{

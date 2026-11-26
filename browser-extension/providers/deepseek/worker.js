@@ -1,6 +1,6 @@
 // DeepSeek owns its page workflow; transport, queue and delivery stay shared.
 const deepseekWorker=(()=>{
- const WORKFLOW_REVISION=5;
+ const WORKFLOW_REVISION=6;
  const post=(route,body)=>api(route,{...body,provider:'deepseek'});
  const store=storeCurrent;
  const {activateTask,restoreFocus}=createTaskFocus('DeepSeek');
@@ -8,7 +8,7 @@ const deepseekWorker=(()=>{
  async function page(current,op,extra={}){
   const tab=await chrome.tabs.get(current.tabId);
   if(!tab.url||tab.url==='about:blank'||/^(?:chrome|edge):\/\/newtab/.test(tab.url)){
-   if(current.phase==='opening'&&Date.now()-current.openedAt<60000)return {pageLoading:true};
+   if(op==='inspect'||current.phase==='opening'&&Date.now()-current.openedAt<60000)return {pageLoading:true};
    throw Error('DeepSeek 标签页加载超时');
   }
   if(!tab.url.startsWith('https://chat.deepseek.com/'))throw Error('专用标签页已离开 DeepSeek，请检查登录状态');
@@ -66,8 +66,7 @@ const deepseekWorker=(()=>{
     current.phase=current.images?.length?'attaching':'filling';await store(current,'DeepSeek 网页模型与推理程度已就绪');return;
    }
    const info=await page(current,'inspect');const now=Date.now();
-   // Page navigation and answer generation have independent deadlines.
-   if(info.pageLoading){if(now-(current.sentAt||current.openedAt)>60000)throw Error('DeepSeek 页面加载超时');return;}
+   if(await waitingForPage(current,info.pageLoading,now,'DeepSeek'))return;
    if(info.uploadError)throw Error('DeepSeek 参考图片上传失败；本次未提交');
    if(info.login)throw Error('DeepSeek 网页需要登录，请在专用标签页登录后重试');
    if(current.threadId&&info.threadId&&current.threadId!==info.threadId)throw Error('DeepSeek 会话与任务不一致；已停止');
@@ -128,7 +127,7 @@ const deepseekWorker=(()=>{
      timing:{workerRevision:WORKFLOW_REVISION,sentAt:current.sentAt,observedAt:now,visibility:info.visibility,tabActive:info.tabActive,windowId:info.windowId,busy:info.busy,replyLength:info.replyLength}});
     if(info.busy||!info.completed||info.loading||!info.replyLength&&!info.images){
      current.stableAt=now;current.signature='';
-     if(now-current.sentAt>240000)throw Error('等待 DeepSeek 网页回复超时，未读取到完整内容');
+     checkReplyWait(current,now,'DeepSeek');
      await store(current,'DeepSeek 正在生成回复');return;
     }
     if(current.signature!==info.signature){current.signature=info.signature;current.stableAt=now;await store(current,'正在确认 DeepSeek 回复已完整生成');return;}

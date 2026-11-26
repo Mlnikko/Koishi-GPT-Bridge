@@ -2,6 +2,8 @@ const { test }=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {WebBridge,webFailure,PROTOCOL_VERSION}=require('../../src/adapters/transports/web-bridge.cjs');
+const {createRunner}=require('../../src/app/engines.cjs');
+const {adapters}=require('../helpers/adapters.cjs');
 const {saveAsset}=require('../../src/lib/reply-assets.cjs');
 const {animatedGif}=require('../helpers/media.cjs');
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'web-bridge-test-'));
@@ -82,6 +84,42 @@ test('polling exposes one fixed attempt deadline using the configured collection
  const second=(await(await call('/state')).json()).job;
  assert.equal(second.deadlineAt,first.deadlineAt,'polling must not renew the attempt budget');
  await call('/failure',{id:job.id,message:'结束验收'});await result;
+});
+for(const [wait,budget,expired] of [[30000,300000,false],[270000,300000,true],[310000,300000,true],[20000,20000,true]])
+test('QQ web admission after a Studio job: wait '+wait+', budget '+budget,async t=>{
+ const {b,job,call}=await setup(t);
+ const start=Date.now();let now=start;t.mock.method(Date,'now',()=>now);
+ await call('/state');
+ const studio=b.run({...job,id:'studio'},{timeoutMs:420000});
+ const runner=createRunner({...adapters({web:b}),replyTimeoutMs:budget,
+  getSession:()=>({platform:'qq',timestamp:start}),onProgress(){}});
+ const outcome=runner(job,new AbortController().signal,()=>{}).catch(err=>err);
+ await new Promise(setImmediate);
+ now+=wait;
+ assert.equal((await(await call('/state')).json()).job.id,'studio');
+ b.pending.finish(null,[]);await studio;await new Promise(setImmediate);
+ const offered=(await(await call('/state')).json()).job;
+ if(expired){
+  assert.equal(offered,null);assert.equal((await outcome).code,'reply_expired');
+ }else{
+  assert.equal(offered.id,job.id);assert.equal(offered.deadlineAt,start+budget);
+  now=start+299000;
+  const segments=[{type:'text',text:'完整回复'}];
+  assert.equal((await call('/result',{id:job.id,threadId:id,segments})).status,200);
+  assert.deepEqual(await outcome,segments,'already submitted results survive QQ delivery expiry');
+ }
+});
+test('cancelling a FIFO waiter settles it immediately and keeps the next job behind the active job',async t=>{
+ const {b,job,call}=await setup(t);await call('/state');
+ const active=b.run({...job,id:'studio'});
+ const controller=new AbortController();
+ let failure;
+ const cancelled=b.run({...job,id:'cancelled'},{signal:controller.signal}).catch(err=>{failure=err;});
+ const next=b.run({...job,id:'next'});
+ await new Promise(setImmediate);controller.abort();await new Promise(setImmediate);
+ assert.equal(failure?.code,'cancelled');assert.equal(b.requestInfo().id,'studio');
+ b.pending.finish(null,[]);await active;await cancelled;await new Promise(setImmediate);
+ assert.equal(b.requestInfo().id,'next');b.pending.finish(null,[]);await next;
 });
 test('Work without a skill is explicit and requires the mode-capable extension',async t=>{
  const {b,job,call}=await setup(t);job.mode='work';

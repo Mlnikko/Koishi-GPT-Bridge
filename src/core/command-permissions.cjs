@@ -25,10 +25,10 @@ class CommandPermissions {
   }
   shared(session) { return this.sharedGroups && session.isDirect === false; }
   label(session) { return !this.enabled ? '开放模式' : this.isAdmin(session) ? '开发 / 管理账号' : '普通用户'; }
-  denial(session, name, value) {
+  denial(session, name, value, role = COMMAND_ROLES[name]) {
     if (this.canManage(session)) return;
     const deny = '此操作需要开发 / 管理权限，请联系管理员。';
-    if (COMMAND_ROLES[name] !== 'user') return deny;
+    if (role !== 'user') return deny;
     if (name === '/mode' && value?.trim().split(/\s+/).length > 1) return deny;
     // Match each handler's grammar, including /skill's case-sensitive actions.
     const line = (value || '').split(/\r?\n/)[0];
@@ -43,7 +43,7 @@ class CommandPermissions {
       return '当前为群内共享会话，此操作会影响全群，需要开发 / 管理权限。';
   }
   helpItem(session, item) {
-    if (this.denial(session, item.name)) return;
+    if (this.denial(session, item.name, undefined, item.role)) return;
     if (this.canManage(session)) return item;
     const descriptions = {
       '/status': '当前会话任务进度；带编号查询任务',

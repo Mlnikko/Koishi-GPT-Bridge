@@ -15,6 +15,24 @@ const { createRunner } = require('../../src/app/engines.cjs');
 const { createQQPlatform } = require('../../src/adapters/platforms/qq.cjs');
 const { accessFilter } = require('../../src/app/session-scope.cjs');
 
+test('QQ recognizes a bare self mention only in a group message without other content', () => {
+  const qq = createQQPlatform({ allowedUsers: [] });
+  const at = { type: 'at', attrs: { id: 'bridge' } };
+  const group = { platform: 'qq', isDirect: false, selfId: 'bridge', stripped: { content: '' }, elements: [at] };
+  assert.equal(qq.isBareGroupMention(group), true);
+  for (const variation of [
+    { isDirect: true }, { platform: 'fixture' }, { elements: [] }, { userId: 'bridge' },
+    { elements: [{ type: 'at', attrs: { id: 'other' } }] },
+    { elements: [at, { type: 'at', attrs: { id: 'other' } }] },
+    { elements: [at, { type: 'text', attrs: { content: '你好' } }] },
+    { elements: [at, { type: 'img', attrs: { src: 'test.png' } }] },
+    { elements: [at, { type: 'emoji' }] }, { elements: [at, { type: 'quote' }] },
+    { event: { message: { quote: { content: 'quoted' } } } },
+    { qq: { d: { attachments: [{ content_type: 'audio/mpeg' }] } } },
+    { qq: { d: { author: { bot: true } } } },
+  ]) assert.equal(qq.isBareGroupMention({ ...group, ...variation }), false, JSON.stringify(variation));
+});
+
 // This is deliberately not a fake Telegram implementation. Its wire format,
 // identity and lifetime differ from QQ to prove the application uses the port.
 function fixturePlatform() {

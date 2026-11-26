@@ -70,6 +70,7 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
     ...config,
     allowedUsers: [...new Set(config.allowedUsers.map(user => user.trim()))],
     groupChatShared: config.groupChatShared ?? false,
+    notifyProgress: config.notifyProgress ?? false,
     commandPermissions: config.commandPermissions ?? true,
     adminUsers: ids('adminUsers'),
     groupFriendGroups: ids('groupFriendGroups'),

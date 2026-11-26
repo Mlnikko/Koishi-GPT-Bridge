@@ -87,6 +87,32 @@ test('failed submissions release the group, clear suppresses late replies, and s
   assert.deepEqual(f.memory.get(groupKey(s)).messages, []);
 });
 
+test('replaying management events after restart preserves newer messages, settings and active work', async t => {
+  const f = setup(t, { groupFriendProbability: 0, groupFriendAdmins: ['alice'] });
+  const admin = { stripped: { appel: true } };
+  const events = ['clear', 'off', 'on', 'provider deepseek', 'provider gemini']
+    .map((action, i) => session('cmd-' + i, '/groupfriend ' + action, admin));
+  const key = groupKey(events[0]), cancelled = [];
+  f.group.cancel = value => cancelled.push(value);
+  for (const event of events) assert.ok(await f.handle(event));
+  await f.handle(session('new', '新的群记忆'));
+  assert.equal(cancelled.length, events.length);
+  const epoch = f.memory.get(key).epoch;
+
+  const memory = new GroupMemory(f.memory.root, f.group.config);
+  const group = new GroupFriend(f.group.config, { memory, platforms: f.group.platforms,
+    cancel: value => cancelled.push(value), logger: f.group.logger });
+  for (const event of events.toReversed()) assert.equal(await group.handle(event), undefined);
+  assert.equal(await group.handle(session('stale', '/groupfriend clear', { ...admin, timestamp: Date.now() - 300000 })), undefined);
+  assert.equal(await group.handle(session('', '/groupfriend clear', admin)), undefined);
+  assert.equal(cancelled.length, events.length);
+  const state = memory.get(key);
+  assert.equal(state.epoch, epoch);
+  assert.equal(state.enabled, true);
+  assert.equal(state.provider, 'gemini');
+  assert.deepEqual(state.messages.map(message => message.text), ['新的群记忆']);
+});
+
 test('only allowlisted groups qualify, with account isolation and no private access expansion', t => {
   const f = setup(t), s = session('1', 'hello');
   assert.equal(f.group.accepts(s), true);
