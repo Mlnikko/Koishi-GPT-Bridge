@@ -2,8 +2,8 @@
 const { setTimeout: delay } = require('node:timers/promises');
 const { h } = require('koishi');
 
-const archiveEnd = '2017-01-01';
-const randomPost = 'https://danbooru.donmai.us/posts/random.json?tags=' + encodeURIComponent(`rating:g date:<${archiveEnd}`);
+const randomPost = 'https://danbooru.donmai.us/posts/random.json?tags=-rating:e';
+const allowedRatings = new Set(['g', 's', 'q']);
 const userAgent = 'Koishi-GPT-Bridge (https://github.com/Mlnikko/Koishi-GPT-Bridge)';
 const mediaUrl = /^https:\/\/cdn\.donmai\.us\/(?:original|sample)\/[\w/-]+\.(?:jpe?g|png)$/i;
 const maxImageBytes = 5_000_000;
@@ -66,7 +66,7 @@ async function fetchArtwork() {
   const deadline = performance.now() + 15000;
   for (let attempt = 0; attempt < 3; attempt++) {
     const art = await request(randomPost, deadline, response => response.json());
-    if (art?.rating !== 'g' || !Number.isSafeInteger(art.id) || !(Date.parse(art.created_at) < Date.parse(archiveEnd))
+    if (!allowedRatings.has(art?.rating) || !Number.isSafeInteger(art.id)
       || art.is_deleted || art.is_banned || art.is_pending || /(?:^|\s)ai[-_](?:generated|assisted)(?:\s|$)/i.test(art.tag_string || '')) continue;
     const url = [art.large_file_url, art.file_url].find(value => typeof value === 'string' && mediaUrl.test(value));
     if (!url) continue;
@@ -77,7 +77,7 @@ async function fetchArtwork() {
     const caption = [artist && `画师 ${artist}`, originalCredit(art), `Danbooru 图号 ${art.id}`].filter(Boolean).join(' · ');
     return { ...image, caption };
   }
-  throw Error('图库未返回可发送的全年龄向插画');
+  throw Error('图库未返回符合抽取条件的插画');
 }
 
 async function sendStandaloneImage(session, bytes, mime) {

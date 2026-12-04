@@ -58,7 +58,7 @@
 | `/task retry [编号]` | 取回已保存结果，不重新生成 |
 | `/skill`、`/preset` | 技能与本地角色预设 |
 | `/coser` | Coser 盲盒。随机抽取已有 ACGN 角色，生成写实 Cosplay 图并附作品出处。每天不限次数 |
-| `/anime` | 从 Danbooru 早期存档随机抽一张全年龄向二次元插画，附画师信息 |
+| `/anime` | 从 Danbooru 历年收录的 G、S、Q 级二次元插画中随机抽一张，附画师信息 |
 | `/notify [on或off]` | 过程通知默认关闭，`/notify on` 开启简短提醒 |
 | `/admin` | 管理账号的网页后台、具体模型与推理设置 |
 | `/groupfriend` | 已配置群的群友状态与管理 |

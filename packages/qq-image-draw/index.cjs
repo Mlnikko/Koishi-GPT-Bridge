@@ -13,7 +13,7 @@ exports.Config = Schema.object({
   groupChat: Schema.boolean().default(false).description('独立运行时允许群成员 @ 机器人抽图。'),
   dataDir: Schema.string().pattern(/\S/).description('Coser 的 Wiki 角色名录缓存目录。留空时跟随主桥的数据目录。'),
   enableCoser: Schema.boolean().default(true).description('连接 ChatGPT Bridge 时启用「Coser 盲盒」按钮和 /coser 命令。'),
-  enableAnime: Schema.boolean().default(true).description('启用 /anime 命令，抽取已有的全年龄向插画。连接主桥时也显示「随机二次元图」按钮。'),
+  enableAnime: Schema.boolean().default(true).description('启用 /anime 命令，抽取 G、S、Q 级插画。连接主桥时也显示「随机二次元图」按钮。'),
   coserWorks: Schema.array(Schema.object({
     work: Schema.string().pattern(/^[^\r\n]*\S[^\r\n]*$/u).required().description('作品名'),
     characters: Schema.string().description('手动指定角色，用顿号或逗号分隔。内置作品和支持 Wiki 的作品可留空。'),
@@ -48,7 +48,7 @@ exports.apply = (ctx, config = {}) => {
     }
     if (config.enableAnime !== false) {
       scope.on('dispose', bridge.registerImageCommand({
-        name: '/anime', label: '随机二次元图', description: '从 Danbooru 随机抽取一张全年龄向插画，附画师信息',
+        name: '/anime', label: '随机二次元图', description: '从 Danbooru 随机抽取一张 G、S、Q 级插画，附画师信息',
         buttonId: 'bridge_daily_anime', accepts, run: session => drawAnime(session, logger, bridge.sendCommandImage),
       }));
     }

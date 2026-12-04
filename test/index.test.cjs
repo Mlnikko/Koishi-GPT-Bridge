@@ -1179,7 +1179,7 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   const allHelp = await dispatch(app, direct, '/help all');
   assert.match(allHelp, /命令权限：普通用户/);
   assert.match(allHelp, /\/coser.*每天不限次数/);
-  assert.match(allHelp, /\/anime.*全年龄向插画/);
+  assert.match(allHelp, /\/anime.*G、S、Q 级插画/);
 
   const group = Object.assign(session({ isDirect: false, channelId: 'friends', userId: 'manager', messageId: 'group-help',
     elements: [{ type: 'text', attrs: { content: '/help' } }], stripped: { appel: true } }), { bot, seq: 2 });
@@ -1232,7 +1232,7 @@ test('/anime uploads bytes before sending credits for direct commands and group 
   const url = 'https://cdn.donmai.us/original/00/00/art.png';
   const bytes = visionPng();
   const request = t.mock.method(globalThis, 'fetch', async input => input === url ? new Response(bytes) : Response.json({
-    id: 100, rating: 'g', created_at: '2015-01-01T00:00:00Z', file_url: url, tag_string_artist: 'Artist',
+    id: 100, rating: 'q', created_at: '2015-01-01T00:00:00Z', file_url: url, tag_string_artist: 'Artist',
     source: 'https://x.com/artist/status/123',
   }));
   assert.equal(await slash(app, '/anime', { userId: 'outsider' }), undefined);

@@ -17,7 +17,7 @@ plugins:
 
 ## 随机二次元图
 
-QQ 私聊发 `/anime`，群聊先 @ 机器人再发 `/anime`。与本仓库新版主桥一起启用时，也可以点帮助菜单里的「随机二次元图」。从 Danbooru 2017 年前收录的全年龄向插画中随机取图，并排除标有 AI 生成或 AI 辅助的作品。QQ 确认发图后，机器人另发图号、可用的画师信息及 Pixiv 作品编号或 X 帖文编号。[图库 API](https://danbooru.donmai.us/wiki_pages/help:api)
+QQ 私聊发 `/anime`，群聊先 @ 机器人再发 `/anime`。与本仓库新版主桥一起启用时，也可以点帮助菜单里的「随机二次元图」。从 Danbooru 历年收录的 G（General）、S（Sensitive）、Q（Questionable）级插画中随机取图，并排除标有 AI 生成或 AI 辅助的作品。QQ 确认发图后，机器人另发图号、可用的画师信息及 Pixiv 作品编号或 X 帖文编号。[图库 API](https://danbooru.donmai.us/wiki_pages/help:api)
 
 插件单独运行即可抽图，无需配置 API 密钥或浏览器扩展。在插件设置中将 `enableAnime` 设为 `false` 可关闭该命令和按钮。
 

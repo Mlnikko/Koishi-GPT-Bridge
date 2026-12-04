@@ -16,7 +16,7 @@
 | `/skill [名称或操作]` | 查看、选择已安装技能 |
 | `/preset [名称或操作]` | 查看、选择本地模型预设 |
 | `/coser` | Coser 盲盒。搭配主桥生成写实 Cosplay 图并附角色出处，每天不限次数 |
-| `/anime` | 从 Danbooru 早期存档随机抽一张全年龄向二次元插画，附画师信息 |
+| `/anime` | 从 Danbooru 历年收录的 G、S、Q 级二次元插画中随机抽一张，附画师信息 |
 | `/notify [on或off]` | 查看或开关当前聊天的个人过程通知，默认关闭 |
 | `/admin` | 开发/管理账号的后台、模型与推理设置 |
 | `/groupfriend [操作]` | 已配置群的群友状态与管理 |
@@ -33,7 +33,7 @@
 
 ## 随机二次元图
 
-启用 `qq-image-draw` 后，私聊发 `/anime`，群聊先 @ 机器人。与新版主桥一起启用时可点帮助菜单的「随机二次元图」。从 Danbooru 2017 年前收录的全年龄向插画中随机取图，并排除带有 AI 标签的作品。QQ 确认发图后会另发图号、可用的画师信息及 Pixiv 作品编号或 X 帖文编号。[图库 API](https://danbooru.donmai.us/wiki_pages/help:api)
+启用 `qq-image-draw` 后，私聊发 `/anime`，群聊先 @ 机器人。与新版主桥一起启用时可点帮助菜单的「随机二次元图」。从 Danbooru 历年收录的 G（General）、S（Sensitive）、Q（Questionable）级插画中随机取图，并排除标有 AI 生成或 AI 辅助的作品。QQ 确认发图后会另发图号、可用的画师信息及 Pixiv 作品编号或 X 帖文编号。[图库 API](https://danbooru.donmai.us/wiki_pages/help:api)
 
 无需连接模型或网页扩展。`qq-image-draw` 中的 `enableAnime: false` 会关闭命令和按钮。
 

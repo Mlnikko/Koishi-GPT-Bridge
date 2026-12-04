@@ -52,9 +52,9 @@ test('standalone /anime retries interrupted requests and returns images only in 
       if (++imageRequests === 1) return new Response(null, { status: 503 });
       return new Response(png);
     }
-    assert.equal(new URL(url).searchParams.get('tags'), 'rating:g date:<2017-01-01');
+    assert.equal(new URL(url).searchParams.get('tags'), '-rating:e');
     if (++metadataRequests === 1) throw new TypeError('fetch failed', { cause: Object.assign(Error('connection reset'), { code: 'ECONNRESET' }) });
-    return Response.json({ id: 100, rating: 'g', created_at: '2015-01-01T00:00:00Z',
+    return Response.json({ id: 100, rating: 's', created_at: '2026-01-01T00:00:00Z',
       file_url: imageUrl, tag_string_artist: '插画师', pixiv_id: 1234567 });
   });
   await send('outsider', '/anime');
@@ -75,11 +75,11 @@ test('standalone /anime retries interrupted requests and returns images only in 
   }
 });
 
-test('/anime skips recent, AI-tagged and foreign media before reporting an unavailable gallery', async t => {
+test('/anime skips explicit, AI-tagged and foreign media before reporting an unavailable gallery', async t => {
   const { send, sent } = await setup(t, { allowedUsers: ['alice'] });
   const request = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 429 }));
   const art = { id: 100, rating: 'g', created_at: '2015-01-01T00:00:00Z', file_url: 'https://cdn.donmai.us/original/art.png' };
-  request.mock.mockImplementationOnce(async () => Response.json({ ...art, created_at: '2024-01-01T00:00:00Z' }), 0);
+  request.mock.mockImplementationOnce(async () => Response.json({ ...art, rating: 'e' }), 0);
   request.mock.mockImplementationOnce(async () => Response.json({ ...art, tag_string: 'ai-assisted' }), 1);
   request.mock.mockImplementationOnce(async () => Response.json({ ...art, file_url: 'https://example.test/art.png' }), 2);
   await send('alice', '/anime');
