@@ -1,6 +1,6 @@
 # 项目架构
 
-仓库包含三个可独立安装和启停的 Koishi 插件。主桥接由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊消费生成图片事件，QQ 趣味抽图通过可选的桥接服务生成冻梨卡图和 Coser 照片。站点生图工作台（Studio）仍由主桥接装配。按改动查找源码和测试见[扩展开发](extending.md)。
+仓库包含三个可独立安装和启停的 Koishi 插件。主桥接由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊消费生成图片事件。QQ 趣味抽图可独立获取图库插画，也可通过桥接服务生成 Coser 照片。站点生图工作台（Studio）由主桥接装配。按改动查找源码和测试见[扩展开发](extending.md)。
 
 ## 运行关系
 
@@ -8,8 +8,8 @@
 flowchart TD
   QQ["QQ 消息或按钮"] --> A["平台适配器、命令与 bot.cjs"]
   A -->|生成请求| Q["JobQueue：任务落盘与串行执行"]
-  QQ -->|/pear 或 /coser| P["QQ 趣味抽图"]
-  P -->|独立运行时的 /pear| T["文字卡片"]
+  QQ -->|/anime 或 /coser| P["QQ 趣味抽图"]
+  P -->|/anime| I["图库插画与来源"]
   P -->|chatgptBridge.submitImage| Q
   Q --> R["执行器与供应商注册表"]
   R -->|本地任务| L["LM Studio HTTP"]
@@ -109,15 +109,15 @@ test/                          契约、行为回归、跨模块集成
 - **群友回复**使用群记忆快照和独立的上下文预算，复用 QQ 队列。发送前会核对记忆版本（epoch），确认送达后才逐段写回。采集范围、随机触发和管理员设置见[群友模式](group-friend.md)。
 - **命令权限**由 `core/command-permissions.cjs` 定义。注册表在执行命令前检查角色及参数，并据此生成可见帮助。共享群会话的变更与群友管理分别检查相应权限，详见[命令权限](command-permissions.md)。
 
-## 抽卡与桥接服务
+## QQ 趣味抽图与桥接服务
 
 | 变更点 | 当前实现 |
 | --- | --- |
-| 独立抽取 | `packages/qq-image-draw/index.cjs` 在 QQ 中处理 `/pear`。`packages/qq-image-draw/daily-pear.cjs` 按北京时间日期和发送人的 `session.userId` 原子保存卡片，独立运行时直接返回卡名、稀有度和概率。 |
-| 接入生图 | 主桥接提供 `ctx.chatgptBridge`。QQ 趣味抽图调用 `registerImageCommand()` 注册命令、帮助及 QQ 按钮，卸载时撤销注册。它通过 `findImageJob(key)` 找回已入队任务，或用 `submitImage(session, { key, prompt, caption })` 创建个人 ChatGPT 任务并补记编号。 |
+| 图库抽取 | `packages/qq-image-draw/anime.cjs` 为 `/anime` 选择并读取图库插画。QQ 确认收到图片后，机器人发送来源。 |
+| 接入主桥 | QQ 趣味抽图调用 `ctx.chatgptBridge.registerImageCommand()` 注册命令和 QQ 按钮，调用 `sendCommandImage()` 回复图库原生图片。Coser 用 `findImageJob(key)` 查找已入队任务，并通过 `submitImage()` 提交新任务。 |
 | Coser 盲盒 | `packages/qq-image-draw/coser.cjs` 先从配置或内置作品池里抽作品，再抽角色和构图并提交个人生图任务。作品出处和角色名随图注写入任务，重发时一起取回。它按 QQ 消息或交互编号去重。每次新操作独立抽取。 |
-| 选图与恢复 | `core/queue.cjs` 的 `jobOutput()` 在正常完成与重启读取结果收据时都只选第一张图，纯文字按生图失败处理。队列也识别单张卡片的已确认游标。 |
-| 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送原生图片，再将 `imageCaption` 作为文字回复。每段单独记录回执。每日冻梨再次抽取时，插件通过服务的 `currentJob(session, id)` 检查原聊天的任务并用 `retry(session, id)` 取回卡图。主桥接也识别旧任务的 `dailyPear` 标记，可在停用抽卡插件后继续处理已有任务的 `/task retry`。 |
+| 选图与恢复 | `core/queue.cjs` 的 `jobOutput()` 在 Coser 任务正常完成或重启恢复时取第一张图。纯文字结果按生图失败处理。 |
+| 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送 Coser 图片，再发送作品出处。两段分别记录回执，`/task retry` 从未确认的片段继续发。 |
 
 ## 兼容边界
 

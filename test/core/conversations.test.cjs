@@ -46,7 +46,7 @@ test('legacy duplicate IDs preserve scoped histories, selection, hidden topics a
   const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, 'sessions.json'), id = '1234abcd', chat = 'qq:room';
   const original = JSON.stringify({ version: 2, current: { '["alice","qq:room"]': id, '["bob","qq:room"]': id },
-    items: [['alice', 'first'], ['bob', 'other'], ['alice', 'selected']].map(([owner, name]) => ({ id, owner, chat, name })) });
+    items: [['alice', 'first'], ['bob', 'other'], ['alice', 'selected']].map(([owner, name]) => ({ id, owner, chat, name, imagePrompt: '海报' })) });
   fs.writeFileSync(file, original);
   const c = new Conversations(file), [first, selected] = c.list('alice', chat), other = c.current('bob', chat);
   assert.equal(c.current('alice', chat), selected);
@@ -56,7 +56,6 @@ test('legacy duplicate IDs preserve scoped histories, selection, hidden topics a
   assert.equal(fs.readFileSync(file, 'utf8'), original);
   c.rename(id, 'bob', chat, 'bob renamed');
   c.setMode(other, 'local', 'model');
-  c.setImagePrompt(id, 'alice', chat, '海报');
   c.select(first.id, 'alice', chat);
   c.close(id, 'alice', chat);
   assert.equal(fs.readFileSync(c.backupFile, 'utf8'), original);
@@ -66,7 +65,8 @@ test('legacy duplicate IDs preserve scoped histories, selection, hidden topics a
   assert.equal(recovered.current('bob', chat).name, 'bob renamed');
   assert.equal(recovered.current('bob', chat).mode, 'local');
   assert.equal(recovered.current('bob', chat).imagePrompt, undefined);
-  assert.equal(selected.imagePrompt, '海报');
+  assert.equal(selected.imagePrompt, undefined);
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).items.every(item => !Object.hasOwn(item, 'imagePrompt')));
 });
 
 test('new topics preserve existing conversations and require explicit closure at the session limit', () => {

@@ -1,16 +1,16 @@
 {
   "name": "koishi-plugin-qq-image-draw",
   "version": "0.4.1",
-  "description": "QQ 趣味抽图，包含每日冻梨和 Coser 盲盒，支持配置 Cosplay 作品和角色池。",
+  "description": "QQ 趣味抽图，包含 Coser 盲盒和随机二次元插画。",
   "main": "index.cjs",
-  "files": ["index.cjs", "daily-pear.cjs", "coser.cjs", "wiki-rosters.cjs", "state.cjs"],
+  "files": ["index.cjs", "coser.cjs", "anime.cjs", "qq-request.cjs", "wiki-rosters.cjs", "state.cjs"],
   "keywords": ["koishi", "qq", "gacha", "cosplay"],
   "author": "Mlnikko",
   "license": "MIT",
   "peerDependencies": { "koishi": "^4.18.0" },
   "engines": { "node": ">=20" },
   "koishi": {
-    "description": { "zh": "QQ 趣味抽图。连接 ChatGPT Bridge 后生成每日冻梨卡图，以及附作品出处的 ACGN 角色写实 Cosplay 照片。" },
+    "description": { "zh": "QQ 趣味抽图。从 Danbooru 的早期存档抽取全年龄向插画。连接 ChatGPT Bridge 后可生成 ACGN 角色写实 Cosplay 照片。" },
     "service": { "optional": ["chatgptBridge"] }
   }
 }

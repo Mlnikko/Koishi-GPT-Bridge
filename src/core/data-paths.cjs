@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const DATA_NAME = 'codex-image-local';
-const STATE_ENTRIES = ['web-bridge-token', 'conversations.json', 'preferences.json', 'jobs', 'lmstudio', 'presets', 'skills', 'prompts', 'group-memory'];
+const STATE_ENTRIES = ['web-bridge-token', 'conversations.json', 'preferences.json', 'jobs', 'lmstudio', 'presets', 'skills', 'group-memory'];
 
 function hasState(root) {
   return STATE_ENTRIES.some(entry => {

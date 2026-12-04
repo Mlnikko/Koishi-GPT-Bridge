@@ -6,7 +6,7 @@ const { CommandPermissions, COMMAND_ROLES } = require('../core/command-permissio
 const { COMMAND_CATALOG, HELP_SECTIONS, ROOT_ORDER, DAILY_COMMANDS } = require('./catalog.cjs');
 
 const rootOf = item => item.path.split(' ')[0];
-const rootOrder = item => item.buttonId ? ROOT_ORDER.indexOf('/draw') + 0.5 : ROOT_ORDER.indexOf(rootOf(item));
+const rootOrder = item => item.buttonId ? ROOT_ORDER.indexOf('/preset') + 0.5 : ROOT_ORDER.indexOf(rootOf(item));
 const dailyRoutes = (items, mode) => items.filter(item => DAILY_COMMANDS[mode].includes(rootOf(item)) || item.section === 'group');
 const displayDefinition = item => {
   const definition = (item.helpDefinition || item.definition).replace(/:string|:text/g, '');
@@ -100,7 +100,7 @@ class CommandRegistry {
       return textMessage(header + section.label + '命令：\n'
         + (selected.map(item => displayDefinition(item) + '：' + item.description).join('\n') || '此处没有当前账号可用的操作。')
         + (section.id === 'admin' && this.permissions.canManage(session)
-          ? '\n公共资源维护：/preset 或 /prompt 的 create/edit 名称 后换行填写正文，delete 名称 删除。' : ''));
+          ? '\n公共预设维护：/preset create 或 edit 名称 后换行填写正文，/preset delete 名称 删除。' : ''));
     }
     if (all) return textMessage(header + HELP_SECTIONS.map(section => {
       const content = this.summaries(items.filter(item => item.section === section.id));

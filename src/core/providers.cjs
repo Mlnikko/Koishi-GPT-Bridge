@@ -37,8 +37,6 @@ class Providers {
   }
   forTask(job) {
     const adapter = this.forRecord(job), capabilities = adapter.capabilities || {};
-    // Image templates expand to ordinary text. Whether a website can fulfil
-    // a generation request is answered by the website, not an admission gate.
     const needs = [
       [(job.input || []).some(item => item.type === 'image'), 'images', '图片输入'],
       [job.reasoningEffort, 'reasoning', '推理程度选择'],

@@ -1,5 +1,7 @@
 'use strict';
 const { normalizeWebProvider } = require('./web-providers.cjs');
+const { presetSelectionName } = require('./presets.cjs');
+const os = require('node:os');
 const path = require('node:path');
 
 // Validate the whole configuration before opening files, sockets or timers.
@@ -48,10 +50,14 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
     || lmStudioUrl.username || lmStudioUrl.password || lmStudioUrl.search || lmStudioUrl.hash
     || lmStudioUrl.pathname.replace(/\/$/, '') !== '/v1')
     throw Error('lmStudioBaseUrl 必须使用本机回环地址和 /v1 路径，例如 http://127.0.0.1:1234/v1');
-  for (const key of ['lmStudioModel', 'lmStudioApiKey']) {
+  for (const key of ['lmStudioModel', 'lmStudioApiKey', 'lmStudioDefaultPreset']) {
     if (config[key] != null && (typeof config[key] !== 'string' || /[\r\n]/.test(config[key])))
       throw Error(`${key} 必须是单行字符串`);
   }
+  if (config.lmStudioPresetsDir != null && (typeof config.lmStudioPresetsDir !== 'string' || /[\x00\r\n]/.test(config.lmStudioPresetsDir)))
+    throw Error('lmStudioPresetsDir 必须是单行路径');
+  const presetsDir = config.lmStudioPresetsDir?.trim();
+  const defaultPreset = config.lmStudioDefaultPreset?.trim();
   const maxInputImages = integer('maxInputImages', 2, 1, 10);
   const maxInputBytes = integer('maxInputBytes', 10 * 1024 * 1024);
   const sendTimeoutMs = integer('sendTimeoutMs', 20000, 1, 2147483647);
@@ -93,6 +99,10 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
     lmStudioBaseUrl: lmStudioUrl.href.replace(/\/$/, ''),
     lmStudioModel: config.lmStudioModel?.trim() || '',
     lmStudioApiKey: config.lmStudioApiKey?.trim() || '',
+    lmStudioDefaultPreset: defaultPreset ? presetSelectionName(defaultPreset) : undefined,
+    lmStudioPresetsDir: presetsDir
+      ? /^~[\\/]/.test(presetsDir) ? path.resolve(os.homedir(), presetsDir.slice(2)) : path.resolve(baseDir, presetsDir)
+      : undefined,
     lmStudioMaxTokens: integer('lmStudioMaxTokens', 2048, 1, 32768),
     lmStudioHistoryTurns: integer('lmStudioHistoryTurns', 20, 1, 100),
     lmStudioHistoryChars: integer('lmStudioHistoryChars', 12000, 1500, 256000),

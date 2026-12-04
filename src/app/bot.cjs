@@ -6,7 +6,6 @@ const { Delivery } = require('./delivery.cjs');
 const { JobQueue } = require('../core/queue.cjs');
 const { submissionText, imagesOf } = require('../core/message.cjs');
 const { skillContext } = require('../core/skills.cjs');
-const { MAX_PROMPT_CHARS } = require('../core/image-prompts.cjs');
 const { modeOf, contextOf, modeLabel, normalizeMode } = require('../core/modes.cjs');
 const { providerContextOf } = require('../core/providers.cjs');
 const { reasoningLabel } = require('../core/reasoning.cjs');
@@ -69,7 +68,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     else if (j.status === 'failed') {
       await acknowledgements.get(j.id);
       try {
-        const heading = isImageJob(j) ? `${imageJobCaption(root, j)}\n卡图生成失败（任务 ${j.id}）` : `任务 ${j.id} 失败`;
+        const heading = isImageJob(j) ? `${imageJobCaption(j)}\n图片生成失败（任务 ${j.id}）` : `任务 ${j.id} 失败`;
         await send(session, textMessage(`${heading}：${safeReason(j.error)}`));
         j.feedbackDelivery = 'sent';
       }
@@ -96,7 +95,6 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     + (j.preset ? `\n本地预设：${j.preset.name}（版本 ${j.preset.revision.slice(0, 8)}）` : '')
     + (j.skill ? (j.backend === 'lmstudio' ? `\n技能：${j.skill.name}（版本 ${j.skill.revision.slice(0, 8)}）`
       : `\n网页技能：@${j.skill.name}`) : '')
-    + (j.imagePrompt ? `\n图片模板：${j.imagePrompt.name}（版本 ${j.imagePrompt.revision.slice(0, 8)}）` : '')
     + (j.reasoningEffort ? `\n推理程度：${reasoningLabel(j.reasoningEffort, modeOf(j))}` : '')
     + (j.webModel ? `\n网页模型：${j.webModel}` : '')
     + (imagesIn(j).length ? `\n参考图片：${imagesIn(j).length} 张` : '')
@@ -106,17 +104,16 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
   const delivery = new Delivery({ platforms, save: job => q.save(job), status, maxChars: maxTextChars,
     maxTotal: maxReplyChars, sendTimeoutMs, mediaSendTimeoutMs });
   const deliver = (job, session) => delivery.deliver(job, session, {
-    beforeSend: acknowledgements.get(job.id), imageCaption: imageJobCaption(root, job),
+    beforeSend: acknowledgements.get(job.id), imageCaption: imageJobCaption(job),
   });
   // 普通消息按原顺序转发；引用回复先附上有明确边界的引用内容，图片依次作为附件。
-  async function forward(session, imagePrompt) {
+  async function forward(session) {
     let segments;
-    try { segments = imagePrompt ? [{ type: 'text', text: imagePrompt.text }] : platforms.forSession(session).read(session); }
+    try { segments = platforms.forSession(session).read(session); }
     catch (err) { return textMessage(safeReason(err.message)); }
     if (!segments.length) return;
     const text = submissionText(segments);
-    const inputLimit = imagePrompt ? MAX_PROMPT_CHARS : maxTextChars;
-    if (text.length > inputLimit) return `文字最多 ${inputLimit} 字，请缩短后重新发送。`;
+    if (text.length > maxTextChars) return `文字最多 ${maxTextChars} 字，请缩短后重新发送。`;
     const sources = imagesOf(segments);
     if (sources.length > maxInputImages) return `一次最多发送 ${maxInputImages} 张图片，请减少后重新发送。`;
     // 默认就有一个持续会话：第一次发消息时自动建出来，之后所有消息都留在同一个
@@ -128,7 +125,6 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     const mode = modeOf(chat), settings = structuredClone(providerContextOf(chat));
     let provider;
     try { provider = providers.forRecord(chat); } catch (err) { return textMessage(safeReason(err.message)); }
-    if (imagePrompt && mode === 'local') return '图片模板通过网页后台提交，请先发送 /mode 聊天，再用 /draw 角色名。';
     let duplicate;
     try { duplicate = q.duplicate(owner(session), conversation(session), session.messageId); }
     catch (err) { return textMessage(safeReason(err.message)); }
@@ -139,7 +135,8 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     preparing.add(chat);
     let staging;
     try {
-      const preset = mode === 'local' && settings.preset ? presets.read(settings.preset) : undefined;
+      const presetName = mode === 'local' ? chats.localPreset(chat) : undefined;
+      const preset = presetName ? presets.read(presetName) : undefined;
       const skill = mode !== 'chat' && settings.skill ? skills.read(settings.skill) : undefined;
       const system = [preset?.prompt, skillContext(skill)].filter(Boolean).join('\n\n');
       if (mode === 'local' && system.length + text.length > config.lmStudioHistoryChars)
@@ -154,13 +151,13 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
       if (!chats.get(chat.id, owner(session), conversation(session))) throw Error('会话已关闭，请重新发送消息');
       if (modeOf(chat) !== mode) throw Error('会话模式已变化，请重新发送消息');
       if (providers.forRecord(chat).id !== provider.id) throw Error('会话供应商已变化，请重新发送消息');
-      providers.forTask({ mode, provider: provider.id, input: prepared, skill, preset, imagePrompt,
+      providers.forTask({ mode, provider: provider.id, input: prepared, skill, preset,
         webModel: mode === 'chat' ? settings.webModel : undefined,
         reasoningEffort: mode === 'local' ? undefined : settings.reasoningEffort });
       const { job, duplicate: again } = q.enqueue({ owner: owner(session), conversation: conversation(session),
         messageId: session.messageId, sessionId: chat.id, mode, provider: provider.id, reasoningEffort: mode === 'local' ? undefined : settings.reasoningEffort,
         webModel: mode === 'chat' ? settings.webModel : undefined,
-        backend: mode === 'local' ? 'lmstudio' : undefined, model: settings.model, preset, skill, imagePrompt, segments: prepared });
+        backend: mode === 'local' ? 'lmstudio' : undefined, model: settings.model, preset, skill, segments: prepared });
       if (again) return notifications(session) ? status(job) : undefined;
       sessions.set(job.id, session);
       if (notifications(session)) {
@@ -249,7 +246,10 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     if (id) return job ? status(job) : '未找到你的任务';
     const chat = currentChat(session) || { contexts: { chat: { provider: config.defaultWebProvider } } }, mode = modeOf(chat), settings = providerContextOf(chat);
     let connection;
-    try { connection = await providers.forRecord(chat).status(settings); }
+    try {
+      connection = await providers.forRecord(chat).status(
+        mode === 'local' ? { ...settings, preset: chats.localPreset(chat) } : settings);
+    }
     catch (err) { connection = safeReason(err.message); }
     return textMessage('当前模式：' + modeLabel(chat) + '\n' + connection
       + (mode === 'chat' ? '' : '\n当前技能：' + (settings.skill || '未启用')))
@@ -276,7 +276,8 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     await send(s, `任务 ${j.id} 仍在处理。`).catch(() => {});
   }
   return {
-    forward, forwardGroup, findImageJob, submitImage, busy, status, owner, userOwner, currentChat, ensureChat, currentJob, notifications, connectionStatus, taskStatus, switchMode, logs, notifyProgress,
+    forward, forwardGroup, findImageJob, submitImage,
+    busy, owner, userOwner, currentChat, ensureChat, currentJob, connectionStatus, taskStatus, switchMode, logs, notifyProgress,
     cancelGroup(key) {
       for (const job of q.pendingJobs) {
         if (job.groupFriend?.key !== key) continue;
@@ -284,7 +285,6 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
         if (job.status === 'cancelled') { sessions.delete(job.id); groupFriend.finished(job.groupFriend); }
       }
     },
-    duplicateMessage: session => q.duplicate(owner(session), conversation(session), session.messageId),
     models: session => providers.forRecord({ mode: 'local', contexts: currentChat(session)?.contexts }).models(),
     stop(session, id) {
       const job = currentJob(session, id);

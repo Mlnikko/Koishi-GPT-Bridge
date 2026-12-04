@@ -5,19 +5,19 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createQQPlatform } = require('../../src/adapters/platforms/qq.cjs');
-const { PEAR_ODDS } = require('../../packages/qq-image-draw/daily-pear.cjs');
 
 const qq = () => createQQPlatform({ allowedUsers: ['*'] });
-const buttonId = 'bridge_daily_pear';
+const buttonId = 'bridge_daily_coser';
+const label = 'Coser 盲盒';
 const menu = { mode: '聊天', role: '群成员', sections: [],
-  actions: [{ name: '/pear', label: '每日冻梨', buttonId, hint: '每人每天一抽\n' + PEAR_ODDS }] };
+  actions: [{ name: '/coser', label, buttonId }] };
 
-test('每日冻梨 appears as a button for group callbacks or command input', async () => {
+test('Coser appears as a button for group callbacks or command input', async () => {
   const platform = qq();
   for (const [isDirect, intents, action] of [
     [false, 1 << 26, { type: 1, data: buttonId }],
-    [false, 0, { type: 2, data: '/pear', enter: false }],
-    [true, 1 << 26, { type: 2, data: '/pear', enter: true }],
+    [false, 0, { type: 2, data: '/coser', enter: false }],
+    [true, 1 << 26, { type: 2, data: '/coser', enter: true }],
   ]) {
     let sent;
     const capture = async (_, body) => { sent = body; return { id: 'reply' }; };
@@ -25,10 +25,9 @@ test('每日冻梨 appears as a button for group callbacks or command input', as
       bot: { config: { intents }, internal: { sendMessage: capture, sendPrivateMessage: capture } } };
     assert.ok(await platform.sendHelpMenu(session, menu));
     const content = sent.markdown.content;
-    assert.doesNotMatch(content, /每日冻梨|每人每天一抽/);
-    assert.equal(content.includes(PEAR_ODDS), false);
+    assert.equal(content.includes(label), false);
     const [button] = sent.keyboard.content.rows.at(-1).buttons;
-    assert.deepEqual(button, { id: buttonId, render_data: { label: '每日冻梨', visited_label: '每日冻梨', style: 1 },
+    assert.deepEqual(button, { id: buttonId, render_data: { label, visited_label: label, style: 1 },
       action: { ...action, permission: { type: 2 } } });
     await platform.sendHelpMenu(session, { ...menu, actions: [] });
     assert.equal(sent.markdown.content, content);
@@ -84,7 +83,7 @@ test('group draw silently acknowledges the button and routes a later failure tex
     ['ack', 'interaction', { code: 0 }],
     ['draw', 'clicker'],
   ]);
-  await platform.send(session, '卡图生成失败', 1000);
+  await platform.send(session, '图片生成失败', 1000);
   const [passive, content] = events[2][1];
   assert.equal(passive.type, 'passive');
   assert.deepEqual(passive.attrs, { eventId: 'event', seq: 1 });
@@ -115,7 +114,7 @@ function drawImage(t, platform) {
 
 test('group callback and commands mention the requester next to the image, while private commands send plain text', async t => {
   const platform = qq(), card = drawImage(t, platform);
-  const caption = '今日冻梨：【史诗】星砂冻梨（该稀有度概率 10%）。';
+  const caption = '博丽灵梦 · 《东方 Project》';
   const description = platform.render({ type: 'text', text: caption, imageReply: true });
   for (const source of ['button', 'group', 'private']) {
     const { session, events } = interaction();

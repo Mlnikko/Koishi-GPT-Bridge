@@ -10,9 +10,9 @@ const job=(id,conversation='qq:alice')=>({id,conversation,status:'ready',deliver
 const setup=()=>new Delivery({platforms,save:()=>{},status:()=>'',maxChars:16,maxTotal:1000,sendTimeoutMs:1000,mediaSendTimeoutMs:1000});
 const wait=()=>new Promise(setImmediate);
 
-test('a rejected pear image yields one text fallback; an uncertain send keeps the original card for explicit retry',async()=>{
- const delivery=setup(),current={...job('pear'),output:[{type:'image',asset:0}]};
- const imageCaption='今日冻梨：【稀有】蓝冰冻梨（该稀有度概率 28%）。';
+test('a rejected image yields one text fallback; an uncertain send keeps the image for explicit retry',async()=>{
+ const delivery=setup(),current={...job('coser'),output:[{type:'image',asset:0}]};
+ const imageCaption='博丽灵梦 · 《东方 Project》';
  const image={type:'image',asset:0,imageReply:true};
  const caption={type:'text',text:imageCaption,imageReply:true};
  let sendError=Error('素材上传被拒绝');
@@ -21,7 +21,7 @@ test('a rejected pear image yields one text fallback; an uncertain send keeps th
   attempts.push(item);if(sendError)throw sendError;
  }})};
  const failure=await delivery.deliver(current,{},{imageCaption});
- assert.equal(failure,imageCaption+'\n卡图发送失败：素材上传被拒绝\n可发送 /task retry pear 取回卡图。');
+ assert.equal(failure,imageCaption+'\n图片发送失败：素材上传被拒绝\n可发送 /task retry coser 取回图片。');
  assert.equal(current.delivery,'failed');
  assert.deepEqual(attempts,[image]);
  sendError=Object.assign(Error('QQ 消息回执超时'),{code:'delivery_uncertain'});
@@ -55,12 +55,12 @@ test('a rejected caption can be retried without sending the acknowledged image a
 });
 
 test('a persistence failure after QQ acknowledges the full reply does not resend either part',async()=>{
- const delivery=setup(),current={...job('pear'),output:[{type:'image',asset:0}]};
+ const delivery=setup(),current={...job('coser'),output:[{type:'image',asset:0}]};
  const sent=[];
  delivery.platforms={forSession:()=>({render:item=>item,assertFresh(){},async send(_,item){sent.push(item);}})};
  let failed=false;
  delivery.save=j=>{if(j.deliveryCursor===2&&!failed){failed=true;throw Error('磁盘空间不足');}};
- assert.equal(await delivery.deliver(current,{},{imageCaption:'今日冻梨'}),undefined);
+ assert.equal(await delivery.deliver(current,{},{imageCaption:'博丽灵梦 · 《东方 Project》'}),undefined);
  assert.equal(failed,true);assert.equal(current.delivery,'sent');assert.equal(sent.length,2);
  assert.equal(current.deliveryCursor,2);
 });
@@ -73,12 +73,12 @@ test('replaying an old Coser reply updates its saved description and preserves t
  const caption = '博丽灵梦 · 《东方 Project》';
  const oldCaption = 'Coser 盲盒 · 博丽灵梦\n角色出处：《东方 Project》';
  const messageId = 'daily-coser:' + '0'.repeat(64);
- assert.equal(imageJobCaption('', { messageId, imageCaption: '每日 Coser · 博丽灵梦\n角色出处：《东方 Project》\nAI 生成的 Cosplay 图' }), caption);
+ assert.equal(imageJobCaption({ messageId, imageCaption: '每日 Coser · 博丽灵梦\n角色出处：《东方 Project》\nAI 生成的 Cosplay 图' }), caption);
  const image = { type: 'image', asset: 0, imageReply: true };
  const description = { type: 'text', text: caption, imageReply: true };
  const current = { ...job('coser'), messageId, imageCaption: oldCaption,
   delivery: 'failed', deliveryCursor: 1, deliveryPlan: [image, { ...description, text: oldCaption }] };
- const options = { imageCaption: imageJobCaption('', current) };
+ const options = { imageCaption: imageJobCaption(current) };
  await delivery.deliver(current, {}, options);
  assert.deepEqual(sent, [description]);
  assert.equal(current.delivery, 'sent');
@@ -134,12 +134,12 @@ test('a lasting disk error after the final acknowledgement keeps the reply sent 
  assert.equal(JSON.parse(fs.readFileSync(file)).delivery, 'sent');
 });
 
-test('a retry racing an in-flight card delivery remains silent',async()=>{
- const delivery=setup(),current={...job('pear'),output:[{type:'image',asset:0}]};
+test('a retry racing an in-flight image delivery remains silent',async()=>{
+ const delivery=setup(),current={...job('coser'),output:[{type:'image',asset:0}]};
  let release;const held=new Promise(resolve=>{release=resolve;});
  let sent=0;
  delivery.platforms={forSession:()=>({render:item=>item,assertFresh(){},async send(){sent++;await held;}})};
- const options={imageCaption:'今日冻梨'},first=delivery.deliver(current,{},options);
+ const options={imageCaption:'博丽灵梦 · 《东方 Project》'},first=delivery.deliver(current,{},options);
  try {assert.equal(await delivery.deliver(current,{},options),undefined);}
  finally {release();await first;}
  assert.equal(sent,2);

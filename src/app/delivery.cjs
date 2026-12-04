@@ -29,7 +29,7 @@ class Delivery {
       let messages = job.deliveryPlan || toMessages(job.output || [], { maxChars: this.maxChars, maxTotal: this.maxTotal }).messages;
       if (!messages.length) throw Error('回复内容为空');
       if (imageCaption && !messages[0].imageReply) {
-        if (messages.length !== 1 || messages[0].type !== 'image') throw Error('卡图不可用');
+        if (messages.length !== 1 || messages[0].type !== 'image') throw Error('图片不可用');
         const { asset, mime } = messages[0];
         messages = [
           { type: 'image', asset, ...(mime ? { mime } : {}), imageReply: true },
@@ -74,7 +74,7 @@ class Delivery {
       // A final QQ request with a lost acknowledgement may still have reached the chat.
       if (imageCaption && err.code === 'delivery_uncertain') return;
       if (imageCaption && job.deliveryCursor) return textMessage(`图片已送达，说明发送失败：${job.deliveryError}\n可发送 /task retry ${job.id} 补发说明。`);
-      if (imageCaption) return textMessage(`${imageCaption}\n卡图发送失败：${job.deliveryError}\n可发送 /task retry ${job.id} 取回卡图。`);
+      if (imageCaption) return textMessage(`${imageCaption}\n图片发送失败：${job.deliveryError}\n可发送 /task retry ${job.id} 取回图片。`);
       return `任务 ${job.id} 的回复已取回，但 ${platform.label} 发送失败：${textMessage(job.deliveryError)}\n已确认 ${job.deliveryCursor || 0} 段；可发送「/task retry ${job.id}」继续，未确认的一段可能重复。`;
     } finally {
       // An early persistence failure must not let the next reply overtake the

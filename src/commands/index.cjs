@@ -4,20 +4,18 @@ const { registerSessions } = require('./sessions.cjs');
 const { registerModes } = require('./modes.cjs');
 const { registerSkills } = require('./skills.cjs');
 const { registerPresets } = require('./presets.cjs');
-const { registerTemplates } = require('./templates.cjs');
 const { conversation, defaultChatName } = require('../app/session-scope.cjs');
 const { textMessage } = require('../lib/feedback.cjs');
 const { CommandPermissions } = require('../core/command-permissions.cjs');
 
-function createCommands({ bot, chats, skills, presets, imagePrompts, config, readCommand, sendMenu }) {
+function createCommands({ bot, chats, skills, presets, config, readCommand, sendMenu }) {
   const permissions = new CommandPermissions(config);
   const registry = new CommandRegistry({ readCommand, permissions, groupFriendGroups: config.groupFriendGroups });
   const command = (definition, description) => registry.command(definition, description);
   const manage = fn => ({ session }, value) => textMessage(fn(bot.owner(session), conversation(session), value,
     defaultChatName(session, config), bot.userOwner(session), session));
-  const context = { defaultWebProvider: config.defaultWebProvider, command, manage, bot, chats, skills, presets, imagePrompts, maxTextChars: config.maxTextChars,
-    busy: bot.busy, currentJob: bot.currentJob, duplicateMessage: bot.duplicateMessage,
-    notifications: bot.notifications, status: bot.status, forward: bot.forward, permissions };
+  const context = { defaultWebProvider: config.defaultWebProvider, command, manage, bot, chats, skills, presets,
+    maxTextChars: config.maxTextChars, busy: bot.busy, permissions };
   command('/help [分类:string]', '常用帮助；分类或 all 查看详情').action(async ({ session }, topic) => {
     const chat = bot.currentChat(session);
     if (!topic && await sendMenu?.(session, registry.helpMenu(session, chat))) return;
@@ -28,7 +26,6 @@ function createCommands({ bot, chats, skills, presets, imagePrompts, config, rea
   registerModes(context);
   registerSkills(context);
   registerPresets(context);
-  registerTemplates(context);
   command('/status [任务编号:string]', '连接与任务状态').action(({ session }, id) => permissions.canManage(session)
     ? bot.connectionStatus(session, id) : bot.taskStatus(session, id));
   command('/stop [任务编号:string]', '停止当前或指定任务').action(({ session }, id) => bot.stop(session, id));

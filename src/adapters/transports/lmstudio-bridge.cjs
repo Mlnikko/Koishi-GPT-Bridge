@@ -207,8 +207,10 @@ class LMStudioBridge {
       onProgress(`本地模型 ${job.model} 正在生成回复`);
       const remaining = timeoutMs - (Date.now() - started);
       if (remaining <= 0) throw fail('execution_stopped', 'LM Studio 图片准备超时，本任务未自动重发');
+      const prediction = preset?.request;
+      const maxTokens = Math.min(prediction?.max_tokens ?? this.maxTokens, this.maxTokens);
       const result = await this.request('/chat/completions', { signal, timeoutMs: remaining,
-        body: { model: job.model, messages, stream: false, max_tokens: this.maxTokens } });
+        body: { ...prediction, model: job.model, messages, stream: false, max_tokens: maxTokens } });
       if (signal?.aborted) throw cancelled();
       const choice = result.choices?.[0], content = choice?.message?.content;
       if (typeof content !== 'string' || !content.trim())
@@ -221,8 +223,11 @@ class LMStudioBridge {
       if (!retained.length) retained.push(turn);
       if (!job.groupFriend) this.saveHistory(history, retained, prepared.pending);
     }
+    const limitHint = job.preset?.request?.max_tokens
+      ? '可继续提问或调整预设的最大生成 token 数及 lmStudioMaxTokens。'
+      : '可继续提问或调整 lmStudioMaxTokens。';
     const output = validateSegments([{ type: 'text', text: turn.assistant
-      + (turn.truncated ? '\n\n（本地模型回复达到生成上限；可继续提问或调整 lmStudioMaxTokens。）' : '') }]);
+      + (turn.truncated ? `\n\n（本地模型回复达到生成上限；${limitHint}）` : '') }]);
     writeAtomic(path.join(job.dir, 'reply.md'), replyText(output));
     writeJson(path.join(job.dir, 'result.json'), { id: job.id, segments: output });
     return output;

@@ -40,7 +40,7 @@ groupFriendContextChars: 10000
 
 修改群设置或清空记忆时，原消息编号和状态变更一起保存。QQ 重投同一条命令时会跳过变更及任务取消，清空之后的新消息仍可用于后续回答。
 
-原有 `/chat new`、`/chat`、`/mode`、`/admin provider` 等命令管理普通会话：默认各成员独立，开启 `groupChatShared` 时同群共享；这些命令不改变群友后台和共享记忆。群友模式启用时，普通聊天统一使用群记忆；`/draw` 等显式任务沿用普通会话的配置。`/task stop` 不会停止群友任务，群友旧任务不开放 `/task retry`，需要重新 @ 机器人。群友模式关闭后，若 `groupChat: true`，恢复普通群聊 @ 入口，按 `groupChatShared` 选择共享或个人会话。
+原有 `/chat new`、`/chat`、`/mode`、`/admin provider` 等命令管理普通会话：默认各成员独立，开启 `groupChatShared` 时同群共享；这些命令不改变群友后台和共享记忆。群友模式启用时，普通聊天统一使用群记忆；`/task stop` 不会停止群友任务，群友旧任务不开放 `/task retry`，需要重新 @ 机器人。群友模式关闭后，若 `groupChat: true`，恢复普通群聊 @ 入口，按 `groupChatShared` 选择共享或个人会话。
 
 ## 记忆范围与模型上下文
 

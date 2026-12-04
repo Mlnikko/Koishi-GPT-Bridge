@@ -14,7 +14,7 @@ plugins:
 
     # 以下均为可选，不写即使用默认值。
 
-    # 命令权限分级，默认 true。普通用户可聊天、管理个人话题、使用技能/模板/预设。
+    # 命令权限分级，默认 true。普通用户可聊天、管理个人话题、使用技能和预设。
     # 后台/具体模型/推理档位、公共库维护与群共享会话的管理操作只向下面账号开放。
     # 设为 false 恢复旧版开放命令；公共资源仍沿用创建者编辑/删除限制。
     # commandPermissions: true
@@ -52,7 +52,7 @@ plugins:
     # groupChat: true
 
     # 群内共享会话。默认 false，各成员在同一群里使用各自的会话。
-    # true 时，同群成员共享当前话题、上下文、模型/技能/模板等设置，/chat new、/chat、/task stop 对全群生效。
+    # true 时，同群成员共享当前话题、上下文、模型、技能和预设，/chat new、/chat、/task stop 对全群生效。
     # 分级开启时，/chat new、/chat use 编号、/task stop 和共享设置修改需要管理权限。
     # 不同群、不同机器人账号和私聊保持独立；通知偏好仍按个人保存。
     # 切换时分别保留个人和共享会话，再切回可继续原有话题；不改变下方群友模式的记忆。
@@ -92,6 +92,11 @@ plugins:
     # 默认地址如下，仅接受本机回环地址。一个聊天模型时可不指定模型编号。
     # lmStudioBaseUrl: http://127.0.0.1:1234/v1
     # lmStudioModel: google/gemma-4-31b
+    # 可选。目录中的 LM Studio 预设可在 QQ 查看和使用。
+    # Koishi Desktop 使用实例自己的主目录，请填写 LM Studio 预设目录的绝对路径。
+    # lmStudioPresetsDir: /Users/你的用户名/.lmstudio/config-presets
+    # 未手动选择或关闭预设的普通本地会话使用此预设。
+    # lmStudioDefaultPreset: lmstudio/我的预设
     # 服务启用认证时配置；建议通过 Koishi 的环境变量引用提供令牌。
     # lmStudioApiKey: ${{ env.LM_STUDIO_API_KEY }}
     # 每次最大生成 token 数；与模型自身上下文窗口共同约束请求。
@@ -139,8 +144,9 @@ plugins:
   #   dataDir: data/codex-image-local  # 已有 gallery-upload.json 和 gallery-outbox/ 的父目录
   #   # 新安装可在插件表单填写 url、groupId、key，已有文件可直接复用。
   # qq-image-draw:
-  #   dataDir: data/codex-image-local  # 旧冻梨收据所在 daily-pear/ 的父目录
+  #   dataDir: data/codex-image-local  # Coser Wiki 角色名录缓存的父目录，默认跟随主桥
   #   enableCoser: true               # 与主桥一起启用时开放「Coser 盲盒」和 /coser
+  #   enableAnime: true               # 开放 /anime，启用主桥时也显示「随机二次元图」按钮
   #   coserWorks:                    # 留空使用全部内置作品
   #     - work: 间谍过家家            # 内置作品的角色可留空
   #     - work: 明日方舟              # 这类作品自动读取 Wiki 名单
@@ -151,5 +157,5 @@ plugins:
   #     - work: 绝区零
   #     - work: 航海王
   #       characters: 娜美、妮可·罗宾  # 指定角色，使用顿号或逗号分隔
-  #   allowedUsers: ['替换为你的 QQ openid']  # 独立文字抽卡的私聊白名单
-  #   groupChat: true                        # 独立文字抽卡允许群内 @
+  #   allowedUsers: ['替换为你的 QQ openid']  # 独立运行时的私聊白名单
+  #   groupChat: true                        # 独立运行时允许群内 @ 抽取

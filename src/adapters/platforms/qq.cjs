@@ -81,13 +81,16 @@ function createQQPlatform(config, logger) {
               : { type: 2, permission: { type: 2 }, data: '/help ' + label, enter: session.isDirect },
           })) });
         }
-        for (const { name, label, buttonId } of actions) rows.push({ buttons: [{
-          id: buttonId,
-          render_data: { label, visited_label: label, style: 1 },
-          action: useCallback
-            ? { type: 1, permission: { type: 2 }, data: buttonId }
-            : { type: 2, permission: { type: 2 }, data: name, enter: session.isDirect },
-        }] });
+        const actionsPerRow = rows.length + actions.length > 5 ? 2 : 1;
+        for (let i = 0; i < actions.length; i += actionsPerRow) {
+          rows.push({ buttons: actions.slice(i, i + actionsPerRow).map(({ name, label, buttonId }) => ({
+            id: buttonId,
+            render_data: { label, visited_label: label, style: 1 },
+            action: useCallback
+              ? { type: 1, permission: { type: 2 }, data: buttonId }
+              : { type: 2, permission: { type: 2 }, data: name, enter: session.isDirect },
+          })) });
+        }
         session.seq ||= 0;
         const send = async image => {
           const content = [

@@ -11,7 +11,7 @@
 | 深度思考 | `/admin reasoning on\|off\|default`，发送前切换并确认 |
 | 模型入口 | `/admin webmodel chat\|reasoner\|default`，对应普通／深度思考开关，不选择 API 模型版本 |
 | 智能搜索 | 保持网页当前设置 |
-| 生图、改图、`/draw` | 网页不提供生图改图；模板展开为文字，照常提交并回传答复 |
+| 绘图请求 | 按普通文字提交并回传答复，DeepSeek 网页可返回说明或代码 |
 | Work、原生 @技能、文件库、音视频 | 未实现专门适配 |
 
 SVG 代码属于文字回复，不计作生成图片。自动附件通道只接收图片，没有任意文件上传命令。
@@ -35,7 +35,7 @@ npm run validate:deepseek -- --settings-only
 ```
 
 默认端口 `5150`，可用 `WEB_BRIDGE_PORT` 覆盖；数据目录用 `DEEPSEEK_ACCEPTANCE_ROOT` 指定。
-覆盖文字/表格/代码、图片续聊、后台切换、模板提交与新话题，报告为验收目录的 `validation.json`。`/draw` 检查提交与答复，不要求生成图片。
+覆盖文字、表格、代码、图片续聊、后台切换、文字绘图请求和新话题。报告保存在验收目录的 `validation.json`。
 使用真实网页及扩展、模拟 QQ 回执，不能视作真实 QQ 送达。通用检查见[扩展开发](extending.md#验证入口)。
 
 `--settings-only` 通过模型别名和推理命令依次验证 off/on，要求收到实际回复且提交证据中的开关值一致，报告范围为 `settings-only`。这一路径不覆盖图片或真实 QQ。新增切换功能的真实 QQ 验收见下节；历史图片记录不代替切换功能的现场记录。

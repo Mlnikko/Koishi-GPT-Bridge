@@ -28,9 +28,9 @@
 | Koishi 配置键 | 单独启用 | 搭配 0.6.0 主桥 |
 | --- | --- | --- |
 | `group-gallery` | 连接现有画廊服务，续传本机积压的图片 | 收到指定 QQ 群的 ChatGPT 生成图后自动入队上传 |
-| `qq-image-draw`（QQ 趣味抽图） | 在 QQ 使用 `/pear` 抽文字卡 | 用 `/pear` 抽取冻梨卡图，或用 `/coser` 随机生成写实 Cosplay 照片 |
+| `qq-image-draw`（QQ 趣味抽图） | 在 QQ 用 `/anime` 从图库抽二次元插画 | 提供抽图按钮和 `/coser` 写实 Cosplay 盲盒 |
 
-两个插件可分别安装、启停。在源码仓库运行 `npm run pack:plugins` 可生成两个安装包。已有群画廊配置或抽卡记录的实例，请按[安装与迁移步骤](docs/installation.md#安装群画廊和-qq-趣味抽图)启用对应插件并复用原数据目录。
+两个插件可分别安装、启停。在源码仓库运行 `npm run pack:plugins` 可生成两个安装包。已有群画廊配置的实例可以沿用原数据目录。[安装与迁移步骤](docs/installation.md#安装群画廊和-qq-趣味抽图)
 
 ## 开始使用
 
@@ -56,10 +56,9 @@
 | `/chat`、`/chat new [名称]`、`/chat use 编号` | 查看、新建、切换话题 |
 | `/task [编号]`、`/task stop [编号]` | 查询、停止任务 |
 | `/task retry [编号]` | 取回已保存结果，不重新生成 |
-| `/skill`、`/preset`、`/prompt` | 技能、本地角色预设、图片模板 |
-| `/draw 角色名` | 将当前模板展开后提交给网页 |
-| `/pear` | 启用 `qq-image-draw` 后抽取每日冻梨，也可点击桥接菜单里的「每日冻梨」 |
+| `/skill`、`/preset` | 技能与本地角色预设 |
 | `/coser` | Coser 盲盒。随机抽取已有 ACGN 角色，生成写实 Cosplay 图并附作品出处。每天不限次数 |
+| `/anime` | 从 Danbooru 早期存档随机抽一张全年龄向二次元插画，附画师信息 |
 | `/notify [on或off]` | 过程通知默认关闭，`/notify on` 开启简短提醒 |
 | `/admin` | 管理账号的网页后台、具体模型与推理设置 |
 | `/groupfriend` | 已配置群的群友状态与管理 |

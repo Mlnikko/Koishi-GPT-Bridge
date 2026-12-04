@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { writeAtomic } = require('../lib/state.cjs');
+const { LM_STUDIO_PRESET_PREFIX, lmStudioPresetName, readLMStudioPresets, readPredictionFields,
+  validatePredictionRequest } = require('./lmstudio-presets.cjs');
 
 const MAX_PRESET_CHARS = 8000;
 const OWNER_PREFIX = '<!-- koishi-preset ';
@@ -21,9 +23,23 @@ function presetPrompt(value) {
     throw Error(`预设正文必须是非空文本，最多 ${MAX_PRESET_CHARS} 字`);
   return value.trim();
 }
+function presetSelectionName(value) {
+  return typeof value === 'string' && value.startsWith(LM_STUDIO_PRESET_PREFIX)
+    ? lmStudioPresetName(value.slice(LM_STUDIO_PRESET_PREFIX.length)) : presetName(value);
+}
+const lmStudioRevision = (prompt, request) => revisionOf(JSON.stringify([prompt, request]));
 function validatePresetSnapshot(value) {
-  const name = presetName(value?.name);
+  const name = presetSelectionName(value?.name);
   const prompt = value?.prompt;
+  if (name.startsWith(LM_STUDIO_PRESET_PREFIX)) {
+    if (typeof prompt !== 'string' || prompt.length > MAX_PRESET_CHARS || /\x00/.test(prompt))
+      throw Error(`LM Studio 预设的系统提示词最多 ${MAX_PRESET_CHARS} 字`);
+    const request = validatePredictionRequest(value.request);
+    if (!prompt.trim() && !Object.keys(request).length) throw Error('LM Studio 预设没有可用的系统提示词或推理参数');
+    const revision = lmStudioRevision(prompt, request);
+    if (value.revision !== revision) throw Error('预设任务快照校验失败，请重新发送消息');
+    return { name, prompt, request, revision };
+  }
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PRESET_CHARS || /\x00/.test(prompt))
     throw Error(`预设正文必须是非空文本，最多 ${MAX_PRESET_CHARS} 字`);
   const revision = revisionOf(prompt);
@@ -31,11 +47,12 @@ function validatePresetSnapshot(value) {
   return { name, prompt, revision };
 }
 
-// Local Markdown is read anew for each message. Only its name belongs to the
+// Presets are read anew for each message. Only the name belongs to the
 // conversation; a complete immutable-by-convention snapshot belongs to the job.
 class Presets {
-  constructor(dir) {
+  constructor(dir, lmStudioDir) {
     this.dir = dir;
+    this.lmStudioDir = lmStudioDir;
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
   checkDirectory() {
@@ -44,11 +61,13 @@ class Presets {
   }
   list() {
     this.checkDirectory();
-    return fs.readdirSync(this.dir, { withFileTypes: true }).flatMap(entry => {
+    const markdown = fs.readdirSync(this.dir, { withFileTypes: true }).flatMap(entry => {
       if (!entry.isFile() || !entry.name.endsWith('.md')) return [];
       const name = entry.name.slice(0, -3);
       try { return [presetName(name)]; } catch { return []; }
-    }).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    });
+    return [...new Set([...markdown, ...readLMStudioPresets(this.lmStudioDir).map(preset => preset.name)])]
+      .sort((a, b) => a.localeCompare(b, 'zh-CN'));
   }
   readFile(name) {
     name = presetName(name);
@@ -79,6 +98,14 @@ class Presets {
     return { name, prompt: prompt.trim(), owner };
   }
   read(name) {
+    name = presetSelectionName(name);
+    if (name.startsWith(LM_STUDIO_PRESET_PREFIX)) {
+      const matches = readLMStudioPresets(this.lmStudioDir).filter(preset => preset.name === name);
+      if (!matches.length) throw Error(`未找到预设「${name}」，请检查 lmStudioPresetsDir 或用 /preset 查看列表`);
+      if (matches.length > 1) throw Error(`有多个同名 LM Studio 预设「${name}」，请在 LM Studio 中重命名`);
+      const { prompt, request } = readPredictionFields(matches[0].fields);
+      return validatePresetSnapshot({ name, prompt, request, revision: lmStudioRevision(prompt, request) });
+    }
     const { prompt, owner } = this.readFile(name);
     return { ...validatePresetSnapshot({ name, prompt, revision: revisionOf(prompt) }), ...(owner ? { owner } : {}) };
   }
@@ -122,4 +149,4 @@ class Presets {
   }
 }
 
-module.exports = { Presets, presetName, validatePresetSnapshot, MAX_PRESET_CHARS };
+module.exports = { Presets, presetName, presetSelectionName, validatePresetSnapshot, MAX_PRESET_CHARS };

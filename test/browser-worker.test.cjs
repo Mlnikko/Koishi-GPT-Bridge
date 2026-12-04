@@ -820,6 +820,84 @@ test('a reply is serialized into ordered segments that keep its structure', asyn
  assert.equal(result.imageCount,0);
 });
 
+test('math has one representation inside prose, headings and table cells',async()=>{
+ const {document,markdown}=replyDocument();markdown.childNodes=[];
+ const tex='\\frac{a}{b}';
+ const katex=el('span',{class:'katex'},[
+  el('span',{},[el('math',{},[el('semantics',{},[el('mfrac',{},[el('mi',{},['a']),el('mi',{},['b'])]),
+   el('annotation',{encoding:'application/x-tex'},[tex])])])]),
+  el('span',{'aria-hidden':'true'},['a over b']),
+ ]);
+ markdown.appendChild(el('p',{},['公式 ',katex,' 完。']));
+ markdown.appendChild(el('h2',{},[el('span',{'data-latex':'x^2'})]));
+ markdown.appendChild(el('table',{},[el('tr',{},[el('td',{},[
+  el('math',{display:'block'},[el('mfrac',{},[el('mi',{},['a']),el('msup',{},[el('mi',{},['b']),el('mn',{},['2'])])])]),
+ ])])]));
+ const reply=await sandboxOf({document}).pageStep('read',{});
+ assert.deepEqual(plain(reply.segments.map(s=>s.text)),['公式 \\('+tex+'\\) 完。','## \\(x^2\\)','| \\[(a)/(b^{2})\\] |']);
+});
+
+test('rich nested lists, code, checked items, tables and quotes keep their structure',async()=>{
+ const {document,markdown}=replyDocument();markdown.childNodes=[];
+ const list=el('ol',{start:'4'},[
+  el('li',{},[el('strong',{},['标题']),el('ul',{},[el('li',{},[el('input',{type:'checkbox',checked:''}),'完成'])]),
+   el('pre',{},[el('code',{class:'language-js'},['fn()'])])]),
+  el('li',{value:'9'},[el('em',{},['再读']),el('span',{hidden:''},['SECRET'])]),
+ ]);
+ markdown.appendChild(list);
+ markdown.appendChild(el('blockquote',{},[el('p',{},['一']),el('p',{},['二'])]));
+ markdown.appendChild(el('table',{},[el('caption',{},['表名']),el('tr',{},[el('td',{},['A|B']),el('td',{},[img('blob:chart')])])]));
+ const reply=await sandboxOf({document}).pageStep('read',{});
+ assert.deepEqual(plain(reply.segments),[
+  {type:'text',text:'4. **标题**'},{type:'text',text:'  - [x] 完成'},{type:'code',language:'js',text:'fn()'},
+  {type:'text',text:'9. *再读*'},{type:'text',text:'> 一'},{type:'text',text:'> 二'},
+  {type:'text',text:'表名'},{type:'text',text:'| A\\|B |'},{type:'image',asset:0,mime:'image/png'},{type:'text',text:'|'},
+ ]);
+});
+
+test('media and opaque components keep source labels without forwarding private file and embed addresses',async()=>{
+ const document=createDocument();
+ document.body.appendChild(el('div',{'data-content-search-unit-key':'0:assistant'},['旧回复']));
+ document.body.appendChild(el('div',{'data-message-author-role':'user'},['请求']));
+ document.body.appendChild(el('div',{'data-content-search-unit-key':'1:assistant'},[
+  el('p',{},['来源',el('button',{'data-testid':'citation-pill'},[el('a',{href:'https://example.org/p'},['文献'])])]),
+  el('a',{href:'sandbox:/mnt/data/report.pdf'},['下载']),
+  el('button',{'aria-label':'打开 report.pdf 的预览'}),
+  el('video',{title:'演示',src:'https://example.org/video?token=SECRET'}),
+  el('audio',{'aria-label':'录音',src:'blob:SECRET'}),
+  el('iframe',{title:'地图',src:'https://example.org/map?token=SECRET'}),
+  el('svg',{role:'img'},[el('title',{},['图例']),el('text',{},['西侧'])]),
+  el('div',{'data-d-component':'custom-display'},['卡片正文']),
+  el('interactive-report',{'aria-label':'指标面板'}),
+  el('button',{title:'复制'},['SECRET']),
+  el('details',{},[el('summary',{},['展开图注']),el('p',{},['SECRET'])]),
+ ]));
+ const reply=await sandboxOf({document}).pageStep('read',{});
+ assert.ok(!reply.error,reply.error);
+ const text=reply.segments.map(s=>s.text).join('\n');
+ for(const expect of ['文献 (https://example.org/p)','附件：report.pdf','视频：演示','音频：录音','交互内容：地图','图例 · 西侧','卡片正文','网页组件：指标面板','展开图注'])
+  assert.ok(text.includes(expect),expect);
+ assert.equal(text.split('report.pdf').length,2);
+ assert.doesNotMatch(text,/SECRET|旧回复|sandbox:|blob:/);
+});
+
+test('readable chart pixels go to QQ as PNG and unreadable canvases keep their descriptions',async()=>{
+ const document=createDocument(),canvas=el('canvas',{'aria-label':'趋势图'});
+ canvas.width=1200;canvas.height=600;
+ let value='Y2hhcnQ=',tainted=false;
+ document.createElement=()=>({getContext:()=>({drawImage(){}}),toDataURL(){
+  if(tainted)throw Error('tainted');return 'data:image/png;base64,'+value;
+ }});
+ document.body.appendChild(el('div',{'data-message-author-role':'assistant'},[el('p',{},['之前']),canvas,el('p',{},['之后'])]));
+ const page=sandboxOf({document}),reply=await page.pageStep('read',{});
+ assert.deepEqual(plain(reply.segments.map(s=>s.type)),['text','image','text','text']);
+ assert.equal((await page.pageStep('image',{reply})).base64,value);
+ value='bmV3';assert.match((await page.pageStep('image',{reply})).error,/发生变化/);
+ tainted=true;
+ const alternate=await page.pageStep('read',{});
+ assert.equal(alternate.imageCount,0);assert.match(alternate.segments[1].text,/图表：趋势图/);
+});
+
 test('a fenced code block without a language still comes back as code', async()=>{
  const document=createDocument();
  const turn=el('div',{'data-testid':'conversation-turn-1'});
@@ -2521,6 +2599,42 @@ test('an external image loaded with CORS can still be exported',async()=>{
  const reply=await sandbox.pageStep('read',{});
  assert.equal(reply.imageCount,1);
  assert.equal((await sandbox.pageStep('image',{reply})).base64,'aW1hZ2U=');
+});
+
+test('a responsive ChatGPT SVG diagram is returned as a readable PNG between its heading and caption',async()=>{
+ const document=createDocument();
+ const source='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 410"><circle cx="100" cy="100" r="60"/></svg>');
+ const diagram=img(source,{width:117,height:150});
+ diagram.setAttribute('data-d-component','svg');
+ diagram.getBoundingClientRect=()=>({width:480,height:615});
+ const icon=img(source,{width:16,height:16});
+ const replyBody=el('div',{'data-dil-response':''},[
+  el('h2',{},['关键构图拆解']),el('div',{'data-d-component':'box'},[
+   diagram,el('span',{'data-d-component':'caption'},['原图构图示意']),
+  ]),icon,el('p',{},['下方是双脚。']),
+ ]);
+ const userDiagram=img(source);userDiagram.setAttribute('data-d-component','svg');
+ document.body.appendChild(el('div',{'data-message-author-role':'user'},[userDiagram]));
+ document.body.appendChild(el('div',{'data-content-search-unit-key':'turn:assistant'},[
+  el('h4',{'data-conversation-role':'assistant'},['ChatGPT 说：']),replyBody,
+ ]));
+ const drawCalls=[];
+ const canvas={getContext:()=>({drawImage:(...args)=>drawCalls.push(args)}),
+  toDataURL:type=>{assert.equal(type,'image/png');return 'data:image/png;base64,cG5n';}};
+ document.createElement=tag=>{assert.equal(tag,'canvas');return canvas;};
+ const sandbox=sandboxOf({document});
+ diagram.complete=false;diagram.naturalWidth=0;diagram.naturalHeight=0;
+ assert.equal((await sandbox.pageStep('inspect',{})).imageLoading,true);
+ assert.equal((await sandbox.pageStep('read',{})).pending,true);
+ diagram.complete=true;diagram.naturalWidth=117;diagram.naturalHeight=150;
+ const reply=await sandbox.pageStep('read',{});
+ assert.deepEqual(plain(reply.segments),[
+  {type:'text',text:'## 关键构图拆解'},{type:'image',asset:0,mime:'image/png'},
+  {type:'text',text:'原图构图示意'},{type:'text',text:'下方是双脚。'},
+ ]);
+ assert.equal((await sandbox.pageStep('image',{reply})).base64,'cG5n');
+ assert.deepEqual([canvas.width,canvas.height],[1249,1600]);
+ assert.deepEqual(drawCalls,[[diagram,0,0,1249,1600]]);
 });
 
 

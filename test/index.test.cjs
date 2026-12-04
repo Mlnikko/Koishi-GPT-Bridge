@@ -47,7 +47,7 @@ function harness() {
     emit: (session, event, data) => events.get(event)?.call(session, data),
     setInterval: (fn, ms) => { intervals.push(ms); timers.push({ fn, ms }); },
     on: (event, fn) => { if (event === 'dispose') disposes.push(fn); else events.set(event, fn); },
-    logger: () => ({ info: () => {} }),
+    logger: () => ({ info: () => {}, warn: () => {} }),
   };
   return { ctx, stages, intervals, disposes, timers, events };
 }
@@ -98,6 +98,7 @@ const jobFiles = root => {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).map(id => JSON.parse(fs.readFileSync(path.join(dir, id, 'job.json'), 'utf8')));
 };
+
 const settle = async (root, timeout = 4000) => {
   const started = Date.now();
   for (;;) {
@@ -167,7 +168,7 @@ test('automatic browser launch errors reach the task without submitting a web re
 });
 
 test('all conversation creation routes default to the username', async () => {
-  for (const command of ['/new', '/backend', '/reasoning high', '/prompt 角色海报', '/preset 测试角色', '/skill summarize-text', undefined]) {
+  for (const command of ['/new', '/backend', '/reasoning high', '/preset 测试角色', '/skill summarize-text', undefined]) {
     const app = apply();
     fs.writeFileSync(path.join(app.root, 'presets', '测试角色.md'), '角色设定');
     const s = Object.assign(session({ elements: [{ type: 'text', attrs: { content: '你好' } }] }), { username: ' 小明 ' });
@@ -762,7 +763,7 @@ test('shared group members can stop the same running task', async t => {
   assert.equal(fs.existsSync(path.join(app.root, 'lmstudio')), false);
 });
 
-test('shared group web turns and image templates continue the same thread across members', async () => {
+test('shared group web turns continue the same thread across members', async () => {
   for (const provider of ['chatgpt', 'gemini', 'deepseek']) {
     const app = apply({ groupChat: true, groupChatShared: true, defaultWebProvider: provider, notifyProgress: false });
     const { port, token } = await bridgeOf(app.root);
@@ -773,10 +774,9 @@ test('shared group web turns and image templates continue the same thread across
     await call('/state');
     const alice = groupSession('web-a', '第一个问题', { stripped: { appel: true } });
     const bob = groupSession('web-b', '第二个问题', { userId: 'bob', stripped: { appel: true } });
-    await dispatch(app, alice, '/prompt 角色海报');
     const threadId = provider === 'gemini' ? '0123456789abcdef' : THREAD;
     for (const [index, member] of [alice, bob].entries()) {
-      await dispatch(app, member, index === 1 ? '/draw 孙悟空' : undefined);
+      await dispatch(app, member);
       let request;
       for (let i = 0; i < 100 && !request; i++) { request = (await call('/state')).job; if (!request) await wait(); }
       assert.ok(request);
@@ -786,7 +786,7 @@ test('shared group web turns and image templates continue the same thread across
         assert.match(await dispatch(app, bob), /当前会话仍在处理/);
         assert.match(await dispatch(app, bob, '/mode 工作'), /正在处理任务/);
         assert.match(await dispatch(app, bob, '/close'), /仍在处理消息/);
-      } else assert.match(request.text, /孙悟空/);
+      } else assert.equal(request.text, '第二个问题');
       await call('/result', { id: request.id, provider, threadId, segments: [{ type: 'text', text: '网页回答' + index }] });
       await settle(app.root);
       assert.equal(member.sent.at(-1), '网页回答' + index);
@@ -797,21 +797,18 @@ test('shared group web turns and image templates continue the same thread across
   }
 });
 
-test('shared group settings keep preset and template edit rights with their individual creators', async () => {
+test('shared group settings keep preset edit rights with individual creators', async () => {
   const app = apply({ groupChat: true, groupChatShared: true });
   const alice = groupSession('a', '', { stripped: { appel: true } });
   const bob = groupSession('b', '', { userId: 'bob', stripped: { appel: true } });
-  for (const command of ['preset', 'prompt']) {
-    const body = command === 'prompt' ? '画{{角色名}}' : '保持角色口吻';
-    assert.match(await dispatch(app, alice, `/${command} create 共享配置\n${body}`), /已创建/);
-    assert.match(await dispatch(app, alice, `/${command}`), /共享配置 \[我创建\]/);
-    assert.doesNotMatch(await dispatch(app, bob, `/${command} show 共享配置`), /我创建/);
-    assert.match(await dispatch(app, bob, `/${command} edit 共享配置\n${body}`), /创建者/);
-    assert.match(await dispatch(app, bob, `/${command} delete 共享配置`), /创建者/);
-    assert.match(await dispatch(app, bob, `/${command} 共享配置`), /已选择/);
-    assert.match(await dispatch(app, alice, `/${command}`), /当前.*：共享配置/);
-    assert.match(await slash(app, `/${command} edit 共享配置\n${body}`), /已更新/);
-  }
+  assert.match(await dispatch(app, alice, '/preset create 共享配置\n保持角色口吻'), /已创建/);
+  assert.match(await dispatch(app, alice, '/preset'), /共享配置 \[我创建\]/);
+  assert.doesNotMatch(await dispatch(app, bob, '/preset show 共享配置'), /我创建/);
+  assert.match(await dispatch(app, bob, '/preset edit 共享配置\n保持角色口吻'), /创建者/);
+  assert.match(await dispatch(app, bob, '/preset delete 共享配置'), /创建者/);
+  assert.match(await dispatch(app, bob, '/preset 共享配置'), /已选择/);
+  assert.match(await dispatch(app, alice, '/preset'), /当前.*：共享配置/);
+  assert.match(await slash(app, '/preset edit 共享配置\n继续保持角色口吻'), /已更新/);
   await dispatch(app, alice, '/skill summarize-text');
   assert.match(await dispatch(app, bob, '/skill'), /当前技能：summarize-text/);
   await dispatch(app, alice, '/reasoning high');
@@ -946,21 +943,18 @@ test('group memory and queue deduplication isolate groups and robot accounts eve
 test('command permissions default to user access and deny management commands before any mutation', async () => {
   const app = apply({ commandPermissions: undefined });
   const file = path.join(app.root, 'conversations.json');
-  const prompts = fs.readdirSync(path.join(app.root, 'prompts'));
   for (const text of ['/provider', ' /PROVIDER\tgemini ', '/model', '/model local-chat', '/backend web', '/reasoning high',
     '/admin', '/admin provider', '/ADMIN\tPROVIDER gemini', '/admin model local-chat', '/admin reasoning high',
     '/mode 本地 local-chat', '/mode local local-chat', '/mode lmstudio local-chat',
-    '/preset create 角色\n正文', '/preset EDIT 角色\n正文', '/preset delete 角色',
-    '/prompt create 海报\n画{{角色名}}', '/prompt EDIT 海报\n画{{角色名}}', '/prompt delete 角色海报'])
+    '/preset create 角色\n正文', '/preset EDIT 角色\n正文', '/preset delete 角色'])
     assert.match(await slash(app, text), /需要开发 \/ 管理权限/, text);
   assert.equal(fs.existsSync(file), false);
   assert.deepEqual(jobFiles(app.root), []);
   assert.deepEqual(fs.readdirSync(path.join(app.root, 'presets')), []);
-  assert.deepEqual(fs.readdirSync(path.join(app.root, 'prompts')), prompts);
   const help = await slash(app, '/help all');
   assert.match(help, /命令权限：普通用户/);
   assert.doesNotMatch(help, /\/provider|\/model|\/backend|\/reasoning|create|edit|delete/);
-  for (const name of ['/help', '/chat', '/mode', '/skill', '/preset', '/prompt', '/draw', '/task', '/notify'])
+  for (const name of ['/help', '/chat', '/mode', '/skill', '/preset', '/task', '/notify'])
     assert.ok(help.includes(name), name);
   assert.doesNotMatch(help, /\/new|\/rename|\/close|\/status|\/stop|\/retry|\/logs|\/groupfriend/);
 });
@@ -973,9 +967,6 @@ test('command permissions allow everyday personal conversations, resources and t
   assert.match(await slash(app, '/rename 我的话题'), /已重命名/);
   const chat = JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items[0];
   assert.match(await slash(app, '/chat ' + chat.id), /已切换/);
-  assert.match(await slash(app, '/prompt 角色海报'), /已选择图片模板/);
-  assert.match(await slash(app, '/prompt show'), /图片模板/);
-  assert.match(await slash(app, '/prompt preview 孙悟空'), /孙悟空/);
   assert.match(await slash(app, '/preset 默认角色'), /已选择本地预设/);
   assert.match(await slash(app, '/preset show'), /你是一个助理/);
   assert.match(await slash(app, '/skill summarize-text'), /已选择技能/);
@@ -1004,15 +995,10 @@ test('command permissions give managers backend settings and public library main
   const provider = await localServer(t);
   const app = apply({ commandPermissions: true, adminUsers: ['alice', 'manager'], lmStudioBaseUrl: provider.url });
   const admin = { userId: 'manager' };
-  for (const command of ['preset', 'prompt']) {
-    const body = command === 'prompt' ? '画{{角色名}}' : '角色设定';
-    assert.match(await slash(app, `/${command} create 共享资源\n${body}`), /已创建/);
-    assert.match(await slash(app, `/${command} edit 共享资源\n${body}更新`, admin), /已更新/);
-    // Read the metadata on disk; manager edits keep the original creator.
-    assert.match(fs.readFileSync(path.join(app.root, command === 'preset' ? 'presets' : 'prompts', '共享资源.md'), 'utf8'), /"owner":"alice"/);
-    assert.match(await slash(app, `/${command} delete 共享资源`, admin), /已删除/);
-  }
-  assert.match(await slash(app, '/prompt edit 角色海报\n画{{角色名}}，水彩', admin), /已更新/);
+  assert.match(await slash(app, '/preset create 共享资源\n角色设定'), /已创建/);
+  assert.match(await slash(app, '/preset edit 共享资源\n角色设定更新', admin), /已更新/);
+  assert.match(fs.readFileSync(path.join(app.root, 'presets', '共享资源.md'), 'utf8'), /"owner":"alice"/);
+  assert.match(await slash(app, '/preset delete 共享资源', admin), /已删除/);
   assert.match(await slash(app, '/admin provider gemini', admin), /已切换到 Gemini/);
   assert.match(await slash(app, '/provider chatgpt', admin), /已切换到 ChatGPT/);
   assert.match(await slash(app, '/admin reasoning high', admin), /推理程度已设为：高/);
@@ -1032,14 +1018,13 @@ test('command permissions protect shared group changes while users can read and 
   const manager = groupSession('admin', '', { userId: 'manager', stripped: { appel: true } });
   const bob = groupSession('user', '大家继续聊', { userId: 'bob', stripped: { appel: true } });
   await dispatch(app, manager, '/new 群共享话题');
-  await dispatch(app, manager, '/prompt 角色海报');
   await dispatch(app, manager, '/mode 本地');
   const file = path.join(app.root, 'conversations.json'), before = fs.readFileSync(file, 'utf8');
   const chat = JSON.parse(before).items[0];
   for (const text of ['/new', '/chat ' + chat.id, '/rename 改名', '/close', '/stop',
     '/chat new', '/chat use ' + chat.id, '/chat rename 改名', '/chat close', '/task stop',
     '/mode 工作', '/skill summarize-text',
-    '/skill off', '/skill SHOW summarize-text', '/preset off', '/preset OFF', '/prompt 角色海报', '/prompt off'])
+    '/skill off', '/skill SHOW summarize-text', '/preset off', '/preset OFF'])
     assert.match(await dispatch(app, bob, text), /需要开发 \/ 管理权限/, text);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
   assert.deepEqual(jobFiles(app.root), []);
@@ -1047,7 +1032,6 @@ test('command permissions protect shared group changes while users can read and 
   assert.match(await dispatch(app, bob, '/chat list'), /群共享话题/);
   assert.match(await dispatch(app, bob, '/mode'), /模式由开发\/管理账号设置/);
   assert.match(await dispatch(app, bob, '/skill show summarize-text'), /技能：summarize-text/);
-  assert.match(await dispatch(app, bob, '/prompt preview 孙悟空'), /孙悟空/);
   const help = await dispatch(app, bob, '/help all');
   assert.doesNotMatch(help, /\/new|\/rename|\/close|\/stop|\/provider|\/model|\/backend|\/reasoning|create|edit|delete/);
   assert.doesNotMatch(await dispatch(app, bob, '/help 会话'), /\/chat (?:new|use|rename|close)/);
@@ -1059,25 +1043,6 @@ test('command permissions protect shared group changes while users can read and 
   const nativeAdmin = groupSession('native-admin', '', { stripped: { appel: true }, event: { member: { roles: [{ id: 'admin' }] } } });
   assert.match(await dispatch(app, nativeAdmin, '/provider gemini'), /需要开发 \/ 管理权限/);
   assert.match(await dispatch(app, manager, '/rename 管理员改名'), /已重命名/);
-});
-
-test('command permissions let users draw with the selected shared template', async () => {
-  const app = apply({ commandPermissions: true, adminUsers: ['manager'], groupChat: true, groupChatShared: true, notifyProgress: false });
-  const { port, token } = await bridgeOf(app.root);
-  const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, {
-    headers: { 'x-bridge-token': token, 'Content-Type': 'application/json' },
-    method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
-  })).json();
-  await call('/state');
-  await dispatch(app, groupSession('manager', '', { userId: 'manager', stripped: { appel: true } }), '/prompt 角色海报');
-  const bob = groupSession('user-draw', '', { userId: 'bob', stripped: { appel: true } });
-  await dispatch(app, bob, '/draw 孙悟空');
-  let job;
-  for (let i = 0; i < 100 && !job; i++) { job = (await call('/state')).job; if (!job) await wait(); }
-  assert.ok(job); assert.match(job.text, /孙悟空/);
-  await call('/result', { id: job.id, threadId: THREAD, segments: [{ type: 'text', text: '模板任务结果' }] });
-  await settle(app.root);
-  assert.deepEqual(bob.sent, ['模板任务结果']);
 });
 
 test('command permissions reserve backend connection probes for management accounts', async t => {
@@ -1148,13 +1113,27 @@ test('disabling command permissions restores open commands while keeping creator
 test('daily help lists only common commands and stays local and authorized', async () => {
   const app = apply({ allowedUsers: ['alice'], groupChat: true });
   const help = await slash(app, '/help');
-  assert.deepEqual(help.match(/^\/[a-z]+/gm), ['/help', '/chat', '/mode', '/task', '/prompt', '/draw']);
+  assert.deepEqual(help.match(/^\/[a-z]+/gm), ['/help', '/chat', '/mode', '/task']);
   assert.ok(help.length < 600, 'daily help should fit in one short message');
   assert.equal(app.stages.some(s => s.kind === 'command'), false, 'short commands must not register bare words in Koishi');
   assert.equal(await dispatch(app, session(), '/help'), help);
   assert.equal(await slash(app, '/help', { userId: 'bob' }), undefined);
   assert.equal(await slash(app, '/help', { isDirect: false }), undefined);
   assert.equal(await slash(app, '/help', { isDirect: false, stripped: { appel: true, content: '/help' } }), help);
+  assert.deepEqual(jobFiles(app.root), []);
+});
+
+test('retired template commands do not appear in help or create sessions and tasks', async () => {
+  const app = apply({ groupChat: true }, true);
+  for (const options of [{}, { isDirect: false, channelId: 'group', stripped: { appel: true } }]) {
+    const help = await slash(app, '/help all', options);
+    assert.doesNotMatch(help, /\/(?:prompt|draw)\b/);
+    assert.match(help, /\/anime\b/);
+    assert.match(await slash(app, '/prompt 角色海报', options), /没有这个命令：\/prompt/);
+    assert.match(await slash(app, '/draw 角色', options), /没有这个命令：\/draw/);
+  }
+  assert.equal(fs.existsSync(path.join(app.root, 'prompts')), false);
+  assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
   assert.deepEqual(jobFiles(app.root), []);
 });
 
@@ -1186,9 +1165,12 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   assert.equal(data.markdown.force_verify_image_resource, true);
   assert.doesNotMatch(data.markdown.content, /\/admin|\/groupfriend/);
   const rows = data.keyboard.content.rows.map(row => row.buttons);
-  assert.deepEqual(rows.map(row => row.map(b => b.render_data.label)), [['会话', '任务', '资源'], ['通知'], ['每日冻梨'], ['Coser 盲盒']]);
-  const [coserInput] = rows.at(-1);
+  assert.deepEqual(rows.map(row => row.map(b => b.render_data.label)),
+    [['会话', '任务', '资源'], ['通知'], ['Coser 盲盒'], ['随机二次元图']]);
+  const [coserInput] = rows.at(-2);
+  const [animeInput] = rows.at(-1);
   assert.deepEqual(coserInput.action, { type: 2, permission: { type: 2 }, data: '/coser', enter: true });
+  assert.deepEqual(animeInput.action, { type: 2, permission: { type: 2 }, data: '/anime', enter: true });
   for (const b of rows.slice(0, -2).flat()) {
     assert.equal(b.render_data.visited_label, b.render_data.label);
     assert.deepEqual(b.action, { type: 2, permission: { type: 2 }, data: '/help ' + b.render_data.label, enter: true });
@@ -1196,8 +1178,8 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   }
   const allHelp = await dispatch(app, direct, '/help all');
   assert.match(allHelp, /命令权限：普通用户/);
-  assert.match(allHelp, /\/pear.*每日冻梨/);
   assert.match(allHelp, /\/coser.*每天不限次数/);
+  assert.match(allHelp, /\/anime.*全年龄向插画/);
 
   const group = Object.assign(session({ isDirect: false, channelId: 'friends', userId: 'manager', messageId: 'group-help',
     elements: [{ type: 'text', attrs: { content: '/help' } }], stripped: { appel: true } }), { bot, seq: 2 });
@@ -1211,16 +1193,21 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   assert.equal(groupCall.channelId, 'friends');
   assert.equal(groupCall.data.msg_id, 'group-help');
   assert.equal(groupCall.data.msg_seq, 3);
-  assert.doesNotMatch(groupCall.data.markdown.content, /\/chat|\/groupfriend|\/admin|点选下方|每日冻梨|Coser 盲盒/);
+  assert.doesNotMatch(groupCall.data.markdown.content, /\/chat|\/groupfriend|\/admin|点选下方|Coser 盲盒/);
   assert.equal(groupCall.data.keyboard.content.rows[0].buttons[0].action.enter, false);
-  assert.deepEqual(groupCall.data.keyboard.content.rows.at(-1).buttons[0].action, { ...coserInput.action, enter: false });
+  assert.deepEqual(groupCall.data.keyboard.content.rows.at(-2).buttons[0].action, { ...coserInput.action, enter: false });
+  assert.deepEqual(groupCall.data.keyboard.content.rows.at(-1).buttons[0].action, { ...animeInput.action, enter: false });
   bot.config = { intents: 1 << 26 };
   group.messageId = 'group-help-with-callback';
   await dispatch(app, group, '/help');
-  const buttons = calls[2].data.keyboard.content.rows.flatMap(row => row.buttons);
-  assert.deepEqual(buttons.map(b => b.render_data.label), ['会话', '任务', '资源', '通知', '管理', '群友', '每日冻梨', 'Coser 盲盒']);
+  const groupRows = calls[2].data.keyboard.content.rows;
+  assert.equal(groupRows.length, 4);
+  const buttons = groupRows.flatMap(row => row.buttons);
+  assert.deepEqual(buttons.map(b => b.render_data.label),
+    ['会话', '任务', '资源', '通知', '管理', '群友', 'Coser 盲盒', '随机二次元图']);
   assert.deepEqual(buttons.map(b => b.render_data.visited_label), buttons.map(b => b.render_data.label));
-  assert.deepEqual(buttons.at(-1).action, { type: 1, permission: { type: 2 }, data: 'bridge_daily_coser' });
+  assert.deepEqual(buttons.at(-2).action, { type: 1, permission: { type: 2 }, data: 'bridge_daily_coser' });
+  assert.deepEqual(buttons.at(-1).action, { type: 1, permission: { type: 2 }, data: 'bridge_daily_anime' });
   const admin = buttons.find(b => b.render_data.label === '管理');
   assert.equal(admin.action.type, 1);
   const click = Object.assign(session({ isDirect: false, channelId: 'friends', userId: 'ordinary' }), {
@@ -1240,120 +1227,52 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   assert.deepEqual(jobFiles(app.root), []);
 });
 
-test('daily pear waits for generation and replies to the originating click with an image and text', async () => {
-  const app = apply({ groupChat: false, groupFriendGroups: ['friends'], commandPermissions: true }, true);
-  const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token };
-  const web = (route, init) => fetch(`http://127.0.0.1:${port}${route}`, { headers, ...init });
-  await web('/state');
-  const replies = [], bytes = visionPng();
-  const bot = {
-    http: { post: assert.fail, delete: assert.fail },
-    internal: {
-      sendFileGuild: async (channel, data) => {
-        assert.equal(channel, 'friends');
-        assert.equal(data.srv_send_msg, false);
-        assert.deepEqual(Buffer.from(data.file_data, 'base64'), bytes);
-        return { file_info: 'pear' };
-      },
-      sendMessage: async (channel, data) => { assert.equal(channel, 'friends'); replies.push(data); return { id: 'reply' }; },
-    },
-  };
-  const click = channelId => Object.assign(session({ isDirect: false, channelId }), {
-    bot,
-    event: { button: { id: 'bridge_daily_pear', data: 'bridge_daily_pear' } },
-    qq: { t: 'INTERACTION_CREATE', id: 'button-event', d: { id: 'click', type: 11, group_openid: channelId, group_member_openid: 'alice' } },
-  });
-  const onClick = app.events.get('interaction/button');
-  await onClick(click('disabled'));
-  assert.deepEqual(replies, []);
-  assert.deepEqual(jobFiles(app.root), []);
-  const origin = click('friends');
-  await Promise.all([onClick(origin), onClick(click('friends'))]);
-  const [job] = jobFiles(app.root);
-  assert.match(job.imageCaption, /今日冻梨/);
-  assert.equal(job.owner, 'alice');
-  assert.deepEqual(replies, []);
-  assert.deepEqual(origin.sent, []);
-  assert.equal(await slash(app, '/pear'), undefined);
-  assert.equal(jobFiles(app.root).length, 1);
-  let remote;
-  for (let i = 0; i < 100 && !remote; i++) {
-    remote = (await (await web('/state')).json()).job;
-    if (!remote) await wait();
-  }
-  assert.equal(remote?.id, job.id);
-  assert.match(remote.text, /生成一张.*冻梨/s);
-  assert.equal((await web('/result-asset?id=' + job.id + '&i=0', { method: 'POST', body: bytes })).status, 200);
-  assert.equal((await web('/result', { method: 'POST', body: JSON.stringify({ id: job.id, threadId: THREAD,
-    segments: [{ type: 'image', asset: 0 }] }) })).status, 200);
-  await settle(app.root);
-  assert.deepEqual(origin.sent, []);
-  assert.deepEqual(replies, [
-    { msg_type: 7, media: { file_info: 'pear' }, content: '', event_id: 'button-event', msg_seq: 1 },
-    { msg_type: 2, markdown: { content: `<qqbot-at-user id="alice" /> ${job.imageCaption}` }, event_id: 'button-event', msg_seq: 2 },
-  ]);
-  assert.equal(await slash(app, '/pear'), undefined);
-  const replay = click('friends');
-  replay.qq.id = 'new-click';
-  await onClick(replay);
-  assert.deepEqual(replies.slice(2), replies.slice(0, 2).map(body => ({ ...body, event_id: 'new-click' })));
-  assert.equal(jobFiles(app.root).length, 1);
-});
+test('/anime uploads bytes before sending credits for direct commands and group buttons', async t => {
+  const app = apply({ groupChat: true, allowedUsers: ['alice'] }, true);
+  const url = 'https://cdn.donmai.us/original/00/00/art.png';
+  const bytes = visionPng();
+  const request = t.mock.method(globalThis, 'fetch', async input => input === url ? new Response(bytes) : Response.json({
+    id: 100, rating: 'g', created_at: '2015-01-01T00:00:00Z', file_url: url, tag_string_artist: 'Artist',
+    source: 'https://x.com/artist/status/123',
+  }));
+  assert.equal(await slash(app, '/anime', { userId: 'outsider' }), undefined);
+  assert.equal(await slash(app, '/anime', { isDirect: false }), undefined);
+  assert.equal(await slash(app, '/anime nsfw'), '用法：/anime');
+  assert.equal(request.mock.callCount(), 0);
 
-test('/pear reports a failed generation and a fresh request in the original chat regenerates the same draw once', async () => {
-  const app = apply({ groupChat: true }, true);
-  const { port, token } = await bridgeOf(app.root);
-  const web = (route, init) => fetch(`http://127.0.0.1:${port}${route}`, { headers: { 'x-bridge-token': token }, ...init });
-  await web('/state');
-  const direct = session();
-  assert.equal(await dispatch(app, direct, '/pear'), undefined);
-  assert.equal(await dispatch(app, direct, '/pear'), undefined);
-  assert.deepEqual(direct.sent, []);
-  let remote;
-  for (let i = 0; i < 100 && !remote; i++) {
-    remote = (await (await web('/state')).json()).job;
-    if (!remote) await wait();
-  }
-  assert.ok(remote);
-  assert.equal((await web('/result', { method: 'POST', body: JSON.stringify({ id: remote.id, threadId: THREAD,
-    segments: [{ type: 'text', text: '未返回图片' }] }) })).status, 200);
-  const [job] = await settle(app.root);
-  assert.equal(job.status, 'failed');
-  assert.equal(direct.sent.length, 1);
-  assert.equal(typeof direct.sent[0], 'string');
-  assert.ok(direct.sent[0].includes(job.imageCaption));
-  assert.match(direct.sent[0], /卡图生成失败/);
-  assert.match(await dispatch(app, direct, '/pear'), /再发 \/pear 补图/);
-  await dispatch(app, session({ isDirect: false, channelId: 'elsewhere', messageId: 'other-chat', stripped: { appel: true } }), '/pear');
-  assert.equal(jobFiles(app.root).length, 1);
-  const retry = session({ messageId: 'new-request' });
   const replies = [];
-  retry.bot = { internal: {
-    sendFilePrivate: async () => ({ file_info: 'pear' }),
-    sendPrivateMessage: async (_channel, message) => { replies.push(message); return { id: 'reply' }; },
-  } };
-  await dispatch(app, retry, '/pear');
-  await dispatch(app, session({ messageId: 'one-more-click' }), '/pear');
-  const jobs = jobFiles(app.root);
-  assert.equal(jobs.length, 2);
-  const replacement = jobs.find(item => item.id !== job.id);
-  assert.deepEqual(replacement.input, job.input);
-  assert.equal(replacement.imageCaption, job.imageCaption);
-  let next;
-  for (let i = 0; i < 100 && !next; i++) {
-    next = (await (await web('/state')).json()).job;
-    if (!next) await wait();
-  }
-  assert.equal(next?.id, replacement.id);
-  assert.equal((await web('/result-asset?id=' + next.id + '&i=0', { method: 'POST', body: visionPng() })).status, 200);
-  assert.equal((await web('/result', { method: 'POST', body: JSON.stringify({ id: next.id, threadId: THREAD,
-    segments: [{ type: 'image', asset: 0 }] }) })).status, 200);
-  const completed = (await settle(app.root)).find(item => item.id === next.id);
-  assert.equal(completed.status, 'ready');
-  assert.equal(completed.delivery, 'sent');
-  assert.deepEqual(replies.map(item => item.msg_type), [7, 0]);
-  assert.equal(replies[1].content, job.imageCaption);
+  let rejectUpload = false;
+  const upload = async (channel, body) => {
+    assert.ok(['alice', 'friends'].includes(channel));
+    assert.equal(body.url, undefined);
+    assert.equal(body.file_type, 1);
+    assert.equal(body.srv_send_msg, false);
+    assert.deepEqual(Buffer.from(body.file_data, 'base64'), bytes);
+    if (rejectUpload) throw Error('QQ upload rejected');
+    return { file_info: 'uploaded' };
+  };
+  const submit = async (channel, body) => { replies.push({ channel, body }); return { id: 'sent' }; };
+  const bot = { internal: { sendFilePrivate: upload, sendFileGuild: upload, sendPrivateMessage: submit, sendMessage: submit } };
+  const direct = Object.assign(session(), { bot });
+  const caption = '画师 Artist · X 帖文 123 · Danbooru 图号 100';
+  assert.equal(await dispatch(app, direct, '/anime'), caption);
+  const buttonId = 'bridge_daily_anime';
+  const click = Object.assign(session({ isDirect: false, channelId: 'friends' }), {
+    messageId: undefined, bot,
+    event: { button: { id: buttonId, data: buttonId } },
+    qq: { t: 'INTERACTION_CREATE', id: 'envelope', d: { id: 'click', type: 11, group_openid: 'friends' } },
+  });
+  await app.events.get('interaction/button')(click);
+  assert.equal(request.mock.callCount(), 4);
+  assert.deepEqual(replies, [
+    { channel: 'alice', body: { msg_type: 7, media: { file_info: 'uploaded' }, content: '', msg_id: 'm1', msg_seq: 1 } },
+    { channel: 'friends', body: { msg_type: 7, media: { file_info: 'uploaded' }, content: '', event_id: 'envelope', msg_seq: 1 } },
+    { channel: 'friends', body: { msg_type: 0, content: caption, event_id: 'envelope', msg_seq: 2 } },
+  ]);
+  rejectUpload = true;
+  assert.equal(await dispatch(app, direct, '/anime'), 'QQ 未确认图片发送，请稍后再抽。');
+  assert.equal(replies.length, 3);
+  assert.deepEqual(jobFiles(app.root), []);
 });
 
 test('Coser draws and resends an attributed character while deduplicating QQ redelivery', async () => {
@@ -1387,7 +1306,6 @@ test('Coser draws and resends an attributed character while deduplicating QQ red
   const jobs = jobFiles(app.root);
   assert.equal(jobs.length, 3);
   assert.equal(new Set(jobs.map(job => job.messageId)).size, 3);
-  assert.equal(fs.existsSync(path.join(app.root, 'daily-pear')), false);
   const expectedOrigins = new Map(replies.map(item => [item.content.match(/[a-f0-9]{12}/)[0], item.event_id]));
   expectedOrigins.set(acknowledgement.match(/[a-f0-9]{12}/)[0], undefined);
 
@@ -1532,7 +1450,7 @@ test('mode help stays concise, advanced commands remain available, and invalid s
   assert.match(await slash(app, '/mode'), /当前模式：聊天/);
   assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
   assert.match(await slash(app, '/mode 工作'), /已切换到工作/);
-  assert.deepEqual((await slash(app, '/help')).match(/^\/[a-z]+/gm), ['/help', '/chat', '/mode', '/task', '/skill', '/prompt', '/draw']);
+  assert.deepEqual((await slash(app, '/help')).match(/^\/[a-z]+/gm), ['/help', '/chat', '/mode', '/task', '/skill']);
   assert.match(await slash(app, '/help all'), /\/admin.*reasoning/);
   assert.doesNotMatch(await slash(app, '/help all'), /\/backend/);
   assert.match(await slash(app, '/model'), /local-chat/);
@@ -1592,7 +1510,7 @@ test('all short commands remain gated by private authorization and group mention
   for (const text of ['/help', '/new', '/chat', '/chat new', '/chat use id', '/chat rename 名称', '/chat close',
     '/task', '/task stop', '/task retry', '/notify off', '/admin', '/admin provider gemini', '/admin model', '/admin reasoning high',
     '/backend lmstudio', '/skill', '/skill show summarize-text', '/skill summarize-text', '/skill off', '/preset', '/preset show', '/preset role',
-    '/preset create role\n正文', '/preset edit role\n正文', '/preset delete role', '/prompt', '/prompt 角色海报', '/prompt preview 英雄', '/draw 英雄', '/close', '/status', '/stop', '/retry', '/logs off', '/reasoning high']) {
+    '/preset create role\n正文', '/preset edit role\n正文', '/preset delete role', '/close', '/status', '/stop', '/retry', '/logs off', '/reasoning high']) {
     assert.equal(await slash(app, text, { userId: 'mallory' }), undefined);
     assert.equal(await slash(app, text, { isDirect: false, channelId: 'group', stripped: { appel: false, content: text } }), undefined);
   }
@@ -2297,6 +2215,75 @@ test('preset commands bind per conversation, reread local edits, inherit on /new
   assert.match(await slash(rebooted, '/new 网页新会话'), /沿用本地预设：角色 B/);
 });
 
+test('LM Studio desktop presets apply prompt and sampling parameters through QQ and keep per-task snapshots', async t => {
+  const provider = await localServer(t);
+  const root = temp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'desktop-presets');
+  fs.mkdirSync(dir);
+  const file = path.join(dir, 'arbitrary-filename.preset.json');
+  const write = fields => fs.writeFileSync(file, JSON.stringify({
+    name: '故事助手', operation: { fields: Object.entries(fields).map(([key, value]) => ({ key: 'llm.prediction.' + key, value })) },
+    load: { fields: [{ key: 'llm.load.contextLength', value: 9999 }] },
+  }));
+  write({ systemPrompt: '桌面提示词', temperature: 0.4, topKSampling: 24,
+    topPSampling: { checked: true, value: 0.9 }, repeatPenalty: { checked: false, value: 1.2 },
+    'llama.presencePenalty': { checked: true, value: 0.35 }, maxPredictedTokens: { checked: true, value: 90 },
+    minPSampling: { checked: true, value: 0.06 } });
+  const config = { dataDir: root, lmStudioPresetsDir: dir, lmStudioDefaultPreset: 'lmstudio/故事助手',
+    lmStudioBaseUrl: provider.url, lmStudioMaxTokens: 120, notifyProgress: false };
+  const app = apply(config);
+  fs.writeFileSync(path.join(root, 'presets', '故事助手.md'), '插件提示词');
+  assert.match(await slash(app, '/preset list'), /lmstudio\/故事助手 \[LM Studio\]/);
+  assert.match(await slash(app, '/preset show 故事助手'), /插件提示词/);
+  assert.match(await slash(app, '/preset show lmstudio/故事助手'), /"temperature":0\.4[\s\S]*桌面提示词/);
+  assert.match(await slash(app, '/preset edit lmstudio/故事助手\n改写'), /请在 LM Studio/);
+  assert.match(await slash(app, '/preset delete lmstudio/故事助手'), /请在 LM Studio/);
+  await slash(app, '/mode 本地');
+  assert.match(await slash(app, '/preset show'), /当前本地预设：lmstudio\/故事助手[\s\S]*桌面提示词/);
+  assert.match(await slash(app, '/task'), /当前本地预设：lmstudio\/故事助手/);
+  const s = session({ elements: [{ type: 'text', attrs: { content: '第一轮' } }] });
+  await dispatch(app, s); await settle(root);
+  const [first] = jobFiles(root);
+  const { messages, ...params } = provider.requests[0];
+  assert.deepEqual(messages[0], { role: 'system', content: '桌面提示词' });
+  assert.deepEqual(params, { model: first.model, stream: false, temperature: 0.4, top_k: 24,
+    top_p: 0.9, repeat_penalty: 1, presence_penalty: 0.35, max_tokens: 90 });
+
+  write({ systemPrompt: '桌面提示词', temperature: 0.6, maxPredictedTokens: { checked: true, value: 200 } });
+  assert.match(await slash(app, '/chat new 新话题'), /沿用本地预设：lmstudio\/故事助手/);
+  s.messageId = 'desktop-preset-edited';
+  await dispatch(app, s); await settle(root);
+  const edited = jobFiles(root).find(job => job.messageId === s.messageId);
+  assert.notEqual(edited.preset.revision, first.preset.revision, 'a parameter-only edit changes the revision');
+  assert.equal(jobFiles(root).find(job => job.id === first.id).preset.request.temperature, 0.4);
+  assert.equal(provider.requests[1].temperature, 0.6);
+  assert.equal(provider.requests[1].max_tokens, 120);
+  assert.equal(provider.requests[1].messages.length, 2);
+
+  write({ temperature: 0 });
+  s.messageId = 'desktop-preset-sampling-only';
+  await dispatch(app, s); await settle(root);
+  assert.equal(provider.requests[2].temperature, 0);
+  assert.equal(provider.requests[2].messages.some(message => message.role === 'system'), false);
+
+  await slash(app, '/preset off');
+  for (const dispose of app.disposes) dispose();
+  const rebooted = apply(config);
+  assert.match(await slash(rebooted, '/preset list'), /当前本地预设：未启用/);
+  await slash(rebooted, '/chat new 关闭预设');
+  s.messageId = 'desktop-preset-off';
+  await dispatch(rebooted, s); await settle(root);
+  assert.equal(provider.requests[3].temperature, undefined);
+  assert.equal(provider.requests[3].max_tokens, 120);
+
+  assert.match(await slash(rebooted, '/preset 故事助手'), /已选择本地预设：故事助手/);
+  s.messageId = 'desktop-preset-override';
+  await dispatch(rebooted, s); await settle(root);
+  assert.equal(provider.requests[4].messages[0].content, '插件提示词');
+  assert.equal(provider.requests[4].temperature, undefined);
+});
+
 test('queued local messages keep their original preset when files change; switching waits until the task ends', async t => {
   let reached, release;
   const started = new Promise(resolve => { reached = resolve; });
@@ -2442,203 +2429,6 @@ test('a failed or racing model lookup never changes backend or submits a task', 
   assert.match(await dispatch(app, s, '/backend'), /当前后端：ChatGPT 网页/);
 });
 
-test('image template selection, preview and paging are local and persist per conversation', async () => {
-  const app = apply({ groupChat: true });
-  assert.match(await slash(app, '/prompt'), /未选择[\s\S]*角色海报/);
-  assert.match(await slash(app, '/draw 英雄'), /请先用 \/prompt/);
-  assert.match(await slash(app, '/prompt 角色海报'), /已选择图片模板/);
-  assert.match(await slash(app, '/prompt show'), /\{\{角色名\}\}/);
-  const preview = await slash(app, '/prompt preview 黑衣剑士 $&');
-  assert.match(preview, /黑衣剑士 \$&amp;/);
-  assert.ok(!preview.includes('{{角色名}}'));
-  assert.match(preview, /尚未发送/);
-  assert.match(await slash(app, '/prompt', { userId: 'bob' }), /未选择/);
-  assert.match(await slash(app, '/prompt', { isDirect: false, channelId: 'group', stripped: { appel: true } }), /未选择/);
-  const first = JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items[0];
-  await slash(app, '/new 新图');
-  assert.match(await slash(app, '/prompt'), /当前图片模板：角色海报/);
-  await slash(app, '/prompt off');
-  assert.match(await slash(app, '/prompt'), /未选择/);
-  await slash(app, `/chat ${first.id}`);
-  fs.writeFileSync(path.join(app.root, 'prompts', '角色海报.md'), '{{角色名}}' + '长'.repeat(3000));
-  assert.match(await slash(app, '/prompt show'), /第 1\/3 页/);
-  assert.match(await slash(app, '/prompt preview --page 2 英雄'), /第 2\/3 页/);
-  assert.match(await slash(app, '/prompt show --page 99'), /只有 3 页/);
-  assert.deepEqual(jobFiles(app.root), []);
-  for (const dispose of app.disposes) dispose();
-  const restarted = apply({ dataDir: app.root });
-  assert.match(await slash(restarted, '/prompt'), /当前图片模板：角色海报/);
-  assert.match(await slash(restarted, '/prompt show'), /长/);
-});
-
-test('QQ image templates are public, creator-managed and retain independent selection after restart', async () => {
-  const app = apply();
-  const bob = { userId: 'bob' };
-  assert.match(await slash(app, '/prompt create 共享海报\n画{{角色名}}，{{画风|水彩}}'), /已创建公共图片模板/);
-  assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
-  assert.match(await slash(app, '/prompt'), /共享海报 \[我创建\]/);
-  assert.match(await slash(app, '/prompt', bob), /共享海报 \[公共\]/);
-  const show = await slash(app, '/prompt show 共享海报', bob);
-  assert.match(show, /仅创建者可管理[\s\S]*画\{\{角色名\}\}/);
-  assert.doesNotMatch(show, /koishi-image-prompt|alice/);
-  assert.match(await slash(app, '/prompt create 共享海报\n{{角色名}}', bob), /同名/);
-  assert.match(await slash(app, '/prompt edit 共享海报\n{{角色名}}', bob), /只有创建者/);
-  assert.match(await slash(app, '/prompt delete 共享海报', bob), /只有创建者/);
-  assert.match(await slash(app, '/prompt edit 角色海报\n{{角色名}}'), /本地创建/);
-  assert.match(await slash(app, '/prompt delete 角色海报'), /本地创建/);
-  await slash(app, '/prompt 共享海报', bob);
-  await slash(app, '/prompt 角色海报');
-  await slash(app, '/new 新图', bob);
-  assert.match(await slash(app, '/prompt', bob), /当前图片模板：共享海报/);
-  assert.match(await slash(app, '/prompt'), /当前图片模板：角色海报/);
-  for (const dispose of app.disposes) dispose();
-  const rebooted = apply({ dataDir: app.root });
-  assert.match(await slash(rebooted, '/prompt', bob), /当前图片模板：共享海报/);
-  assert.match(await slash(rebooted, '/prompt edit 共享海报\n{{角色名}}', bob), /只有创建者/);
-  assert.match(await slash(rebooted, '/prompt edit 共享海报\n新版{{角色名}}'), /已更新/);
-  assert.match(await slash(rebooted, '/prompt preview 英雄', bob), /新版英雄/);
-  assert.match(await slash(rebooted, '/prompt delete 共享海报'), /已删除/);
-  assert.match(await slash(rebooted, '/draw 英雄', bob), /未找到模板/);
-  assert.match(await slash(rebooted, '/prompt off', bob), /已取消/);
-  assert.match(await slash(rebooted, '/prompt'), /当前图片模板：角色海报/);
-  assert.deepEqual(jobFiles(app.root), []);
-});
-
-test('image template management validates multiline syntax, paginates safely and never generates', async () => {
-  const app = apply();
-  const name = '带 空格的模板';
-  const body = '{{角色名}}\n' + '😀'.repeat(3200) + '\n末尾<at id="bot"/> &内容';
-  assert.match(await slash(app, `/PROMPT CREATE ${name}\r\n${body}`), /已创建/);
-  const first = await slash(app, `/prompt show ${name}`);
-  const pages = Number(/第 1\/(\d+) 页/.exec(first)[1]); assert.ok(pages > 1);
-  for (let page = 1; page <= pages; page++) {
-    const result = await slash(app, `/prompt show --page ${page} ${name}`);
-    assert.ok(result.length <= 1500);
-    assert.doesNotMatch(result, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
-    if (page === pages) assert.match(result, /末尾&lt;at id="bot"\/&gt; &amp;内容/);
-  }
-  for (let i = 0; i < 16; i++) await slash(app, `/prompt create 模板${i}\n{{角色名}}`);
-  assert.match(await slash(app, '/prompt list 2'), /第 2\//);
-  for (const value of ['create 名称', 'create 名称\n', 'edit 名称', 'delete', 'delete 名称\n正文',
-    'show 名称\n正文', 'preview 英雄\n正文', 'list\n正文', 'off\n正文', 'off extra'])
-    assert.match(await slash(app, '/prompt ' + value), /用法/);
-  assert.match(await slash(app, '/prompt create 无效\n没有角色占位符'), /占位符/);
-  assert.match(await slash(app, '/prompt create 超长\n{{角色名}}' + '字'.repeat(8000)), /最多 8000/);
-  assert.match(await slash(app, `/prompt edit ${name}\n没有角色占位符`), /占位符/);
-  assert.match(await slash(app, `/prompt show ${name}`), /\{\{角色名\}\}/);
-  assert.equal(fs.existsSync(path.join(app.root, 'prompts', '无效.md')), false);
-  assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
-  assert.deepEqual(jobFiles(app.root), []);
-});
-
-test('image template management follows private access and group mention gates with creator-only mutations', async () => {
-  const app = apply({ allowedUsers: ['alice'], groupChat: true });
-  const member = { userId: 'group-bob', isDirect: false, channelId: 'group', stripped: { appel: true } };
-  const command = '/prompt create 群模板\n画{{角色名}}';
-  const file = path.join(app.root, 'prompts', '群模板.md');
-  assert.equal(await slash(app, command, { userId: 'group-bob' }), undefined);
-  assert.equal(await slash(app, command, { ...member, stripped: { appel: false } }), undefined);
-  assert.equal(fs.existsSync(file), false);
-  assert.match(await slash(app, command, member), /已创建/);
-  assert.match(await slash(app, '/prompt show 群模板'), /画\{\{角色名\}\}/);
-  assert.match(await slash(app, '/prompt edit 群模板\n新{{角色名}}'), /只有创建者/);
-  assert.match(await slash(app, '/prompt delete 群模板'), /只有创建者/);
-  assert.equal(await slash(app, '/prompt delete 群模板', { ...member, stripped: { appel: false } }), undefined);
-  assert.match(await slash(app, '/prompt edit 群模板\n新{{角色名}}', member), /已更新/);
-  assert.match(await slash(app, '/prompt delete 群模板', member), /已删除/);
-  assert.equal(fs.existsSync(file), false);
-  assert.deepEqual(jobFiles(app.root), []);
-});
-
-test('QQ image template edits and deletion preserve the submitted web request and image delivery', async () => {
-  const app = apply({ notifyProgress: false });
-  const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
-  const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers });
-  await beat();
-  const body = '生成{{角色名}}的图片。' + '细节'.repeat(850) + '\n主角：{{角色名}}';
-  assert.match(await slash(app, '/prompt create 测试海报\n' + body), /已创建公共图片模板/);
-  await slash(app, '/prompt 测试海报');
-  const s = session({ messageId: 'draw-test' });
-  await dispatch(app, s, '/draw 黑衣剑士');
-  let request;
-  for (let attempt = 0; attempt < 300 && !request; attempt++) {
-    request = (await (await beat()).json()).job;
-    if (!request) await new Promise(resolve => setTimeout(resolve, 10));
-  }
-  assert.ok(request);
-  assert.equal(request.text, body.replaceAll('{{角色名}}', '黑衣剑士'));
-  assert.ok(!request.text.includes('/draw'));
-  assert.equal(jobFiles(app.root)[0].imagePrompt.owner, undefined);
-  assert.match(await slash(app, '/prompt edit 测试海报\n新版{{角色名}}'), /已更新/);
-  assert.match(await slash(app, '/prompt preview 第二人'), /新版第二人/);
-  assert.match(await slash(app, '/draw 第二人', { messageId: 'busy-draw' }), /当前会话仍在处理/);
-  assert.match(await slash(app, '/prompt delete 测试海报'), /已删除公共图片模板/);
-  assert.match(await slash(app, '/draw 第二人', { messageId: 'deleted-draw' }), /未找到模板/);
-  await dispatch(app, s, '/draw 黑衣剑士');
-  assert.equal(jobFiles(app.root).length, 1, 'duplicate draw never submits twice');
-  assert.equal(jobFiles(app.root)[0].imagePrompt.template, body);
-  const bytes = pngBytes(512);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/result-asset?id=${request.id}&i=0`,
-    { method: 'POST', headers: { 'x-bridge-token': token }, body: bytes })).status, 200);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/result`, { method: 'POST', headers,
-    body: JSON.stringify({ id: request.id, threadId: THREAD, segments: [{ type: 'image', asset: 0 }] }) })).status, 200);
-  const [finished] = await settle(app.root);
-  assert.equal(finished.delivery, 'sent');
-  assert.deepEqual(s.sent, [`<img src="data:image/png;base64,${bytes.toString('base64')}"/>`]);
-  assert.equal(finished.input[0].text, request.text);
-  await slash(app, `/retry ${request.id}`, { messageId: 'retry-draw' });
-  assert.equal(jobFiles(app.root).length, 1);
-});
-
-test('draw validates missing files and roles and refuses local backend without submitting; ordinary chat stays unchanged', async t => {
-  const provider = await localServer(t);
-  const app = apply({ lmStudioBaseUrl: provider.url });
-  await slash(app, '/prompt 角色海报');
-  assert.match(await slash(app, '/draw'), /角色名须/);
-  assert.match(await slash(app, '/draw a\nb'), /单行文本/);
-  assert.match(await slash(app, '/prompt ../secret'), /模板名称/);
-  const file = path.join(app.root, 'prompts', '角色海报.md');
-  fs.unlinkSync(file);
-  assert.match(await slash(app, '/draw 英雄'), /未找到模板/);
-  fs.writeFileSync(file, '{{角色名}}'.repeat(100));
-  assert.match(await slash(app, '/draw ' + '人'.repeat(100)), /替换后/);
-  fs.writeFileSync(file, '生成{{角色名}}的图片');
-  await slash(app, '/backend lmstudio');
-  assert.match(await slash(app, '/draw 英雄'), /先发送 \/mode 聊天/);
-  assert.deepEqual(jobFiles(app.root), []);
-  assert.equal(provider.requests.length, 0);
-  await slash(app, '/backend web');
-  const s = session({ messageId: 'ordinary-after-template', elements: [{ type: 'text', attrs: { content: '修改上一张图的背景' } }] });
-  await dispatch(app, s); await settle(app.root);
-  assert.deepEqual(jobFiles(app.root)[0].input, [{ type: 'text', text: '修改上一张图的背景' }]);
-  assert.equal(jobFiles(app.root)[0].imagePrompt, undefined);
-  assert.match(await dispatch(app, session({ messageId: 'long-ordinary', elements: [{ type: 'text', attrs: { content: '字'.repeat(1501) } }] })), /文字最多 1500/);
-});
-
-test('multi-variable previews preserve all parameters in page navigation and /draw sends the same expanded text', async () => {
-  const app = apply({ notifyProgress: false });
-  const body = '{{角色名}} {{场景|花园}} {{道具}}\n' + '细节'.repeat(1500);
-  fs.writeFileSync(path.join(app.root, 'prompts', '参数测试.md'), body);
-  assert.match(await slash(app, '/prompt 参数测试'), /必填参数：道具[\s\S]*可选参数：场景、补充要求/);
-  assert.match(await slash(app, '/draw 孙悟空'), /缺少必填参数：道具/);
-  const request = String.raw`孙悟空 | 场景=雨\|夜 | 道具=金箍棒 | 补充要求=水彩`;
-  const preview = await slash(app, '/prompt preview ' + request);
-  assert.match(preview, /孙悟空 雨\|夜 金箍棒/);
-  const navigation = preview.match(/(\/prompt preview --page 2 [^\n]+) 查看下一页。/)[1];
-  assert.equal(navigation, '/prompt preview --page 2 ' + request);
-  assert.match(await slash(app, navigation), /第 2\//);
-  assert.deepEqual(jobFiles(app.root), [], 'previews and validation failures never submit');
-  await slash(app, '/draw ' + request, { messageId: 'multi-draw' }); await settle(app.root);
-  const [job] = jobFiles(app.root);
-  assert.equal(job.imagePrompt.request, request);
-  assert.equal(job.imagePrompt.parameters.场景, '雨|夜');
-  assert.equal(job.imagePrompt.parameters.道具, '金箍棒');
-  assert.equal(job.input[0].text, job.imagePrompt.text);
-  assert.match(job.input[0].text, /补充要求：水彩/);
-  assert.ok(!job.input[0].text.includes('{{'));
-});
-
 test('Gemini commands route through real HTTP and retain its own context across provider switches',async()=>{
  const app=apply({defaultWebProvider:'gemini',notifyProgress:false});
  assert.match(await slash(app,'/provider'),/gemini/);assert.match(await slash(app,'/reasoning'),/跟随网页/);
@@ -2681,16 +2471,15 @@ test('DeepSeek commands route through real HTTP and retain its own context acros
  assert.equal(data().items.at(-1).contexts.chat.providers.deepseek.threadId,undefined);
 });
 
-test('DeepSeek image templates reach the website as text and its capability explanation is delivered normally',async()=>{
+test('DeepSeek receives a drawing request as chat text and returns its capability explanation',async()=>{
  const app=apply({defaultWebProvider:'deepseek',notifyProgress:false});
  const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-deepseek-v1','Content-Type':'application/json'};
  const call=(route,body)=>fetch('http://127.0.0.1:'+port+route,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
  await call('/state');
- await slash(app,'/prompt create ds-template\n画{{角色名}}');await slash(app,'/prompt ds-template');
- const s=session({messageId:'deepseek-draw'});assert.equal(await dispatch(app,s,'/draw 星星'),undefined);await wait();
+ const s=session({messageId:'deepseek-draw',elements:[{type:'text',attrs:{content:'画星星'}}]});
+ assert.equal(await dispatch(app,s),undefined);await wait();
  const job=(await(await call('/state')).json()).job;
  assert.equal(job.provider,'deepseek');assert.equal(job.text,'画星星');assert.deepEqual(job.images,[]);
- assert.equal(jobFiles(app.root)[0].imagePrompt.text,job.text);
  const reply='我无法直接生成图片，但可以帮你编写提示词。';
  assert.equal((await call('/result',{id:job.id,provider:'deepseek',threadId:'ca37877b-db66-4a69-a97a-337f3d15387d',segments:[{type:'text',text:reply}]})).status,200);
  const jobs=await settle(app.root);assert.equal(jobs[0].status,'ready');assert.equal(jobs[0].delivery,'sent');assert.deepEqual(s.sent,[reply]);

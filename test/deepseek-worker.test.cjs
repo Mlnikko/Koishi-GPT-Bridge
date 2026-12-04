@@ -27,8 +27,8 @@ test('DeepSeek cannot execute Work, native skills or reasoning settings',async()
   const w=worker(null,()=>({}));await w.step({...task,...extra});assert.equal(w.calls.some(c=>c.create),false);assert.match(w.calls.find(c=>c.route==='/failure').body.message,/能力不匹配/);
  }
 });
-test('DeepSeek submits template text once and returns a website capability explanation as a normal reply',async()=>{
- const job={...task,text:'画星星',imagePrompt:{text:'画星星'}};
+test('DeepSeek submits a drawing request once and returns the website capability explanation',async()=>{
+ const job={...task,text:'画星星'};
  const reply='我无法直接生成图片，但可以帮你编写提示词。';
  const w=worker(current({...job,phase:'filled'}),op=>op==='inspect'?{owns:true,turnId:'-2',responseId:'2',threadId:THREAD,completed:true,replyLength:reply.length,signature:reply}:{threadId:THREAD,segments:[{type:'text',text:reply}],images:[]});
  await w.step(job);assert.equal(w.calls.filter(c=>c.op==='send').length,1);assert.equal(w.calls.find(c=>c.op==='send').job.text,job.text);

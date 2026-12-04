@@ -48,16 +48,8 @@ plugins:
 ```
 
 - **群画廊**需要现有画廊服务。新安装在插件表单中填写 `url`、`groupId` 和 `key`。上面的最小配置适用于原数据目录中已有 `gallery-upload.json` 的实例。重启后插件会继续处理该目录的 `gallery-outbox/`。收到新图需要同时启用主桥。字段格式见[运维说明](operations.md#可选服务配置)。
-- **QQ 趣味抽图**单独启用时按自己的白名单和群聊设置响应 `/pear` 并返回文字卡。同时启用主桥时，每日冻梨和 Coser 盲盒都使用主桥的准入规则，由 ChatGPT 网页执行器出图。在 `qq-image-draw` 的 `coserWorks` 表中可以指定作品和角色。设 `enableCoser: false` 可以关闭盲盒。[Coser 盲盒用法](commands.md#coser-盲盒)
-- **从内置版本升级**时，先等在途任务完成并停止旧实例，保留完整数据目录，再换用本次主桥和需要的插件。在两个子插件的 `dataDir` 中填写原桥接数据目录，尤其是自定义目录或旧版源码的 `data/`。应填写包含 `daily-pear/` 或 `gallery-outbox/` 的父目录。画廊沿用原发布地址与群标识即可续传，冻梨按原收据识别当日已抽过的卡。
-
-### 从 daily-pear 迁移
-
-1. 等待在途任务结束，停止 Koishi，安装上方的 `koishi-plugin-qq-image-draw` 安装包。
-2. 用新的 `qq-image-draw` 条目替换 `koishi.yml` 里的 `daily-pear` 条目。在新条目下只填写原 `dataDir`，其余参数使用新版默认值。如需单独运行，可按上方新装示例设置该插件的 QQ 准入。与主桥一起运行时，以主桥的 QQ 准入设置为准。
-3. 用实例原有的包管理器移除旧的 `koishi-plugin-daily-pear`，再启动 Koishi。
-
-原 `dataDir` 下的 `daily-pear/` 目录是冻梨收据目录。新版原位读取当日卡片和关联任务，直接使用新版的菜单和玩法。
+- **QQ 趣味抽图**单独启用时按自己的白名单和群聊设置响应 `/anime`。同时启用主桥时，抽图命令和菜单按钮沿用主桥的准入规则，Coser 盲盒由 ChatGPT 网页执行器出图。`coserWorks` 表可指定 Coser 作品和角色。通过 `enableCoser` 和 `enableAnime` 可分别关闭对应玩法。[Coser 盲盒用法](commands.md#coser-盲盒) · [随机二次元图用法](commands.md#随机二次元图)
+- **从内置群画廊升级**时，先等在途任务完成并停止旧实例，保留完整数据目录。在 `group-gallery` 的 `dataDir` 中填写 `gallery-outbox/` 的父目录。画廊沿用原发布地址与群标识即可续传。
 
 ## 通过控制台安装 Chrome / Edge 扩展
 
@@ -137,7 +129,7 @@ setup 和 doctor 是 `koishi-plugin-chatgpt-bridge` 的命令，不是独立 npm
 - 保留原位置：将 `dataDir` 设为原目录的绝对路径，保留旧项目中的该目录。
 - 迁到实例：停止实例，将完整数据复制到空的 `<实例>/data/codex-image-local/`，显式指定新 `dataDir`；保留原目录作备份。
 
-复制范围包括会话、偏好、`jobs/`、`lmstudio/`、`prompts/`、`presets/`、`skills/`、`group-memory/` 和 `web-bridge-token`，仅复制会话 JSON 会缺少图片及结果。外部 `skillsDir` 单独保留或调整。
+复制范围包括会话、偏好、`jobs/`、`lmstudio/`、`presets/`、`skills/`、`group-memory/` 和 `web-bridge-token`，仅复制会话 JSON 会缺少图片及结果。外部 `skillsDir` 单独保留或调整。
 旧配置键 `codex-image-local` 切换为 `chatgpt-bridge`，保留配置值及实例后缀，避免同时启用两个插件实例。
 使用同一数据目录重新导出扩展、重载并运行 doctor，再检查 `/chat`、`/task` 和新消息。插件不会自动移动或删除数据。
 

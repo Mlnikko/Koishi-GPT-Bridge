@@ -103,7 +103,7 @@ test('provider capabilities reject unsupported requests before any execution', (
   for (const extra of [{ input: [{ type: 'image' }] }, { skill: { name: 'x' } },
     { reasoningEffort: 'high' }, { preset: {} }])
     assert.throws(() => providers.forTask({ provider: 'fixture-web', mode: 'chat', ...extra }), /不支持/);
-  assert.equal(providers.forTask({ provider: 'fixture-web', mode: 'chat', imagePrompt: { text: '画星星' },
+  assert.equal(providers.forTask({ provider: 'fixture-web', mode: 'chat',
     input: [{ type: 'text', text: '画星星' }] }).id, 'fixture-web');
 });
 

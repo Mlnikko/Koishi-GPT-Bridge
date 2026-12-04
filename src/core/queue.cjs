@@ -13,8 +13,7 @@ const { validatePresetSnapshot } = require('./presets.cjs');
 const { validateSkillSnapshot } = require('./skills.cjs');
 const { providerOf } = require('./providers.cjs');
 const { modeOf, normalizeMode, MODES } = require('./modes.cjs');
-const { validateImagePrompt, MAX_PROMPT_CHARS } = require('./image-prompts.cjs');
-const { isImageJob } = require('../lib/image-job.cjs');
+const { MAX_IMAGE_JOB_CHARS, isImageJob } = require('../lib/image-job.cjs');
 
 const MAX_INPUT_CHARS = 1500;
 const MAX_QUEUED = 5;
@@ -121,7 +120,7 @@ class JobQueue {
   }
   // `segments` 是入站适配器产出的有序片段；图片片段此时还指向下载暂存目录，
   // 任务目录建好之后统一搬进来，这样重启也能解析出每一张参考图。
-  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, webModel, backend, model, preset, skill, imagePrompt, groupFriend, imageCaption, segments = [] }) {
+  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, webModel, backend, model, preset, skill, groupFriend, imageCaption, segments = [] }) {
     const duplicate = this.duplicate(owner, conversation, messageId);
     if (duplicate) return { job: duplicate, duplicate: true };
     if (this.closed) throw new Error('桥接服务正在关闭');
@@ -144,17 +143,11 @@ class JobQueue {
     }
     const list = Array.isArray(segments) ? segments : [];
     const text = submissionText(list);
-    if (imagePrompt !== undefined) {
-      if (mode === 'local') throw Error('图片提示词只适用于网页后台');
-      imagePrompt = validateImagePrompt(imagePrompt);
-      if (list.length !== 1 || list[0].type !== 'text' || text !== imagePrompt.text)
-        throw Error('图片提示词与任务正文不一致');
-    }
     if (groupFriend !== undefined && (!groupFriend || typeof groupFriend.key !== 'string' || typeof groupFriend.epoch !== 'string'
-      || !['random', 'mention'].includes(groupFriend.trigger) || imagePrompt || preset || skill
+      || !['random', 'mention'].includes(groupFriend.trigger) || preset || skill
       || list.some(segment => segment.type !== 'text')))
       throw Error('无效的群友任务');
-    const maxChars = groupFriend ? this.maxGroupChars : (imagePrompt || imageCaption) ? MAX_PROMPT_CHARS : this.maxChars;
+    const maxChars = groupFriend ? this.maxGroupChars : imageCaption ? MAX_IMAGE_JOB_CHARS : this.maxChars;
     if (text.length > maxChars) throw new Error(`文字最多 ${maxChars} 字，请缩短后重新发送`);
     if (isEmpty(list)) throw new Error('消息里既没有文字也没有图片');
     if (imagesOf(list).length > this.maxImages) throw new Error(`一次最多发送 ${this.maxImages} 张图片`);
@@ -177,7 +170,6 @@ class JobQueue {
       ...(mode === 'local' ? { backend: 'lmstudio', model } : {}),
       ...(preset ? { preset } : {}),
       ...(skill ? { skill } : {}),
-      ...(imagePrompt ? { imagePrompt } : {}),
       ...(groupFriend ? { groupFriend } : {}),
       ...(imageCaption ? { imageCaption } : {}),
       ...(reasoningEffort && reasoningEffort !== 'default' ? { reasoningEffort } : {}),

@@ -64,6 +64,8 @@ const Config = Schema.intersect([
     lmStudioBaseUrl: Schema.string().default('http://127.0.0.1:1234/v1').description('LM Studio 本机 HTTP 服务，只接受回环地址和 /v1 路径。'),
     lmStudioApiKey: Schema.string().role('secret').description('LM Studio 认证令牌；未启用认证时留空。'),
     lmStudioModel: Schema.string().description('默认模型编号；留空时可在 QQ 使用 /admin model 选择。'),
+    lmStudioPresetsDir: Schema.string().description('可选。将目录里的 LM Studio 预设开放给获准使用机器人的 QQ 用户，例如 ~/.lmstudio/config-presets。'),
+    lmStudioDefaultPreset: Schema.string().description('未手动设置的普通本地会话使用此预设，可填插件预设名或 lmstudio/桌面预设名。'),
     lmStudioMaxTokens: integer(1, 32768).default(2048).description('单次回复最大 token 数。'),
     lmStudioHistoryTurns: integer(1, 100).default(20).description('最多保留多少轮问答。'),
     lmStudioHistoryChars: integer(1500, 256000).default(12000).description('历史、预设、技能和本次消息的字符预算。'),

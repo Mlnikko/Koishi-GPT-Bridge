@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 加命令、别名或帮助分类 | `src/commands/catalog.cjs` 定义路由与帮助。处理函数在 `src/commands/` 按功能分组，由 `index.cjs` 注册；角色与参数权限在 `src/core/command-permissions.cjs`。 | `test/commands/registry.test.cjs`、`test/core/command-permissions.test.cjs`、`test/index.test.cjs` |
 | 改配置默认值或通知 | `src/core/config-schema.cjs` 定义 Koishi 表单，`src/core/config.cjs` 规范化运行时值。个人通知覆盖值由 `src/core/preferences.cjs` 保存，发送时机在 `src/app/bot.cjs`。 | `test/core/config.test.cjs`、`test/publishing.test.cjs`、`test/index.test.cjs` |
-| 改 QQ 趣味抽图的玩法或按钮 | `packages/qq-image-draw/index.cjs` 注册命令。冻梨卡池和每日收据在同目录的 `daily-pear.cjs`，Coser 角色池、取图请求和出处图注在 `coser.cjs`。增加角色时在插件 README 记录官方来源。 | `packages/qq-image-draw/test/`、`test/feature-plugins-koishi.test.cjs`、`test/index.test.cjs` |
+| 改 QQ 趣味抽图的玩法或按钮 | `packages/qq-image-draw/index.cjs` 注册命令。`anime.cjs` 负责图库抽取，`coser.cjs` 负责 Coser 角色池、生图请求和图注。增加角色时在插件 README 记录官方来源。 | `packages/qq-image-draw/test/`、`test/feature-plugins-koishi.test.cjs`、`test/index.test.cjs` |
 | 改任务恢复、结果拆分或重发 | `src/core/queue.cjs` 与 `src/core/job-store.cjs` 负责任务恢复，`src/lib/reply.cjs` 拆分结果，`src/app/delivery.cjs` 记录各段发送进度。 | `test/core/queue.test.cjs`、`test/core/job-store.test.cjs`、`test/lib/reply.test.cjs`、`test/app/delivery.test.cjs` |
 | 改群画廊上传 | `src/app/generated-images.cjs` 发布结果事件。`packages/group-gallery/index.cjs` 订阅并管理生命周期，`packages/group-gallery/gallery-upload.cjs` 筛选群、持久化待传图片并重试。 | `packages/group-gallery/test/gallery-upload.test.cjs`、`test/app/generated-images.test.cjs` |
 | 改 Studio 生图 | `src/app/studio-worker.cjs` 领取并回传工作台任务。涉及共享浏览器排队时，见[网页执行期限](runtime.md#网页执行期限)。 | `test/app/studio-worker.test.cjs`、`test/adapters/web-bridge.test.cjs` |
@@ -17,7 +17,7 @@
 
 改默认值时，同时验证省略配置、显式配置、重启后读取旧设置三种情况。以通知为例，`/notify` 返回当前用户在当前聊天中的有效值，已有的个人选择优先于实例默认值。用户可编辑的配置示例见 [koishi.example.yml](../koishi.example.yml)。
 
-调整抽卡时，分别测试独立文字抽取、组合模式生图和插件卸载。抽卡记录使用可恢复的任务键，关联桥接服务后用原卡补图。主桥接在任务完成和启动恢复时都取第一张结果图。旧任务收据应能通过 `/task retry` 取回已保存的卡图。
+调整抽图时，分别测试独立图库取图、组合模式生图和插件卸载。主桥接在 Coser 任务完成和启动恢复时取第一张结果图。通过 `/task retry` 可取回已保存的图片与出处。
 
 ## 新增网页供应商
 
@@ -28,7 +28,7 @@ ChatGPT、Gemini 和 DeepSeek 复用服务端网页适配器，各自维护站�
 3. **验证远端会话和设置。** `src/core/conversations.cjs` 按供应商绑定会话，ChatGPT 保留原有 `webThreadId`，其他网页使用独立的 `contexts.chat.providers.<id>`。测试续聊、切换网站再切回、`/chat new` 清除绑定，以及已确认尚未提交时的一次失效恢复。若支持网页模型或推理强度设置，对照 `src/commands/modes.cjs` 及 `src/core/web-model.cjs`、`src/core/reasoning.cjs` 验证取值。
 4. **接入配置和打包。** `/admin provider` 和 `defaultWebProvider` 是网页切换入口；若群友模式也支持新站点，更新 `src/core/config-schema.cjs` 和 `src/core/config.cjs` 的 `groupFriendProvider` 取值。把新增脚本分别加入配对 ZIP 清单 `src/lib/extension-files.cjs` 和 `package.json` 的 `files`。在 `scripts/verify-package.cjs` 增加导出扩展的站点断言，运行 `npm run check:package`，确认装进 Koishi 的产物能加载新脚本和站点权限。
 
-可参考 Gemini 的 `test/fixtures/gemini-text.json` 和 `test/gemini-page.test.cjs` 验证本轮回复归属，以 `test/gemini-worker.test.cjs` 验证附件、取消和恢复，再用 `test/core/gemini-context.test.cjs` 验证会话隔离。`capabilities` 中可声明 `images`、`reasoning`、`webModel`、`nativeSkills`、`localSkills`、`presets`，省略的能力视为不支持。`/draw` 提交的是模板展开后的文字，网页返回的文字说明也是有效回复。
+可参考 Gemini 的 `test/fixtures/gemini-text.json` 和 `test/gemini-page.test.cjs` 验证本轮回复归属，以 `test/gemini-worker.test.cjs` 验证附件、取消和恢复，再用 `test/core/gemini-context.test.cjs` 验证会话隔离。`capabilities` 中可声明 `images`、`reasoning`、`webModel`、`nativeSkills`、`localSkills`、`presets`，省略的能力视为不支持。
 
 ## 新增机器人平台
 
@@ -38,7 +38,7 @@ ChatGPT、Gemini 和 DeepSeek 复用服务端网页适配器，各自维护站�
 2. `owner(session)` 提供持久化用户身份。保留已有 QQ 的用户键，为新平台标明平台及必要的机器人账号。`src/app/session-scope.cjs` 决定会话范围。用相同用户号、群号在两个平台上验证话题、任务重发和个人资源的隔离。
 3. `read(session)` 输出有序文字和图片来源，可复用 `src/adapters/koishi/message.cjs`。`generationDeadline(session)` 返回绝对截止毫秒数，无平台期限时返回 `Infinity`。`isFresh`、`assertFresh`、`expiredMessage` 与 `label` 一起定义何时还能提交或发送，以及用户看到的提示。
 4. `render(item, job, session)` 创建平台消息，`send(session, content, timeoutMs)` 在确认成功后返回。测文本长度、媒体限制、超时和部分发送后重发；应用层会在每次确认后推进游标。
-5. 检查平台专属入口。当前空白 @ 和帮助按钮回调从 `src/index.cjs` 进入 QQ。群画廊限定 QQ 群，每日冻梨按 QQ 用户编号计算每日额度。扩展第二个平台时，在相应可选插件中定义支持范围，并测试同号用户的命令可见性、每日额度和卡片归属。
+5. 检查平台专属入口。当前空白 @ 和帮助按钮回调从 `src/index.cjs` 进入 QQ。群画廊限定 QQ 群，QQ 趣味抽图按消息或交互编号及其归属去重。扩展第二个平台时，在相应可选插件中定义支持范围，并测试同号用户的命令可见性、消息去重和卡片归属。
 
 ## 必须保持的行为
 

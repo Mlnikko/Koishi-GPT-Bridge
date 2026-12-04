@@ -4,7 +4,7 @@
 // changes to a shared group conversation are checked again using their arguments.
 const COMMAND_ROLES = Object.freeze({
   '/help': 'user', '/new': 'user', '/chat': 'user', '/rename': 'user', '/close': 'user',
-  '/mode': 'user', '/skill': 'user', '/preset': 'user', '/prompt': 'user', '/draw': 'user',
+  '/mode': 'user', '/skill': 'user', '/preset': 'user',
   '/status': 'user', '/stop': 'user', '/retry': 'user', '/logs': 'user', '/groupfriend': 'user',
   '/admin': 'admin', '/provider': 'admin', '/model': 'admin', '/webmodel': 'admin', '/backend': 'admin', '/reasoning': 'admin',
 });
@@ -34,11 +34,10 @@ class CommandPermissions {
     const line = (value || '').split(/\r?\n/)[0];
     const action = name === '/skill'
       ? /^(list|show|off)(?:[ \t]+.*)?$/.exec(line)?.[1]
-      : /^(list|show|preview|create|edit|delete|off)(?:[ \t]+.*)?$/i.exec(line)?.[1].toLowerCase();
-    if (['/preset', '/prompt'].includes(name) && ['create', 'edit', 'delete'].includes(action)) return deny;
+      : /^(list|show|create|edit|delete|off)(?:[ \t]+.*)?$/i.exec(line)?.[1].toLowerCase();
+    if (name === '/preset' && ['create', 'edit', 'delete'].includes(action)) return deny;
     if (!this.shared(session)) return;
-    const changesLibrarySelection = ['/skill', '/preset', '/prompt'].includes(name) && value
-      && !['list', 'show', ...(name === '/prompt' ? ['preview'] : [])].includes(action);
+    const changesLibrarySelection = ['/skill', '/preset'].includes(name) && value && !['list', 'show'].includes(action);
     if (GROUP_MUTATIONS.has(name) || (['/chat', '/mode'].includes(name) && value) || changesLibrarySelection)
       return '当前为群内共享会话，此操作会影响全群，需要开发 / 管理权限。';
   }
@@ -48,18 +47,16 @@ class CommandPermissions {
     const descriptions = {
       '/status': '当前会话任务进度；带编号查询任务',
       '/preset': '公共预设；list/show 查看，名称选择，off 关闭',
-      '/prompt': '图片模板；list/show/preview 查看，名称选择，off 关闭',
       '/groupfriend': '查看本群群友状态；设置由群管理员管理',
     };
     if (this.shared(session)) Object.assign(descriptions, {
       '/chat': '查看本群共享话题列表', '/mode': '查看当前模式；切换由管理账号操作',
       '/skill': '查看共享会话技能；list/show 查看技能库',
       '/preset': '查看共享会话预设；list/show 查看预设库',
-      '/prompt': '查看共享模板；list/show/preview 查看或预览',
     });
     const readonlyDefinitions = {
       '/chat': '/chat', '/mode': '/mode', '/skill': '/skill [list|show 名称]',
-      '/preset': '/preset [list|show 名称]', '/prompt': '/prompt [list|show|preview 参数]',
+      '/preset': '/preset [list|show 名称]',
     };
     const definition = (this.shared(session) && readonlyDefinitions[item.name])
       || (item.name === '/groupfriend' ? '/groupfriend [status]' : item.definition);

@@ -7,7 +7,6 @@ const { Conversations } = require('./core/conversations.cjs');
 const { Preferences } = require('./core/preferences.cjs');
 const { Presets } = require('./core/presets.cjs');
 const { Skills } = require('./core/skills.cjs');
-const { ImagePrompts } = require('./core/image-prompts.cjs');
 const { WebBridge } = require('./adapters/transports/web-bridge.cjs');
 const { LMStudioBridge } = require('./adapters/transports/lmstudio-bridge.cjs');
 const { createBot } = require('./app/bot.cjs');
@@ -38,11 +37,12 @@ exports.apply = (ctx, rawConfig) => {
   const storage = resolveDataDir({ dataDir: rawConfig.dataDir, baseDir });
   config.dataDir = storage.dataDir;
   const root = config.dataDir;
-  const chats = new Conversations(path.join(root, 'conversations.json'), { defaultWebProvider: config.defaultWebProvider });
-  const presets = new Presets(path.join(root, 'presets'));
+  const chats = new Conversations(path.join(root, 'conversations.json'), {
+    defaultWebProvider: config.defaultWebProvider, defaultLocalPreset: config.lmStudioDefaultPreset,
+  });
+  const presets = new Presets(path.join(root, 'presets'), config.lmStudioPresetsDir);
   const skills = new Skills(config.skillsDir || path.join(root, 'skills'),
     config.skillsDir ? undefined : path.join(__dirname, '..', 'examples', 'skills'));
-  const imagePrompts = new ImagePrompts(path.join(root, 'prompts'), path.join(__dirname, '..', 'examples', 'prompts'));
   const preferences = new Preferences(path.join(root, 'preferences.json'), config.notifyProgress);
   const web = new WebBridge({ root, port: config.webBridgePort, timeoutMs: config.replyTimeoutMs, pluginVersion: version });
   registerOnboarding(ctx, { web, version, baseDir });
@@ -75,10 +75,12 @@ exports.apply = (ctx, rawConfig) => {
     submit: (...args) => bot.forwardGroup(...args), cancel: key => bot.cancelGroup(key) });
   const bot = createBot(config, { chats, presets, skills, preferences, providers, platforms, logger, groupFriend,
     onGeneratedImages: (job, session) => publishGeneratedImages(ctx, job, session) });
-  const commands = createCommands({ bot, chats, skills, presets, imagePrompts, config, readCommand: toSegments,
+  const commands = createCommands({ bot, chats, skills, presets, config, readCommand: toSegments,
     sendMenu: (session, menu) => platforms.forSession(session).sendHelpMenu?.(session, menu) });
   ctx.set('chatgptBridge', { dataDir: root, registerImageCommand: spec => commands.registerImageCommand(spec),
-    findImageJob: bot.findImageJob, submitImage: bot.submitImage, currentJob: bot.currentJob, retry: bot.retry });
+    findImageJob: bot.findImageJob, submitImage: bot.submitImage,
+    sendCommandImage: (session, bytes, mime) => qq.send(session, { type: 'image-reply-media', bytes, mime }, config.mediaSendTimeoutMs),
+    currentJob: bot.currentJob, retry: bot.retry });
   ctx.on('interaction/button', session => {
     if (!(config.groupChat || (groupFriend.accepts(session) && groupMemory.get(groupKey(session)).enabled))) return;
     return qq.handleHelpButton(session,

@@ -1,5 +1,6 @@
 'use strict';
-const { createHash, randomInt } = require('node:crypto');
+const { randomInt } = require('node:crypto');
+const { qqRequestDigest } = require('./qq-request.cjs');
 const { wikiSources } = require('./wiki-rosters.cjs');
 
 // Official character references are listed in the plugin README.
@@ -67,14 +68,9 @@ function configuredPool(works) {
 }
 
 async function drawCoser(bridge, session, works = [], roll = randomInt, loadRoster) {
-  const raw = session.qq || session.event?._data;
-  const isClick = raw?.t === 'INTERACTION_CREATE';
-  const eventId = isClick ? raw.d?.id || raw.id : session.messageId;
-  if (!eventId) throw Error('无法识别本次 QQ 点击或消息，请重新发送 /coser。');
-  // QQ may redeliver the same interaction with a different envelope ID.
-  const identity = [session.selfId || session.bot?.selfId || '', session.channelId, session.userId,
-    isClick ? 'button' : 'message', eventId];
-  const key = 'daily-coser:' + createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  const request = qqRequestDigest(session);
+  if (!request) throw Error('无法识别本次 QQ 点击或消息，请重新发送 /coser。');
+  const key = 'daily-coser:' + request;
   if (bridge.findImageJob(key)) return;
 
   const pool = works.length ? configuredPool(works) : [...catalogue];

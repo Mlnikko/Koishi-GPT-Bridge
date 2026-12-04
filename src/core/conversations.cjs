@@ -5,8 +5,7 @@ const { writeJson, writeAtomic } = require('../lib/state.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { providerOf } = require('./providers.cjs');
 const { normalizeWebModel } = require('./web-model.cjs');
-const { presetName } = require('./presets.cjs');
-const { promptName } = require('./image-prompts.cjs');
+const { presetSelectionName } = require('./presets.cjs');
 const { skillName } = require('./skills.cjs');
 const { normalizeMode, modeOf, contextOf } = require('./modes.cjs');
 
@@ -40,7 +39,7 @@ function migrateConversation(source) {
     if (source.lmStudioModel) s.contexts.local.model = source.lmStudioModel;
     if (source.lmStudioPreset) s.contexts.local.preset = source.lmStudioPreset;
   }
-  for (const key of ['backend', 'webThreadId', 'reasoningEffort', 'skill', 'lmStudioModel', 'lmStudioPreset']) delete s[key];
+  for (const key of ['backend', 'webThreadId', 'reasoningEffort', 'skill', 'lmStudioModel', 'lmStudioPreset', 'imagePrompt']) delete s[key];
   return s;
 }
 function inheritedSettings(source) {
@@ -49,7 +48,7 @@ function inheritedSettings(source) {
     delete context.webThreadId;
     for (const settings of Object.values(context.providers || {})) delete settings.threadId;
   }
-  return { mode: source ? modeOf(source) : 'chat', contexts, imagePrompt: source?.imagePrompt };
+  return { mode: source ? modeOf(source) : 'chat', contexts };
 }
 
 // Within a scope the former index exposed the last open topic for each ID.
@@ -76,8 +75,9 @@ function restoreHiddenTopics(items) {
 }
 
 class Conversations {
-  constructor(file, { defaultWebProvider = 'chatgpt' } = {}) {
+  constructor(file, { defaultWebProvider = 'chatgpt', defaultLocalPreset } = {}) {
     this.defaultWebProvider = normalizeWebProvider(defaultWebProvider);
+    this.defaultLocalPreset = defaultLocalPreset;
     this.file = file;
     const original = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
     const data = original === undefined ? { items: [], current: {} } : JSON.parse(original);
@@ -139,6 +139,10 @@ class Conversations {
     return item;
   }
   current(owner, chat) { return this.get(this.data.current[this.key(owner, chat)], owner, chat); }
+  localPreset(item) {
+    const selected = contextOf(item, 'local').preset;
+    return selected === undefined ? this.defaultLocalPreset : selected || undefined;
+  }
   name(name) {
     name = name?.trim() || DEFAULT_NAME;
     if (name.length > 40) throw Error('会话名称最多 40 字');
@@ -148,19 +152,18 @@ class Conversations {
   create(owner, chat, name, options = {}) {
     if (this.list(owner, chat).length >= 20) throw Error('最多保留 20 个打开的会话，请先用「/chat close 编号」关闭不需要的会话');
     const settings = options.from ? inheritedSettings(options.from) : {
-      mode: options.mode ? normalizeMode(options.mode) : modeOf(options), contexts: {}, imagePrompt: options.imagePrompt,
+      mode: options.mode ? normalizeMode(options.mode) : modeOf(options), contexts: {},
     };
     const contexts = settings.contexts;
     for (const mode of ['chat', 'work', 'local']) contexts[mode] ||= {};
     if (!options.from && this.defaultWebProvider !== 'chatgpt') contexts.chat.provider = this.defaultWebProvider;
     if (options.model) contexts.local.model = options.model;
-    if (options.preset !== undefined) contexts.local.preset = presetName(options.preset);
+    if (options.preset !== undefined) contexts.local.preset = presetSelectionName(options.preset);
     if (options.skill !== undefined) contexts[settings.mode === 'local' ? 'local' : 'work'].skill = skillName(options.skill);
-    const imagePrompt = settings.imagePrompt === undefined ? undefined : promptName(settings.imagePrompt);
     let id;
     do { id = crypto.randomUUID().slice(0, 8); } while (this.data.items.some(item => item.id === id));
     const s = { id, owner, chat, name: this.name(name),
-      createdAt: Date.now(), mode: settings.mode, contexts, ...(imagePrompt ? { imagePrompt } : {}) };
+      createdAt: Date.now(), mode: settings.mode, contexts };
     return this.commit(s, (_item, current) => { current[this.key(owner, chat)] = id; });
   }
   select(id, owner, chat) {
@@ -207,16 +210,9 @@ class Conversations {
     });
   }
   setPreset(id, owner, chat, value) {
-    if (value !== undefined) value = presetName(value);
+    if (value != null) value = presetSelectionName(value);
     return this.updateContext(id, owner, chat, 'local', context => {
       if (value === undefined) delete context.preset; else context.preset = value;
-    });
-  }
-  setImagePrompt(id, owner, chat, value) {
-    const s = this.requireOpen(id, owner, chat);
-    if (value !== undefined) value = promptName(value);
-    return this.commit(s, item => {
-      if (value === undefined) delete item.imagePrompt; else item.imagePrompt = value;
     });
   }
   setSkill(id, owner, chat, value) {

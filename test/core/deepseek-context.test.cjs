@@ -41,9 +41,9 @@ test('DeepSeek default is accepted and applies only to new conversations', t => 
   assert.equal(providerOf(reloaded.create('v', 'r')), 'deepseek');
   assert.throws(() => chats.bindProvider(chat, 'deepseek', '0123456789abcdef'), /无效/);
 });
-test('DeepSeek accepts template text but refuses Work, native skills and ChatGPT reasoning settings', () => {
+test('DeepSeek accepts chat text but refuses Work and native skills', () => {
   const providers = new Providers([createWebProvider('deepseek', {})]);
-  assert.equal(providers.forTask({ provider: 'deepseek', mode: 'chat', imagePrompt: { text: '画星星' },
+  assert.equal(providers.forTask({ provider: 'deepseek', mode: 'chat',
     input: [{ type: 'text', text: '画星星' }] }).id, 'deepseek');
   for (const extra of [{ mode: 'work' }, { skill: {} }])
     assert.throws(() => providers.forTask({ provider: 'deepseek', mode: 'chat', ...extra }), /不支持/);

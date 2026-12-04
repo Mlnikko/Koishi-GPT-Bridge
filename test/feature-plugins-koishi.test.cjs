@@ -21,15 +21,21 @@ async function until(read, message) {
   throw Error(message);
 }
 
-test('real Koishi hot-loads both features, scopes commands and gallery events, and preserves the original draw', async t => {
+test('real Koishi hot-loads both features, scopes commands and gallery events, and accepts repeated draws', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'koishi-feature-'));
   const app = new App();
   app.baseDir = root;
   const texts = [], rich = [], uploads = [];
+  const bytes = visionPng({ width: 24, height: 24 });
+  const illustration = 'https://cdn.donmai.us/original/00/00/illustration.png';
   const galleryUrl = 'https://gallery.invalid/api/koishi/publish';
   let wikiLoads = 0;
   const fetchLocal = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', (url, init) => {
+    if (typeof url === 'string' && url.startsWith('https://danbooru.donmai.us/posts/random.json?')) {
+      return Promise.resolve(Response.json({ id: 100, rating: 'g', created_at: '2015-01-01T00:00:00Z', file_url: illustration }));
+    }
+    if (url === illustration) return Promise.resolve(new Response(bytes));
     if (url === 'https://wiki.biligame.com/ys/角色筛选') {
       wikiLoads++;
       return Promise.resolve(new Response(Array.from({ length: 100 }, (_, i) =>
@@ -85,18 +91,18 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
       bot.dispatch(session);
     });
   };
-  await send('alice', '/pear');
-  const original = h.parse(texts[0])[0].children[0].attrs.content;
-  assert.match(original, /^<qqbot-at-user id="alice" \/> 今日冻梨：/);
+  await send('alice', '/anime');
+  assert.equal(h.parse(texts[0])[0].type, 'img');
+  assert.equal(texts[1], 'Danbooru 图号 100');
   const bridge = app.plugin(bridgePlugin, { allowedUsers: ['*'], ...config, webBridgePort: 0 });
   await app.lifecycle.flush();
   const imageButtons = menu => menu.keyboard.content.rows.flatMap(row => row.buttons)
     .map(button => button.id).filter(id => id.startsWith('bridge_daily_'));
   await send('alice', '/help');
-  assert.deepEqual(imageButtons(rich.at(-1)), ['bridge_daily_pear', 'bridge_daily_coser']);
+  assert.deepEqual(imageButtons(rich.at(-1)), ['bridge_daily_coser', 'bridge_daily_anime']);
   await send('outside', '/help');
   assert.deepEqual(imageButtons(rich.at(-1)), []);
-  await send('outside', '/pear');
+  await send('outside', '/anime');
   assert.match(texts.at(-1), /没有这个命令/);
   await send('outside', '/coser');
   assert.match(texts.at(-1), /没有这个命令/);
@@ -106,21 +112,21 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   const port = fs.readFileSync(portFile, 'utf8').trim();
   const token = fs.readFileSync(path.join(storage, 'web-bridge-token'), 'utf8').trim();
   const web = (route, init) => fetchLocal('http://127.0.0.1:' + port + route, { headers: { 'x-bridge-token': token }, ...init });
-  const bytes = visionPng({ width: 24, height: 24 });
+  const readJob = jobId => JSON.parse(fs.readFileSync(path.join(storage, 'jobs', jobId, 'job.json')));
   async function returnImage() {
-    const job = await until(async () => (await (await web('/state')).json()).job, 'image job never reached the bridge');
+    const job = await until(async () => {
+      return (await (await web('/state')).json()).job;
+    }, 'image job did not reach the bridge');
     assert.equal((await web('/result-asset?id=' + job.id + '&i=0', { method: 'POST', body: bytes })).status, 200);
     const body = JSON.stringify({ id: job.id, threadId: '11111111-2222-3333-4444-555555555555', segments: [{ type: 'image', asset: 0 }] });
     assert.equal((await web('/result', { method: 'POST', body })).status, 200);
-    const jobFile = path.join(storage, 'jobs', job.id, 'job.json');
-    await until(() => JSON.parse(fs.readFileSync(jobFile)).delivery === 'sent', 'QQ did not receive the image');
+    await until(() => readJob(job.id).delivery === 'sent', 'QQ did not receive the image');
     return job;
   }
   await web('/state');
-  await send('alice', '/pear');
-  const cardJob = await returnImage();
-  assert.match(cardJob.text, /东北冻梨/);
-  assert.equal(rich.at(-1).markdown.content, original);
+  await send('alice', '/anime');
+  assert.equal(rich.at(-1).msg_type, 7);
+  assert.equal(texts.at(-1), 'Danbooru 图号 100');
   assert.deepEqual(uploads, []);
   await send('alice', '/coser');
   assert.match(texts.at(-1), /已提交Coser 盲盒/);
@@ -150,16 +156,12 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   await draw.dispose();
   await send('alice', '/help');
   assert.deepEqual(imageButtons(rich.at(-1)), []);
-  await send('alice', '/pear');
+  await send('alice', '/anime');
   assert.match(texts.at(-1), /没有这个命令/);
   await send('alice', '/coser');
   assert.match(texts.at(-1), /没有这个命令/);
   draw = installDraw([{ work: '原神' }]);
   await app.lifecycle.flush();
-  await send('alice', '/pear');
-  assert.equal(rich.at(-1).markdown.content, original);
-  const jobs = fs.readdirSync(path.join(storage, 'jobs'));
-  assert.equal(jobs.length, 6);
 
   await send('alice', '/coser');
   const wikiJob = await returnImage();
@@ -173,8 +175,9 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   await returnImage();
   assert.deepEqual(uploads, [bytes, bytes, bytes]);
   await bridge.dispose();
-  await send('alice', '/pear');
-  assert.equal(texts.at(-1), texts[0]);
+  await send('alice', '/anime');
+  assert.equal(h.parse(texts.at(-2))[0].type, 'img');
+  assert.equal(texts.at(-1), 'Danbooru 图号 100');
   assert.equal(fs.existsSync(path.join(root, 'data', 'codex-image-local')), false);
   await draw.dispose();
 });

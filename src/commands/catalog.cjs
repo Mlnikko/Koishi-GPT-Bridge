@@ -17,8 +17,6 @@ const COMMAND_CATALOG = Object.freeze({
   '/retry': { path: '/task retry', section: 'task', summary: 'retry 取回回复' },
   '/skill': { path: '/skill', section: 'resource' },
   '/preset': { path: '/preset', section: 'resource' },
-  '/prompt': { path: '/prompt', section: 'resource' },
-  '/draw': { path: '/draw', section: 'resource' },
   '/logs': { path: '/notify', section: 'preference' },
   '/admin': { path: '/admin', section: 'admin' },
   '/provider': { path: '/admin provider', section: 'admin', summary: 'provider 后台' },
@@ -37,10 +35,10 @@ const HELP_SECTIONS = Object.freeze([
   { id: 'admin', label: '管理', aliases: ['管理', 'admin'] },
   { id: 'group', label: '群友', aliases: ['群友', 'group'] },
 ]);
-const ROOT_ORDER = ['/help', '/chat', '/mode', '/task', '/skill', '/preset', '/prompt', '/draw', '/notify', '/admin', '/groupfriend'];
+const ROOT_ORDER = ['/help', '/chat', '/mode', '/task', '/skill', '/preset', '/notify', '/admin', '/groupfriend'];
 const DAILY_COMMANDS = Object.freeze({
-  chat: ['/help', '/chat', '/mode', '/task', '/prompt', '/draw'],
-  work: ['/help', '/chat', '/mode', '/task', '/skill', '/prompt', '/draw'],
+  chat: ['/help', '/chat', '/mode', '/task'],
+  work: ['/help', '/chat', '/mode', '/task', '/skill'],
   local: ['/help', '/chat', '/mode', '/task', '/skill', '/preset'],
 });
 

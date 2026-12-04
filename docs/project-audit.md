@@ -7,7 +7,7 @@
 | 开发步骤 | 验收场景 |
 | --- | --- |
 | 提取群画廊上传队列，将任务完成通知替换为 Koishi 事件 | 目标群的生成图片进入队列。插件遵循原会话过滤条件，关闭后停止收图，单独重启可续传原队列。[上传与恢复测试](../packages/group-gallery/test/gallery-upload.test.cjs)、[真实会话过滤测试](../test/app/generated-images.test.cjs) |
-| 提取冻梨卡池、按日收据和命令，将生图改为可选桥接服务 | 单独加载可按日抽取文字卡，同一天接入桥接可为同一张卡补图。按钮和命令共用原抽取结果，服务卸载时撤销注册。[抽卡与收据测试](../packages/qq-image-draw/test/daily-pear.test.cjs)、[插件加载与卸载测试](../packages/qq-image-draw/test/plugin.test.cjs) |
+| 提取冻梨卡池、按日收据和命令，将生图改为可选桥接服务 | 单独加载可按日抽取文字卡，同一天接入桥接可为同一张卡补图。按钮和命令共用原抽取结果，服务卸载时撤销注册。[0.6.0 抽卡测试](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/packages/qq-image-draw/test/daily-pear.test.cjs) |
 | 兼容升级前的配置与任务，分别打包主桥接和两个可选插件 | 已有安装可指向原数据目录继续使用，桥接可从旧 `dailyPear` 任务恢复卡图。源码和独立安装包的验证入口见[扩展开发](extending.md#验证入口)。 |
 
 ## 2026-11-23 功能修复计划与验收

@@ -163,15 +163,13 @@ test('a temporarily unreadable body is recovered on lookup without requeueing it
   assert.equal(queue.pendingJobs.size, 0); await queue.pump();
 });
 
-test('daily pear recovery retains its draw key and requires an actual collected image', () => {
+test('image job recovery retains its draw key and requires an actual collected image', () => {
   const dir = root(), initial = new JobQueue(dir, () => assert.fail('must not submit'));
   const text = { type: 'text', text: '图片说明' };
   const image = { type: 'image', asset: 0, mime: 'image/gif' };
-  const card = { name: '龙鳞冻梨', rarity: '传说', probability: 2 };
-  const good = initial.enqueue(input('pear-with-image')).job;
-  good.dailyPear = card; initial.save(good);
-  const bad = initial.enqueue(input('pear-no-image')).job;
-  bad.dailyPear = true; initial.save(bad);
+  const imageCaption = '博丽灵梦 · 《东方 Project》';
+  const good = initial.enqueue({ ...input('coser-with-image'), imageCaption }).job;
+  const bad = initial.enqueue({ ...input('coser-no-image'), imageCaption }).job;
   fs.writeFileSync(path.join(good.dir, 'result-0.gif'), require('../helpers/media.cjs').animatedGif());
   for (const [job, segments] of [[good, [text, image]], [bad, [text]]]) {
     fs.writeFileSync(path.join(job.dir, 'result.json'), JSON.stringify({ id: job.id, provider: 'chatgpt', segments }));
@@ -179,33 +177,34 @@ test('daily pear recovery retains its draw key and requires an actual collected 
   initial.close();
   const recovered = new JobQueue(dir, () => assert.fail('must not resubmit'));
   try {
-    assert.ok(recovered.jobs.every(record => record.dailyPear));
+    assert.ok(recovered.jobs.every(record => record.imageCaption === imageCaption));
     const ready = recovered.duplicate('alice', 'qq:alice', good.messageId);
     assert.deepEqual(ready.output, [image]);
-    assert.deepEqual(ready.dailyPear, card);
+    assert.equal(ready.imageCaption, imageCaption);
     const failed = recovered.duplicate('alice', 'qq:alice', bad.messageId);
     assert.equal(failed.status, 'failed');
     assert.equal(failed.errorCode, 'no_image');
   } finally { recovered.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('reopening an in-flight single-card delivery preserves the QQ acknowledgement boundary', t => {
+test('reopening an in-flight image delivery preserves the QQ acknowledgement boundary', t => {
   const dir = root();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const original = new JobQueue(dir, () => assert.fail('must not generate'));
+  const imageCaption = '博丽灵梦 · 《东方 Project》';
   for (const cursor of [0, 1]) {
-    const job = original.enqueue({ ...input('card-' + cursor), imageCaption: '今日冻梨' }).job;
+    const job = original.enqueue({ ...input('image-' + cursor), imageCaption }).job;
     Object.assign(job, { status: 'ready', delivery: 'sending', deliveryCursor: cursor,
-      deliveryPlan: [{ type: 'image', asset: 0, caption: '今日冻梨' }] });
+      deliveryPlan: [{ type: 'image', asset: 0, caption: imageCaption }] });
     original.save(job);
   }
   original.close();
   const recovered = new JobQueue(dir, () => assert.fail('must not generate'));
   t.after(() => recovered.close());
-  const unconfirmed = recovered.duplicate('alice', 'qq:alice', 'card-0');
+  const unconfirmed = recovered.duplicate('alice', 'qq:alice', 'image-0');
   assert.equal(unconfirmed.delivery, 'failed');
   assert.equal(unconfirmed.deliveryErrorCode, 'delivery_uncertain');
-  const confirmed = recovered.duplicate('alice', 'qq:alice', 'card-1');
+  const confirmed = recovered.duplicate('alice', 'qq:alice', 'image-1');
   assert.equal(confirmed.delivery, 'sent');
   assert.equal(confirmed.deliveryCursor, 1);
 });

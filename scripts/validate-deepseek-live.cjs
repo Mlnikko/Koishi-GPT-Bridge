@@ -78,12 +78,10 @@ async function validate({root,port=5150,prepare=false,textOnly=false,settingsOnl
   const follow=await turn(textOnly?'text-follow-up':'image-follow-up',textOnly?'请只写出上一条让你记住的校验码。':'请描述附件左右的颜色、形状，并写出上一条让你记住的校验码。',textOnly?undefined:visionPng());
   assert.equal(follow.threadId,first.threadId);assert.match(follow.reply,new RegExp(marker));
   if(!textOnly){assert.match(follow.reply,/红/);assert.match(follow.reply,/蓝/);}
-  assert.match(await command('/prompt create DS能力验收\n画{{角色名}}'),/已创建|同名/);
-  assert.match(await command('/prompt DS能力验收'),/已选择/);
-  const draw=await turn('draw-template','/draw 一颗橙色星星');
-  assert.equal(draw.threadId,first.threadId);assert.ok(draw.reply.trim());
-  const drawJob=JSON.parse(fs.readFileSync(path.join(root,'jobs',draw.jobId,'job.json')));
-  assert.equal(drawJob.imagePrompt.text,'画一颗橙色星星');assert.equal(drawJob.input[0].text,drawJob.imagePrompt.text);
+  const drawingRequest=await turn('drawing-request','画一颗橙色星星');
+  assert.equal(drawingRequest.threadId,first.threadId);assert.ok(drawingRequest.reply.trim());
+  const drawingJob=JSON.parse(fs.readFileSync(path.join(root,'jobs',drawingRequest.jobId,'job.json')));
+  assert.equal(drawingJob.input[0].text,'画一颗橙色星星');
   assert.match(await command('/new DeepSeek 新话题验收'),/已开启/);
   const fresh=await turn('new-topic','只回复：新的 DeepSeek 话题已就绪。');assert.notEqual(fresh.threadId,first.threadId);
   report.passed=true;

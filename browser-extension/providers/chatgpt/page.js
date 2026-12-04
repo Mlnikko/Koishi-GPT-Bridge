@@ -23,19 +23,23 @@ async function chatgptPageStep(operation,job){
    return nodes.filter(node=>!nodes.some(parent=>parent!==node&&parent.contains?.(node)));
   }
   const primary=Array.from(document.querySelectorAll(`[data-conversation-role="${role}"]`)).filter(visible);
-  return primary.length?primary:Array.from(document.querySelectorAll(`[data-message-author-role="${role}"]`)).filter(visible);
+  const anchors=primary.length?primary:Array.from(document.querySelectorAll(`[data-message-author-role="${role}"]`)).filter(visible);
+  const units=Array.from(document.querySelectorAll('[data-chatgpt-search-unit-key$=":assistant"], [data-content-search-unit-key$=":assistant"]')).filter(visible);
+  const orphanUnits=units.filter(unit=>!anchors.some(anchor=>unit.contains(anchor)||anchor.contains(unit))
+   &&!units.some(other=>other!==unit&&other.contains(unit)));
+  return orphanUnits.length?[...anchors,...orphanUnits].sort((a,b)=>order.get(a)-order.get(b)):anchors;
  };
  const turn=node=>{
   if(!node)return null;
   if(typeof node.closest==='function'){const found=node.closest('[data-testid^="conversation-turn"], [data-content-search-unit-key], [data-chatgpt-search-unit-key], [data-message-author-role]');if(found)return found;}
   return node.parentElement||node;
  };
- const user=roles('user'),assistant=roles('assistant'),lastUser=turn(user.at(-1)),lastAssistant=turn(assistant.at(-1));
  // DOM order, rather than the number of mounted history entries, bounds a
  // reply. Virtualized conversations can remove old bubbles while adding new ones.
  const order=new Map(),ends=new Map();let ordinal=0;
  const indexTree=node=>{order.set(node,ordinal++);for(const child of node.children||[])indexTree(child);ends.set(node,ordinal-1);};
  indexTree(document.body);
+ const user=roles('user'),assistant=roles('assistant'),lastUser=turn(user.at(-1)),lastAssistant=turn(assistant.at(-1));
  const after=(node,boundary)=>order.has(node)&&order.has(boundary)&&order.get(node)>order.get(boundary);
  const userAnchor=user.at(-1);
  const messageId=node=>{
@@ -328,6 +332,11 @@ const chromeReason=img=>{
  return '';
 };
 const isChrome=img=>!!chromeReason(img);
+// ChatGPT's illustrated replies use an SVG data image. A responsive viewBox
+// can render a full-width diagram with natural dimensions as small as 117×150.
+const isReplyDiagram=img=>/^data:image\/svg\+xml[;,]/i.test(source(img))
+ &&((img.getAttribute('data-d-component')==='svg'&&img.closest('[data-dil-response]'))||img.closest('figure, [role="figure"]'))
+ &&inReplyTurn(img)&&visible(img)&&!img.closest('button, [role="button"]');
 const looksGenerated=img=>{
  if(!img || typeof img.getAttribute!=='function')return false;
  if(!/^(?:blob:|data:image\/|https?:\/\/)/i.test(source(img)))return false;
@@ -338,6 +347,7 @@ const looksGenerated=img=>{
  // result (job 02c2fa8e036a), so it is never a candidate.
  if(/附件|attachment/i.test(label))return false;
  if(isChrome(img))return false;
+ if(isReplyDiagram(img))return true;
  const width=Number(img.naturalWidth)||0,height=Number(img.naturalHeight)||0;
  return width>=200 && height>=200;
 };
@@ -430,43 +440,106 @@ const fileInfo=(node,allowHistory=false)=>{
 // type and Download labels. Treat that entire row as one media item.
 const fileCard=node=>String(node.getAttribute?.('class')||'').split(/\s+/).includes('group/resource-row')
  &&Array.from(node.children||[]).find(child=>child.tagName==='BUTTON'&&fileInfo(child));
-const BLOCKS=new Set(['P','DIV','SECTION','ARTICLE','FIGURE','UL','OL','LI','BLOCKQUOTE','PRE','TABLE','H1','H2','H3','H4','H5','H6','HR']);
-// Inline rendering keeps the structure a reader would see: links carry their
-// target, inline code keeps its backticks, line breaks survive.
-const inlineText=node=>{
- let out='';
- for(const child of node.childNodes||[]){
-  if(child.nodeType===3){out+=child.nodeValue;continue;}
-  if(child.nodeType!==1)continue;
-  const tag=child.tagName;
-  if(tag==='BR'){out+='\n';continue;}
-  if(tag==='IMG'||tag==='BUTTON'||tag==='SVG'||tag==='STYLE'||tag==='SCRIPT')continue;
-  if(tag==='CODE'){out+='`'+String(child.textContent||'')+'`';continue;}
-  if(tag==='A'){
-   const label=inlineText(child),href=String(child.href||child.getAttribute?.('href')||'');
-   out+=href?label+' ('+href+')':label;continue;
-  }
-  out+=inlineText(child);
- }
- return out;
+const blockTags=new Set('P DIV SECTION ARTICLE FIGURE FIGCAPTION DL DT DD DETAILS SUMMARY ADDRESS HEADER FOOTER MAIN'.split(' '));
+const originalOnly=(kind,label='')=>'（'+kind+(label?'：'+label:'')+'，可在 ChatGPT 原回复中查看。）';
+const mathText=node=>{
+ const math=node.tagName.toLowerCase()==='math'?node:node.querySelector('math');
+ const tex=node.getAttribute('data-latex')||node.querySelector('annotation[encoding="application/x-tex" i]')?.textContent;
+ const label=math?.getAttribute('alttext')||node.getAttribute('aria-label');
+ if(!tex&&label)return label;
+ // MathML often has both a presentation tree and an annotation of that tree.
+ const read=part=>{
+  if(part.nodeType===3)return part.nodeValue;
+  if(part.nodeType!==1)return '';
+  const tag=part.tagName.toLowerCase(),children=Array.from(part.children);
+  if(tag==='semantics')return children[0]?read(children[0]):'';
+  if(tag==='annotation'||tag==='annotation-xml')return '';
+  if(!['mfrac','msup','msub','msubsup','msqrt'].includes(tag))return Array.from(part.childNodes).map(read).join('');
+  const args=children.map(read);
+  if(tag==='mfrac'&&args.length===2)return '('+args[0]+')/('+args[1]+')';
+  if(tag==='msup'&&args.length===2)return args[0]+'^{'+args[1]+'}';
+  if(tag==='msub'&&args.length===2)return args[0]+'_{'+args[1]+'}';
+  if(tag==='msubsup'&&args.length===3)return args[0]+'_{'+args[1]+'}^{'+args[2]+'}';
+  if(tag==='msqrt')return '√('+args.join('')+')';
+  return args.join('');
+ };
+ const expression=(tex||(math?read(math):node.innerText)||'').trim();
+ if(!expression)return originalOnly('数学公式');
+ const block=math?.getAttribute('display')==='block'||node.closest('[class~="katex-display"]');
+ return block?'\\['+expression+'\\]':'\\('+expression+'\\)';
 };
-const tableText=table=>Array.from(table.querySelectorAll?.('tr')||[])
- .flatMap((row,index)=>{
-  const cells=Array.from(row.children||[]);
-  const line='| '+cells.map(cell=>inlineText(cell).trim().replace(/\n/g,' ').replace(/\|/g,'\\|')).join(' | ')+' |';
-  return index===0&&cells.some(cell=>cell.tagName==='TH')?[line,'| '+cells.map(()=>'---').join(' | ')+' |']:[line];
- }).join('\n');
+const checksum=value=>{let hash=0;for(let i=0;i<value.length;i++)hash=(hash*31+value.charCodeAt(i))|0;return hash;};
+const canvasAssets=new Map();
+// During polling a thumbnail detects changing chart pixels. Commit a fingerprint
+// of the full PNG at read time and verify it before returning that asset.
+const canvasAsset=(node,index)=>{
+ if(!node.width||!node.height||!visible(node))return null;
+ const forUpload=operation==='image'&&index===(Number(job.imageIndex)||0);
+ const longest=operation==='read'||forUpload?1600:32;
+ const scale=Math.min(1,longest/Math.max(node.width,node.height));
+ const copy=document.createElement('canvas');
+ copy.width=Math.max(1,Math.round(node.width*scale));copy.height=Math.max(1,Math.round(node.height*scale));
+ try{
+  copy.getContext('2d').drawImage(node,0,0,copy.width,copy.height);
+  const url=copy.toDataURL('image/png');
+  if(!url.startsWith('data:image/png;base64,'))return null;
+  return {key:'canvas/'+messageId(node)+'/'+node.width+'x'+node.height+'/'+checksum(url),base64:forUpload?url.slice(22):undefined};
+ }catch{return null;} // Cross-origin canvas charts still have an accessible description.
+};
+const inlineSvgAssets=new Map();
+const prepareInlineSvg=async node=>{
+ if(!node.closest('figure, [data-d-component="svg"]')&&node.getAttribute('role')!=='img'&&!node.querySelector('text'))return;
+ if(!visible(node)||insideUser(node)||(userAnchor&&!after(node,userAnchor))
+  ||node.closest('button, [role="button"], form, nav, aside, pre, code, math, [class~="katex"], [data-markdown-copy="exclude"]'))return;
+ const bounds=node.getBoundingClientRect?.();
+ if(!bounds||Math.min(bounds.width,bounds.height)<24||!node.cloneNode)return;
+ // Keep external resources and HTML embeds in their original viewer.
+ if(node.querySelector('script, foreignObject, image, iframe, animate, animateTransform, set')
+  ||Array.from(node.querySelectorAll('use')).some(use=>!(use.getAttribute('href')||use.getAttribute('xlink:href')||'').startsWith('#')))return;
+ const markup=node.outerHTML;
+ if(markup.length>512*1024)return;
+ const key='svg/'+checksum(markup);
+ if(operation==='image'&&Array.isArray(job.reply?.assetKeys)){
+  const saved=job.reply.assetKeys.find(value=>value.startsWith(key+'/'));
+  if(!saved)return;
+  if(!job.reply.assetKeys[Number(job.imageIndex)||0]?.startsWith(key+'/')){inlineSvgAssets.set(node,{key:saved});return;}
+ }
+ if(!['read','image'].includes(operation)){inlineSvgAssets.set(node,{key});return;}
+ try{
+  const scale=1600/Math.max(bounds.width,bounds.height);
+  const width=Math.max(1,Math.round(bounds.width*scale)),height=Math.max(1,Math.round(bounds.height*scale));
+  const clone=node.cloneNode(true);
+  const elements=[node,...node.querySelectorAll('*')],copies=[clone,...clone.querySelectorAll('*')];
+  if(elements.length>3000)return;
+  // The detached SVG loses the page stylesheet. Bake its computed paint and
+  // typography into the copy, keeping local gradient and marker references.
+  const properties=['color','fill','fill-opacity','fill-rule','stroke','stroke-width','stroke-opacity','stroke-dasharray','stroke-linecap','stroke-linejoin',
+   'opacity','font-family','font-size','font-style','font-weight','text-anchor','dominant-baseline','stop-color','stop-opacity','display','visibility'];
+  elements.forEach((el,i)=>{
+   const style=getComputedStyle(el);
+   for(const prop of properties)copies[i].style.setProperty(prop,style.getPropertyValue(prop));
+  });
+  if(!clone.hasAttribute('viewBox'))clone.setAttribute('viewBox','0 0 '+bounds.width+' '+bounds.height);
+  clone.style.setProperty('width',width+'px');clone.style.setProperty('height',height+'px');
+  clone.setAttribute('width',String(width));clone.setAttribute('height',String(height));
+  const xml=new XMLSerializer().serializeToString(clone),image=new Image();
+  image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml);
+  await image.decode();
+  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+  canvas.getContext('2d').drawImage(image,0,0,width,height);
+  const url=canvas.toDataURL('image/png');
+  if(url.startsWith('data:image/png;base64,'))inlineSvgAssets.set(node,{key:key+'/'+checksum(url),base64:operation==='image'?url.slice(22):undefined});
+ }catch{ /* The visible title, description and labels are serialized below. */ }
+};
 // DOM → ordered segments. Images appear in document order, which is the order
 // they are read in and therefore the order they must be sent back to QQ in.
 const serializeReply=()=>{
  const segments=[],images=[],fileKeys=new Set(),collections=new Set();
  let omittedPreview=false;
- const pushFile=node=>{
-  const info=fileInfo(node);if(!info)return false;
+ const pushFile=(node,info)=>{
   if(!fileKeys.has(info.key)){
    fileKeys.add(info.key);segments.push({type:'image',asset:images.length});images.push(node);
   }
-  return true;
  };
  const pushImage=(img,member=false)=>{
   const collection=!member&&collectionFor(img);
@@ -482,7 +555,7 @@ const serializeReply=()=>{
   }
   if((userAnchor&&!after(img,userAnchor))||!looksGenerated(img)||inUserTurn(img)||insideUser(img)||images.includes(img))return;
   if(externalPreview(img)){omittedPreview||=visible(img);return;}
-  segments.push({type:'image',asset:images.length,mime:'image/png'});
+  flush();segments.push({type:'image',asset:images.length,mime:'image/png'});
   images.push(img);
  };
  const pushCode=(pre,owner=pre.closest?.('[data-markdown-copy="code-block"]'))=>{
@@ -497,124 +570,194 @@ const serializeReply=()=>{
   const text=String(code.innerText||code.textContent||'').replace(/\n+$/,'');
   if(text.trim())segments.push({type:'code',language,text});
  };
- const inlineSegments=(node,prefix='',decorate=text=>text)=>{
-  let text=prefix;
-  const flush=()=>{if(text.trim())segments.push({type:'text',text:decorate(text.trim())});text='';};
-  const visit=parent=>{
-   for(const child of parent.childNodes||[]){
-    if(child.nodeType===3){text+=child.nodeValue;continue;}
-    if(child.nodeType!==1)continue;
-    const card=fileCard(child);if(card){flush();pushFile(card);continue;}
-    if(fileInfo(child)){flush();pushFile(child);continue;}
-    if(child.tagName==='IMG'){flush();pushImage(child);continue;}
-    if(child.tagName==='BUTTON'){
-     flush();for(const img of Array.from(child.querySelectorAll?.('img')||[]))pushImage(img);continue;
-    }
-    if(['SVG','STYLE','SCRIPT'].includes(child.tagName)||child.closest?.('[hidden], [aria-hidden="true"], nav, aside, form'))continue;
-    if(child.tagName==='A'&&hasMedia(child)){
-     visit(child);
-     const href=String(child.href||child.getAttribute?.('href')||'');
-     if(href&&child.textContent.trim())text+=' ('+href+')';
-     continue;
-    }
-    if(['A','CODE','BR'].includes(child.tagName))text+=inlineText({childNodes:[child]});
-    else visit(child);
-   }
-  };
-  visit(node);flush();
+ let text='';
+ const flush=()=>{if(text.trim())segments.push({type:'text',text:text.trim()});text='';};
+ const children=node=>{for(const child of node.childNodes)visit(child);};
+ // Capture the contents of a cell or list item without losing the indices of
+ // media shared with the rest of the reply.
+ const collect=node=>{
+  const previous=text,start=segments.length;text='';children(node);flush();
+  text=previous;return segments.splice(start);
  };
- const hasMedia=node=>Array.from(node.querySelectorAll?.('img, a, [role="link"], button, [data-file-reference="true"]')||[])
-  .some(child=>fileInfo(child)||(child.tagName==='IMG'&&looksGenerated(child)&&!insideUser(child)));
- const richTable=table=>{
-  // QQ sends images as separate messages. Keep the row/cell delimiters around
-  // those images in reading order, while text-only tables keep their old form.
-  const nodes=[],text=value=>({nodeType:3,nodeValue:value});
-  for(const [index,row] of Array.from(table.querySelectorAll('tr')).entries()){
-   const cells=Array.from(row.children||[]);
-   nodes.push(text('| '));
-   cells.forEach((cell,i)=>nodes.push(...cell.childNodes,text(i===cells.length-1?' |\n':' | ')));
-   if(index===0&&cells.some(cell=>cell.tagName==='TH'))nodes.push(text('| '+cells.map(()=>'---').join(' | ')+' |\n'));
+ const list=listNode=>{
+  const items=Array.from(listNode.children).filter(item=>item.tagName==='LI'&&visible(item));
+  const reversed=listNode.getAttribute('reversed')!==null;
+  let index=Number(listNode.getAttribute('start')??(reversed?items.length:1));
+  for(const item of items){
+   if(item.getAttribute('value')!==null)index=Number(item.getAttribute('value'));
+   const marker=listNode.tagName==='OL'?index+'. ':'- ';index+=reversed?-1:1;
+   const parts=collect(item);
+   if(!parts.length)continue;
+   for(const [i,part] of parts.entries()){
+    if(part.type==='text')segments.push({...part,text:(i?'  ':marker)+part.text.replace(/\n/g,'\n  ')});
+    else segments.push(part);
+   }
   }
-  inlineSegments({childNodes:nodes});
  };
- const walk=node=>{
-  let direct='';
-  const flush=()=>{if(direct.trim())segments.push({type:'text',text:direct.trim()});direct='';};
-  for(const child of node.childNodes||[]){
-   if(child.nodeType===3){direct+=child.nodeValue;continue;}
-   if(child.nodeType!==1)continue;
-   flush();
-   const tag=child.tagName;
-   if(userAnchor&&ends.has(child)&&ends.get(child)<order.get(userAnchor))continue;
-   if(child.getAttribute?.('data-user-message-bubble')!==null&&child.getAttribute?.('data-user-message-bubble')!==undefined)continue;
-   if(child.getAttribute?.('data-message-author-role')==='user')continue;
-   if(child.closest?.('[hidden], [aria-hidden="true"], nav, aside, form'))continue;
-   const card=fileCard(child);if(card){pushFile(card);continue;}
-   if(pushFile(child))continue;
-   // Generated-image previews are interactive BUTTONs. Ignore their control text,
-   // but keep any valid image nested inside; otherwise the real ChatGPT gallery
-   // shape produces picked=true in the probe while serializeReply() returns zero.
-   if(tag==='BUTTON'){
-    for(const img of Array.from(child.querySelectorAll?.('img')||[]))pushImage(img);
-    continue;
-   }
-   if(tag==='SVG'||tag==='STYLE'||tag==='SCRIPT')continue;
-   if(child.getAttribute?.('data-markdown-copy')==='exclude')continue;
-   if(child.getAttribute?.('data-markdown-copy')==='code-block'){
-    const pre=child.querySelector?.('pre');
-    if(pre){pushCode(pre,child);continue;}
-   }
-   // 「ChatGPT 说：」这类无障碍标题是页面框架，不是回复内容。轮次容器把标题和
-   // 正文放在一起，少了这道过滤，一个还没出图的空轮次也会被读成一条回复。
-   if(child.getAttribute?.('data-conversation-role')||(/^H[1-6]$/.test(tag)&&child.getAttribute?.('data-message-author-role')))continue;
-   if(tag==='IMG'){pushImage(child);continue;}
-   if(tag==='PRE'){
-    pushCode(child);
-    continue;
-   }
-   if(tag==='TABLE'){
-    if(hasMedia(child))richTable(child);
-    else{const text=tableText(child);if(text.trim())segments.push({type:'text',text});}
-    continue;
-   }
-   if(tag==='HR'){segments.push({type:'text',text:'---'});continue;}
-   if(tag==='UL'||tag==='OL'){
-    let index=1;
-    for(const item of child.children||[]){
-     if(item.tagName!=='LI')continue;
-     if(hasMedia(item)){
-      inlineSegments(item,tag==='OL'?(index++)+'. ':'- ');continue;
-     }
-     const text=inlineText(item).trim();
-     if(text)segments.push({type:'text',text:(tag==='OL'?(index++)+'. ':'- ')+text.replace(/\n/g,'\n  ')});
+ const table=node=>{
+  const caption=Array.from(node.children).find(child=>child.tagName==='CAPTION');
+  if(caption&&visible(caption)){children(caption);flush();}
+  const rows=Array.from(node.querySelectorAll('tr')).filter(row=>row.closest('table')===node&&visible(row));
+  for(const [index,row] of rows.entries()){
+   const cells=Array.from(row.children).filter(cell=>['TH','TD'].includes(cell.tagName)&&visible(cell));
+   text+='| ';
+   for(const [i,cell] of cells.entries()){
+    for(const [j,part] of collect(cell).entries()){
+     if(part.type==='text')text+=(j?' ':'')+part.text.replace(/\n/g,' ').replace(/\|/g,'\\|');
+     else{flush();segments.push(part);}
     }
-    continue;
+    text+=i===cells.length-1?' |\n':' | ';
    }
-   if(/^H[1-6]$/.test(tag)){
-    if(hasMedia(child))inlineSegments(child,'#'.repeat(Number(tag[1]))+' ');
-    else{const text=inlineText(child).trim();if(text)segments.push({type:'text',text:'#'.repeat(Number(tag[1]))+' '+text});}
-    continue;
-   }
-   if(tag==='BLOCKQUOTE'){
-    if(hasMedia(child))inlineSegments(child,'',text=>text.split('\n').map(line=>'> '+line).join('\n'));
-    else{const text=inlineText(child).trim();if(text)segments.push({type:'text',text:text.split('\n').map(line=>'> '+line).join('\n')});}
-    continue;
-   }
-   const hasBlock=Array.from(child.children||[]).some(node=>BLOCKS.has(node.tagName));
-   if(!hasBlock){
-    inlineSegments(child);
-    continue;
-   }
-   walk(child);
+   if(index===0&&cells.some(cell=>cell.tagName==='TH'))text+='| '+cells.map(()=>'---').join(' | ')+' |\n';
   }
   flush();
  };
- for(const root of replyRoots){
-  const rootHasBlock=Array.from(root.children||[]).some(node=>BLOCKS.has(node.tagName));
-  if(rootHasBlock)walk(root);
-  else{
-   inlineSegments(root);
+ const fileNotes=new Set();
+ const noteFile=name=>{
+  name=(name||'生成文件').trim().replace(/^打开 (.+) 的预览$/,'$1').replace(/^(?:open )?preview(?: of| for)? (.+)$/i,'$1');
+  if(/^(?:data|blob|https?):/i.test(name))name='生成文件';
+  if(fileNotes.has(name))return;
+  fileNotes.add(name);flush();segments.push({type:'text',text:originalOnly('附件',name)});
+ };
+ const link=node=>{
+  const raw=node.getAttribute('href')||'';
+  let url;try{if(raw)url=new URL(raw,location.href);}catch{}
+  if(raw&&(/^(sandbox:|blob:|data:)/i.test(raw)||url?.origin==='https://chatgpt.com'&&/^\/backend-api\//.test(url.pathname))){
+   let filename='';
+   if(raw.startsWith('sandbox:/mnt/data/')){
+    try{filename=decodeURIComponent(url.pathname.split('/').at(-1));}catch{}
+   }
+   const name=node.getAttribute('download')||filename||node.textContent.trim()||'生成文件';
+   noteFile(name);return;
   }
+  children(node);
+  const label=node.textContent.trim();
+  if(!label)text+=node.getAttribute('aria-label')||node.getAttribute('title')||'';
+  if(url&&!raw.startsWith('#')&&['https:','http:','mailto:'].includes(url.protocol)&&!url.username&&!url.password&&url.href!==label)
+   text+=' ('+url.href+')';
+ };
+ const visit=node=>{
+  if(node.nodeType===3){text+=node.nodeValue;return;}
+  if(node.nodeType!==1)return;
+  const tag=node.tagName.toUpperCase(),role=node.getAttribute('role'),component=node.getAttribute('data-d-component')||'';
+  if(userAnchor&&ends.has(node)&&ends.get(node)<order.get(userAnchor))return;
+  if(['SCRIPT','STYLE','TEMPLATE','NOSCRIPT','NAV','ASIDE','FORM'].includes(tag)
+   ||node.getAttribute('hidden')!==null||node.getAttribute('inert')!==null||node.getAttribute('aria-hidden')==='true'
+   ||node.getAttribute('data-user-message-bubble')!==null||node.getAttribute('data-message-author-role')==='user'
+   ||node.getAttribute('data-markdown-copy')==='exclude'||role==='toolbar'||role==='menu'||role==='progressbar'
+   ||node.getAttribute('data-loading-indicator')!==null
+   ||(/^H[1-6]$/.test(tag)&&(node.getAttribute('data-conversation-role')||node.getAttribute('data-message-author-role'))))return;
+  if(typeof getComputedStyle==='function'){
+   const style=getComputedStyle(node);
+   if(style.display==='none'||style.visibility==='hidden'||style.visibility==='collapse')return;
+  }
+  const card=fileCard(node);
+  if(card){flush();pushFile(card,fileInfo(card));return;}
+  if(['A','BUTTON'].includes(tag)||role==='link'||node.getAttribute('data-file-reference')==='true'){
+   const file=fileInfo(node);if(file){flush();pushFile(node,file);return;}
+  }
+  if(node.getAttribute('data-markdown-copy')==='code-block'||tag==='PRE'){
+   const pre=tag==='PRE'?node:node.querySelector('pre');
+   if(pre){flush();pushCode(pre,tag==='PRE'?undefined:node);return;}
+  }
+  if(tag==='IMG'){
+   const previous=images.length;pushImage(node);
+   if(images.length===previous&&node.closest('figure, [role="figure"]')&&!externalPreview(node)){
+    const alt=node.getAttribute('alt');
+    if(alt&&!/avatar|profile|icon|emoji|附件|attachment|头像/i.test(alt)&&!node.closest('button, [role="button"]'))text+=originalOnly('配图',alt);
+   }
+   return;
+  }
+  const label=node.getAttribute('aria-label')||node.getAttribute('title')||'';
+  if(node.getAttribute('data-file-reference')==='true'||String(node.getAttribute('class')||'').split(/\s+/).includes('group/resource-row')
+   ||tag==='BUTTON'&&/预览|preview/i.test(label)&&/\.[a-z0-9]{1,9}\b/i.test(label)){
+   const preview=node.querySelector('button[aria-label]');
+   const name=node.getAttribute('data-markdown-copy-text')||node.getAttribute('download')
+    ||preview?.getAttribute('download')||preview?.getAttribute('aria-label')||label||node.textContent;
+   noteFile(name);return;
+  }
+  if(tag==='MATH'||tag==='MJX-CONTAINER'||node.getAttribute('data-latex')||/(?:^|\s)katex(?:-display)?(?:\s|$)/.test(node.getAttribute('class')||'')){
+   text+=mathText(node);return;
+  }
+  if(tag==='A'||role==='link'){link(node);return;}
+  if(tag==='BUTTON'||role==='button'){
+   const citation=/citation|source[-_]?pill/i.test([component,node.getAttribute('data-testid'),node.getAttribute('data-type'),node.getAttribute('class')].join(' '));
+   if(citation){
+    const anchor=node.querySelector('a[href]');
+    if(anchor)link(anchor);else text+='〔'+(label||node.innerText.trim()||'来源')+'〕';
+   }else{
+    const previous=images.length;
+    for(const img of node.querySelectorAll('img'))visit(img);
+    if(images.length===previous&&/artifact|open[-_]?canvas|widget|writing[-_]?block/i.test(component+' '+node.getAttribute('data-testid')))
+     text+=originalOnly('网页组件',label||node.innerText.trim());
+   }
+   return;
+  }
+  if(tag==='INPUT'&&node.getAttribute('type')==='checkbox'){
+   text+=(node.checked??(node.getAttribute('checked')!==null))?'[x] ':'[ ] ';return;
+  }
+  if(tag==='DETAILS'&&node.getAttribute('open')===null){
+   const summary=Array.from(node.children).find(item=>item.tagName==='SUMMARY');
+   flush();if(summary)children(summary);text+=originalOnly('折叠内容');flush();return;
+  }
+  if(tag==='BR'){text+='\n';return;}
+  if(tag==='CODE'){text+='`'+node.textContent+'`';return;}
+  if(tag==='HR'){flush();segments.push({type:'text',text:'---'});return;}
+  if(tag==='UL'||tag==='OL'){flush();list(node);return;}
+  if(tag==='TABLE'){flush();table(node);return;}
+  if(tag==='BLOCKQUOTE'||/^H[1-6]$/.test(tag)){
+   flush();
+   for(const part of collect(node)){
+    if(part.type==='text')part.text=tag==='BLOCKQUOTE'?part.text.split('\n').map(line=>'> '+line).join('\n'):'#'.repeat(Number(tag[1]))+' '+part.text;
+    segments.push(part);
+   }
+   return;
+  }
+  if(tag==='SVG'){
+   if(inlineSvgAssets.has(node)){
+    flush();segments.push({type:'image',asset:images.length,mime:'image/png'});images.push(node);return;
+   }
+   const labels=Array.from(node.querySelectorAll('title, desc, text'),item=>item.textContent.trim()).filter(Boolean);
+   if(role==='img'||component==='svg'||labels.length||node.closest('figure')){
+    text+=originalOnly('矢量图',[...new Set([label,...labels].filter(Boolean))].join(' · '));
+   }
+   return;
+  }
+  if(tag==='CANVAS'&&!node.closest('button, [role="button"]')){
+   const asset=canvasAsset(node,images.length);
+   if(asset){
+    canvasAssets.set(node,asset);flush();
+    segments.push({type:'image',asset:images.length,mime:'image/png'});images.push(node);
+    if(label)text+=label;
+    return;
+   }
+  }
+  const kind={IFRAME:'交互内容',OBJECT:'嵌入内容',EMBED:'嵌入内容',AUDIO:'音频',VIDEO:'视频',CANVAS:'图表'}[tag];
+  if(kind){
+   if(visible(node))text+=originalOnly(kind,label||node.innerText?.trim());
+   return;
+  }
+  const marker={STRONG:'**',B:'**',EM:'*',I:'*',DEL:'~~',S:'~~',SUP:'^',SUB:'_'}[tag];
+  if(marker&&node.textContent.trim()&&!node.closest('h1, h2, h3, h4, h5, h6')){
+   for(const part of collect(node)){
+    if(part.type==='text')text+=tag==='SUP'||tag==='SUB'?marker+'{'+part.text+'}':marker+part.text+marker;
+    else{flush();segments.push(part);}
+   }
+   return;
+  }
+  const block=blockTags.has(tag);
+  if(block)flush();
+  const start=segments.length,length=text.length;
+  children(node);
+  const widget=role==='img'||(label&&['region','application'].includes(role))||tag.includes('-')||node.shadowRoot||component&&!/^(?:box|text|caption|icon|spacer|divider|separator|badge|title|row|column|stack|skeleton|spinner)$/.test(component);
+  if(widget&&start===segments.length&&!text.slice(length).trim()&&visible(node)){
+   text+=originalOnly(role==='img'?'图片':'网页组件',label);
+  }
+  if(block)flush();
+ };
+ for(const root of replyRoots){
+  if(!insideUser(root)&&!root.closest('nav, aside, form, [hidden], [aria-hidden="true"], [inert]'))visit(root);
+  flush();
  }
  // A follow-up can return only a sandbox path to an already generated file.
  // Resolve that explicit reference against assistant file controls in this
@@ -756,11 +899,26 @@ const probeDom=()=>({
  // 完成判定必须看**读出来的内容**，而不是整个轮次的文本：空轮次里也有
  // 「ChatGPT 说：」这类无障碍标题，把它当成回复就会在图片还没渲染出来时提前收工，
  // 而收工之后扩展会关掉标签页 —— 等于把还在生成的图一起关掉。
+ // Prepare only semantic graphics in these reply roots. Empty/decorative
+ // SVGs, including UI icons, are never treated as answer images.
+ for(const root of replyRoots){
+  for(const svg of root.querySelectorAll('svg'))await prepareInlineSvg(svg);
+ }
+ if(operation==='read'||operation==='image'){
+  // A chart decode can yield while the page navigates or replaces this turn.
+  const latest=roles('user').at(-1);
+  if((latest!==userAnchor&&(!userId||messageId(latest)!==userId))||(threadId&&location.pathname!=='/c/'+threadId))
+   throw Error('网页会话或用户轮次已变化，未读取不属于本任务的回复');
+  if(replyRoots.some(root=>root.isConnected===false)){
+   if(operation==='read')return {pending:true};
+   throw Error('回复文件发生变化，请重新读取本轮回复');
+  }
+ }
  const {segments,images}=serializeReply();
  const answerText=segments.filter(segment=>segment.type!=='image').map(segment=>segment.text).join('\n');
  const replyLength=answerText.replace(/\s+/g,'').length;
  const imageLoading=images.some(image=>image.tagName==='IMG'&&(image.complete===false||!(Number(image.naturalWidth)>0)));
- const mediaKey=node=>fileInfo(node)?.key||source(node);
+ const mediaKey=node=>inlineSvgAssets.get(node)?.key||canvasAssets.get(node)?.key||fileInfo(node)?.key||source(node);
  // 画廊已经出现但还没有可用图片，说明图正在画。
  const galleries=[...new Set(replyRoots.flatMap(root=>[
   ...(root.getAttribute?.('data-testid')?.includes('generated-image-gallery')?[root]:[]),
@@ -777,7 +935,6 @@ const probeDom=()=>({
   .some(node=>visible(node)&&!node.closest?.('pre, code'))||Array.from(root.querySelectorAll?.(
    '[data-chatgpt-copy-reference] img, [data-markdown-copy="contents"] img')||[])
    .some(node=>visible(node)&&(node.complete===false||!(Number(node.naturalWidth)>0))&&!externalPreview(node)));
- const checksum=value=>{let hash=0;for(let i=0;i<value.length;i++)hash=(hash*31+value.charCodeAt(i))|0;return hash;};
  // Read status widgets, never answer prose: a completed explanation of
  // "Generating" must not hold the reply for four minutes.
  const busyText=replyRoots.flatMap(root=>Array.from(root.querySelectorAll?.('[role="status"], [role="progressbar"], [aria-busy="true"], [data-testid*="thinking" i], [data-testid*="loading" i]')||[]))
@@ -953,7 +1110,7 @@ const probeDom=()=>({
   send.click();return {clicked:true};
  }
  if(operation==='read'){
-  if(pendingMedia||imageCollections.some(pendingCollection))return {pending:true};
+  if(pendingMedia||imageLoading)return {pending:true};
   const requiresPreview=images.some(node=>{const file=fileInfo(node);return file&&(!file.href||file.href.startsWith('sandbox:'));});
   return {threadId,segments,imageCount:images.length,requiresPreview,assetKeys:images.map(mediaKey),probe:probeDom()};
  }
@@ -962,6 +1119,7 @@ const probeDom=()=>({
   let img=images[index];
   if(!img)throw Error('回复中的图片不存在');
   if(job.reply?.assetKeys&&job.reply.assetKeys[index]!==mediaKey(img))throw Error('回复文件发生变化，未回传其他文件');
+  const chart=inlineSvgAssets.get(img)||canvasAssets.get(img);if(chart)return {mime:'image/png',base64:chart.base64};
   const limit=20*1024*1024;
   const readImage=async url=>{
    let target;try{target=new URL(url,location.href);}catch{throw Error('回复文件地址无效');}
@@ -1020,16 +1178,26 @@ const probeDom=()=>({
     }
    }
   }
-  if(img.naturalWidth*img.naturalHeight>32*1024*1024)throw Error('图片尺寸超过上限');
-  const explicitGif=/(?:\.gif(?:[?#]|$)|^data:image\/gif[;,])/i.test(source(img));
-  try{return await readImage(source(img));}
-  catch(err){
-   // Re-encode readable previews when their original bytes are unavailable.
-   // Explicit GIFs and size-limit failures must not be flattened or bypassed.
-   if(explicitGif||/20 MB|大小异常/.test(err.message))throw err;
+  let width=img.naturalWidth,height=img.naturalHeight;
+  if(isReplyDiagram(img)){
+   if(!img.complete||!width||!height)throw Error('回复中的示意图尚未加载');
+   const bounds=img.getBoundingClientRect();
+   if(bounds.width>0&&bounds.height>0){width=bounds.width;height=bounds.height;}
+   // Render the vector at a readable chat-image size, independent of tab zoom.
+   const scale=1600/Math.max(width,height);
+   width=Math.max(1,Math.round(width*scale));height=Math.max(1,Math.round(height*scale));
+  }else{
+   if(width*height>32*1024*1024)throw Error('图片尺寸超过上限');
+   const explicitGif=/(?:\.gif(?:[?#]|$)|^data:image\/gif[;,])/i.test(source(img));
+   try{return await readImage(source(img));}
+   catch(err){
+    // Re-encode readable previews when their original bytes are unavailable.
+    // Explicit GIFs and size-limit failures must not be flattened or bypassed.
+    if(explicitGif||/20 MB|大小异常/.test(err.message))throw err;
+   }
   }
-  const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-  canvas.getContext('2d').drawImage(img,0,0);
+  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+  canvas.getContext('2d').drawImage(img,0,0,width,height);
   try{return {base64:canvas.toDataURL('image/png').split(',')[1]};}
   catch(err){
    if(err.name!=='SecurityError')throw err;
