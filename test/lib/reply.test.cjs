@@ -90,6 +90,18 @@ test('a short reply is left alone', () => {
   assert.deepEqual(splitText('不管多长都不拆', 0), ['不管多长都不拆']);
 });
 
+test('a group reply keeps both screenshots and the conclusion within four messages', () => {
+  const text = value => ({ type: 'text', text: value });
+  const first = { type: 'image', asset: 0 }, second = { type: 'image', asset: 1 };
+  const segments = [text('2004 年原版'), { ...first, webReference: true }, text('重制版'),
+    { ...second, webReference: true }, text('两张图的构图并不完全吻合。')];
+  assert.deepEqual(toMessages(segments, { maxInlineMessages: 4 }).messages, [
+    text('2004 年原版\n\n重制版\n\n两张图的构图并不完全吻合。'), first, second,
+  ]);
+  assert.deepEqual(toMessages(segments, { maxInlineMessages: 5 }).messages,
+    [segments[0], first, segments[2], second, segments[4]]);
+});
+
 test('long text is split at paragraph boundaries', () => {
   const paragraph = '甲'.repeat(80);
   const chunks = splitText(`${paragraph}\n\n${paragraph}\n\n${paragraph}`, 100);

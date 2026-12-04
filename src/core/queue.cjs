@@ -4,7 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { MAX_INPUT_IMAGES } = require('../lib/image.cjs');
 const { submissionText, imagesOf, isEmpty } = require('./message.cjs');
-const { validateSegments, markDeliveredIfComplete } = require('../lib/reply.cjs');
+const { validateSegments, markDeliveredIfComplete, isGeneratedImage } = require('../lib/reply.cjs');
 const { recoverAssets } = require('../lib/reply-assets.cjs');
 const { JobStore, JOB_VERSION } = require('./job-store.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
@@ -22,7 +22,7 @@ const key = (...parts) => JSON.stringify(parts);
 
 function jobOutput(job, segments) {
   if (!isImageJob(job)) return segments;
-  const image = segments.find(segment => segment.type === 'image');
+  const image = segments.find(isGeneratedImage);
   if (!image) throw Object.assign(Error('本次生图没有返回图片'), { code: 'no_image' });
   return [image];
 }

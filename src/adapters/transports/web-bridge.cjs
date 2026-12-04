@@ -10,6 +10,7 @@ const { timingSafeEqual } = require('node:crypto');
 const { bridgeToken } = require('../../lib/bridge-token.cjs');
 const { failureInfo, safeReason } = require('../../lib/feedback.cjs');
 const { saveAsset, replyAssetPath, ASSET_LIMIT, MAX_ASSETS } = require('../../lib/reply-assets.cjs');
+const { fetchRemoteImage } = require('../../lib/image.cjs');
 const { validateSegments, replyText } = require('../../lib/reply.cjs');
 const { imagesOf, submissionText } = require('../../core/message.cjs');
 const { writeJson } = require('../../lib/state.cjs');
@@ -132,6 +133,38 @@ class WebBridge {
       images:imagesOf(p.job.input)
         .map((image,index)=>({index,mime:image.mime||'image/png',name:image.file,size:image.size||0}))};
   }
+  async collectWebImages(p, raw, segments) {
+    // Generated files already own their asset indices. Reference images append
+    // to that store, but replace their fallback text in document order.
+    const slots = MAX_ASSETS - Math.max(p.assets.size, segments.filter(s => s.type === 'image').length);
+    const candidates = raw.map((part, index) => ({ url: part.webImageUrl, index }))
+      .filter(({ url, index }) => segments[index].type === 'text' && typeof url === 'string' && url.length <= 8192)
+      .slice(0, MAX_ASSETS);
+    const deadline = Math.min(Date.now() + 20000, p.deadlineAt - 1000);
+    let saved = 0;
+    for (let start = 0; start < candidates.length && saved < slots;) {
+      const batch = candidates.slice(start, start + Math.min(3, slots - saved));
+      const timeoutMs = Math.min(8000, deadline - Date.now());
+      if (timeoutMs <= 0) break;
+      const downloads = await Promise.allSettled(batch.map(({ url }) =>
+        fetchRemoteImage(url, { maxBytes: ASSET_LIMIT, timeoutMs, anonymous: true })));
+      if (this.pending !== p || p.cancelled) return;
+      for (const [i, download] of downloads.entries()) {
+        if (download.status !== 'fulfilled') continue;
+        const asset = p.assets.size;
+        try {
+          const type = saveAsset(download.value, p.job.dir, asset);
+          p.assets.set(asset, type);
+          segments[batch[i].index] = { type: 'image', asset, mime: type.mime, webReference: true };
+          saved++;
+        } catch (err) {
+          if (err.code !== 'image_invalid') throw err;
+          // Bad or unavailable previews keep their original-viewer notice.
+        }
+      }
+      start += batch.length;
+    }
+  }
   async handle(req,res) {
     const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
     const token=String(req.headers['x-bridge-token']||'');
@@ -197,7 +230,7 @@ class WebBridge {
         if(!Number.isInteger(index) || index<0 || index>p.assets.size || index>=MAX_ASSETS)
           throw error('image_invalid',`回复图片序号无效（${String(url.searchParams.get('i')).slice(0,12)}）`);
         const bytes=await readBody(req,ASSET_LIMIT);
-        if(this.pending!==p || p.cancelled) return send(409,{error:'job is no longer active'});
+        if(this.pending!==p || p.cancelled || p.collectingWebImages) return send(409,{error:'asset uploads closed'});
         // A lost HTTP acknowledgement must not turn a retry into task failure.
         if(p.assets.has(index)) {
           const type=p.assets.get(index);
@@ -244,6 +277,11 @@ class WebBridge {
       }
       if(url.pathname==='/result') {
         if(p.cancelled){p.finish(p.cancelled);return send(409,{error:'cancelled'});}
+        // A second /result may arrive before optional downloads finish.
+        if(p.collectingWebImages){
+          await p.collectingWebImages;
+          return this.lastResult===p.requestId ? send(200,{ok:true}) : send(409,{error:'result not committed'});
+        }
         bindThread(p,body.threadId);
         // The extension also snapshots the page when the reply came from a scan
         // rather than the assistant turn, which is how a wrong picture (e.g. the
@@ -251,6 +289,14 @@ class WebBridge {
         // the job so a bad result stays auditable; never let it break the result.
         saveProbe(p.job.dir, 'result-probe.json', body.probe);
         const segments=validateSegments(body.segments,{uploaded:p.assets.size,assets:p.assets});
+        if(siteOf(p.job).id==='chatgpt' && body.segments.some(part=>part.webImageUrl)){
+          p.collectingWebImages=this.collectWebImages(p,body.segments,segments);
+          await p.collectingWebImages;
+          if(this.pending!==p || p.cancelled){
+            if(p.cancelled)p.finish(p.cancelled);
+            return send(409,{error:'job is no longer active'});
+          }
+        }
         // Commit the structured reply before acknowledging receipt. Queue startup
         // can recover this if the process dies before job.json reaches ready.
         const receipt=path.join(p.job.dir,'result.json');

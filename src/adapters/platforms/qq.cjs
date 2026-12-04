@@ -36,7 +36,7 @@ function createQQPlatform(config, logger) {
   const users = new Set(config.allowedUsers);
   const interactionEvents = new WeakMap();
   return {
-    id: 'qq', label: 'QQ', read: sessionSegments, groupMessageInfo, isBareGroupMention,
+    id: 'qq', label: 'QQ', maxPassiveReplies: 5, read: sessionSegments, groupMessageInfo, isBareGroupMention,
     accepts: session => session.platform === 'qq' && (session.isDirect
       ? users.has('*') || users.has(session.userId)
       : config.groupChat === true && !!session.stripped?.appel),

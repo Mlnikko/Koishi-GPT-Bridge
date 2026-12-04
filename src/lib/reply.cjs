@@ -20,6 +20,7 @@ const LIMITS = {
 const TRUNCATED_NOTICE = '（回复过长，以上为前一部分；完整内容保留在本机任务记录 reply.md 中；重发仍受长度上限限制。）';
 
 function replyError(code, message) { return Object.assign(new Error(message), { code }); }
+const isGeneratedImage = part => part?.type === 'image' && !part.webReference;
 
 // 网页侧只允许这三种片段；其余一律拒收，宁可整条失败也不落盘半截回复。
 function validateSegments(input, { uploaded = 0, assets } = {}) {
@@ -35,7 +36,8 @@ function validateSegments(input, { uploaded = 0, assets } = {}) {
       if (++images > LIMITS.maxImages) throw replyError('reply_too_large', `网页回复中的图片超过 ${LIMITS.maxImages} 张`);
       // File type comes from the uploaded bytes, never from page metadata.
       const stored = assets?.get(asset);
-      segments.push({ type: 'image', asset, mime: stored?.mime || (typeof raw.mime === 'string' ? raw.mime.slice(0, 64) : 'image/png') });
+      segments.push({ type: 'image', asset, mime: stored?.mime || (typeof raw.mime === 'string' ? raw.mime.slice(0, 64) : 'image/png'),
+        ...(raw.webReference === true ? { webReference: true } : {}) });
       continue;
     }
     if (raw?.type !== 'text' && raw?.type !== 'code')
@@ -142,7 +144,7 @@ function splitText(text, maxChars) {
 
 // 片段序列 → 有序 QQ 消息。
 // 图片在序列中的位置即它在回复中的位置：文本批次与图片交替出现，顺序不乱。
-function toMessages(segments, { maxChars = 1500, maxTotal = 6000 } = {}) {
+function toMessages(segments, { maxChars = 1500, maxTotal = 6000, maxInlineMessages = Infinity } = {}) {
   const messages = [];
   let budget = Math.max(0, Number(maxTotal) || 0);
   let truncated = false;
@@ -171,6 +173,12 @@ function toMessages(segments, { maxChars = 1500, maxTotal = 6000 } = {}) {
   }
   flush();
   if (truncated) for (const text of splitText(TRUNCATED_NOTICE, maxChars)) messages.push({ type: 'text', text });
+  // Interleaved screenshots can use up the passive-reply budget before the
+  // conclusion. Group their captions and prose, then send the pictures in order.
+  if (messages.length > maxInlineMessages && segments.some(part => part.webReference)) {
+    const references = segments.filter(part => part.webReference);
+    return toMessages([...segments.filter(part => !part.webReference), ...references], { maxChars, maxTotal });
+  }
   return { messages, truncated };
 }
 
@@ -182,4 +190,4 @@ function markDeliveredIfComplete(job, at = Date.now()) {
   return true;
 }
 
-module.exports = { validateSegments, splitText, toMessages, replyText, fenceCode, LIMITS, TRUNCATED_NOTICE, markDeliveredIfComplete };
+module.exports = { validateSegments, isGeneratedImage, splitText, toMessages, replyText, fenceCode, LIMITS, TRUNCATED_NOTICE, markDeliveredIfComplete };

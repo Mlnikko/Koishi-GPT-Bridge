@@ -171,7 +171,9 @@ test('image job recovery retains its draw key and requires an actual collected i
   const good = initial.enqueue({ ...input('coser-with-image'), imageCaption }).job;
   const bad = initial.enqueue({ ...input('coser-no-image'), imageCaption }).job;
   fs.writeFileSync(path.join(good.dir, 'result-0.gif'), require('../helpers/media.cjs').animatedGif());
-  for (const [job, segments] of [[good, [text, image]], [bad, [text]]]) {
+  const reference = { ...image, webReference: true };
+  fs.writeFileSync(path.join(bad.dir, 'result-0.gif'), require('../helpers/media.cjs').animatedGif());
+  for (const [job, segments] of [[good, [text, image]], [bad, [text, reference]]]) {
     fs.writeFileSync(path.join(job.dir, 'result.json'), JSON.stringify({ id: job.id, provider: 'chatgpt', segments }));
   }
   initial.close();

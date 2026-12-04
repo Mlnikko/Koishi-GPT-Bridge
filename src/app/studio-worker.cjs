@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { writeAtomic } = require('../lib/state.cjs');
 const { replyAssetPath, ASSET_LIMIT } = require('../lib/reply-assets.cjs');
+const { isGeneratedImage } = require('../lib/reply.cjs');
 
 const studioRoute = '/api/studio/worker';
 const isUuid = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
@@ -201,7 +202,7 @@ class StudioWorker {
       return { reason: failureReasons.has(state?.reason) ? state.reason : 'failed' };
     }
     if (receipt?.id !== task.id || receipt?.provider !== 'chatgpt' || !Array.isArray(receipt.segments)) return { reason: 'failed' };
-    const media = receipt.segments.find(item => item?.type === 'image');
+    const media = receipt.segments.find(isGeneratedImage);
     if (!media) return { reason: 'no_image' };
     const file = replyAssetPath(dir, media.asset, media.mime || 'image/png');
     const stat = fs.lstatSync(file);

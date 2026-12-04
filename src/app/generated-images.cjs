@@ -2,12 +2,13 @@
 const path = require('node:path');
 const { providerOf } = require('../core/providers.cjs');
 const { replyAssetPath } = require('../lib/reply-assets.cjs');
+const { isGeneratedImage } = require('../lib/reply.cjs');
 
 function publishGeneratedImages(ctx, job, session) {
   if (job.status !== 'ready') return;
   const files = [];
   for (const item of job.output || []) {
-    if (item.type !== 'image') continue;
+    if (!isGeneratedImage(item)) continue;
     try { files.push(path.resolve(replyAssetPath(job.dir, item.asset, item.mime || 'image/png'))); }
     catch { ctx.logger('codex-image-local').warn?.('任务 ' + job.id + ' 的结果图片路径无效。'); }
   }

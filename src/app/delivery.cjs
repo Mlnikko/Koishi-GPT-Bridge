@@ -26,7 +26,8 @@ class Delivery {
     try {
       // Waiting for this channel is already an active delivery: protect its
       // media from retention cleanup before yielding to the previous reply.
-      let messages = job.deliveryPlan || toMessages(job.output || [], { maxChars: this.maxChars, maxTotal: this.maxTotal }).messages;
+      let messages = job.deliveryPlan || toMessages(job.output || [], { maxChars: this.maxChars, maxTotal: this.maxTotal,
+        maxInlineMessages: platform.maxPassiveReplies }).messages;
       if (!messages.length) throw Error('回复内容为空');
       if (imageCaption && !messages[0].imageReply) {
         if (messages.length !== 1 || messages[0].type !== 'image') throw Error('图片不可用');

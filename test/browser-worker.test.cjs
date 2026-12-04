@@ -2569,9 +2569,28 @@ for(const withGenerated of [false,true])test('52a9b9e2fa1a: external previews pr
  assert.equal(routeOf(calls,'/result-asset').length,Number(withGenerated));
  assert.deepEqual(routeOf(calls,'/result')[0].body.segments,[
   {type:'text',text:'I found this reference (https://example.com/source).'},
+  {type:'text',text:'（网页参考配图可在 ChatGPT 原回复中查看。）',webImageUrl:'https://example.com/photo.jpg?signature=private'},
   ...(withGenerated?[{type:'image',asset:0,mime:'image/png'}]:[]),
   {type:'text',text:'Here is the full explanation.'},
-  {type:'text',text:'（网页参考配图可在 ChatGPT 原回复中查看。）'},
+ ]);
+});
+
+test('web references follow captions inside lists and only visible reply thumbnails are forwarded',async()=>{
+ const document=createDocument(),url='https://example.com/thumbnail?signature=private';
+ document.body.appendChild(el('div',{'data-message-author-role':'user'},[img('https://example.com/input.jpg')]));
+ const thumbnail=()=>img(url,{width:300,height:168});
+ const next=img('https://example.com/second.webp',{width:0,height:0,complete:false});
+ Object.assign(next.attrs,{loading:'lazy',width:'300',height:'168'});
+ const card=el('li',{},['2004 年原版',el('a',{href:url},[thumbnail()]),'重制版',el('button',{},[next,thumbnail()])]);
+ document.body.appendChild(el('div',{'data-message-author-role':'assistant'},[
+  el('ul',{},[card]),el('div',{hidden:''},[img('https://example.com/hidden.jpg')]),
+  img('https://example.com/icon.png',{width:48,height:48}),el('a',{href:'https://example.com/source'},['来源']),
+ ]));
+ const sandbox=sandboxOf({document}),reply=await sandbox.pageStep('read',{});
+ assert.deepEqual(plain(reply.segments),[
+  {type:'text',text:'- 2004 年原版'},{type:'text',text:'（网页参考配图可在 ChatGPT 原回复中查看。）',webImageUrl:url},
+  {type:'text',text:'  重制版'},{type:'text',text:'（网页参考配图可在 ChatGPT 原回复中查看。）',webImageUrl:next.currentSrc},
+  {type:'text',text:'来源 (https://example.com/source)'},
  ]);
 });
 

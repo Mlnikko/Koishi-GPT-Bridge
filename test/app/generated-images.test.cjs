@@ -16,7 +16,8 @@ test('generated image event carries only ready result paths and preserves the Ko
   const session = { platform: 'qq', channelId: 'group-a', isDirect: false };
   const job = { id: '0a1b2c3d4e5f', status: 'ready', dir, conversation: 'qq:group-a',
     input: [{ type: 'image', asset: 1 }], output: [{ type: 'text', text: 'private' },
-      { type: 'image', asset: -1 }, { type: 'image', asset: 0 }, { type: 'image', asset: 1, mime: 'image/jpeg' }] };
+      { type: 'image', asset: -1 }, { type: 'image', asset: 2, webReference: true },
+      { type: 'image', asset: 0 }, { type: 'image', asset: 1, mime: 'image/jpeg' }] };
   publishGeneratedImages(ctx, { ...job, status: 'failed' }, session);
   publishGeneratedImages(ctx, { ...job, output: [{ type: 'text', text: 'private' }] }, session);
   assert.deepEqual(events, []);

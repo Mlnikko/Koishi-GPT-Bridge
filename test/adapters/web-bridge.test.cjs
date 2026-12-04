@@ -410,6 +410,74 @@ test('reply images are uploaded as raw bytes and referenced by index',async t=>{
  assert.equal(fs.existsSync(path.join(job.dir,'result-0.png')),true);
  assert.equal(fs.existsSync(path.join(job.dir,'result-1.png')),true);
 });
+
+test('public web references become native QQ images in place and unavailable previews keep their text', async t => {
+ const { b, job, call, asset } = await setup(t);
+ const { Readable } = require('node:stream');
+ const { createQQPlatform } = require('../../src/adapters/platforms/qq.cjs');
+ const requests = [];
+ t.mock.method(require('node:https'), 'get', (url, options, callback) => {
+  requests.push(url.pathname);
+  assert.match(options.headers['User-Agent'],/Koishi-GPT-Bridge/);
+  const response = Readable.from([url.pathname === '/invalid' ? Buffer.alloc(40) : animatedGif()]);
+  response.statusCode = url.pathname === '/private' ? 302 : 200;
+  response.headers = response.statusCode === 302 ? { location: 'http://127.0.0.1/private' } : {};
+  callback(response);
+  return response;
+ });
+ await call('/state');
+ const result = b.run(job);
+ await new Promise(setImmediate);
+ await asset('/result-asset?id='+job.id+'&i=0',png());
+ const notice = { type:'text', text:'（网页参考配图可在 ChatGPT 原回复中查看。）' };
+ const web = path => ({ ...notice, webImageUrl:'https://1.1.1.1'+path });
+ const title = { type:'text', text:'2004 年原版' }, source = { type:'text', text:'来源 (https://example.com)' };
+ const generated = { type:'image', asset:0, mime:'image/png' };
+ const body = { id:job.id, threadId:id, segments:[
+  title, web('/photo?signature=private'), source, web('/private'), web('/invalid'), generated, web('/second'),
+  { ...notice, webImageUrl:'https://user:password@1.1.1.1/credentials' },
+ ] };
+ assert.equal((await call('/result',body)).status,200);
+ const reference = asset => ({ type:'image', asset, mime:'image/gif', webReference:true });
+ const output = await result;
+ assert.deepEqual(output,[title,reference(1),source,notice,notice,generated,reference(2),notice]);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(job.dir,'result.json'))).segments,output);
+ assert.equal((await call('/result',body)).status,200);
+ assert.deepEqual(requests,['/photo','/private','/invalid','/second']);
+ const messages = require('../../src/lib/reply.cjs').toMessages(output).messages;
+ const qq = createQQPlatform({allowedUsers:[]});
+ assert.equal(qq.render(messages[1],job),'<img src="data:image/gif;base64,'+animatedGif().toString('base64')+'"/>');
+ assert.ok(!fs.readFileSync(path.join(job.dir,'reply.md'),'utf8').includes('signature'));
+});
+
+for (const cancel of [false,true]) test('an in-flight web reference download is shared by result retries, cancelled: '+cancel, async t => {
+ const { b, job, call } = await setup(t);
+ const { PassThrough } = require('node:stream');
+ let finishDownload, downloads = 0;
+ const started = new Promise(resolve => t.mock.method(require('node:https'),'get',(_url,_options,callback)=>{
+  const response = new PassThrough();
+  response.statusCode = 200; response.headers = {};
+  callback(response);
+  downloads++; finishDownload = () => response.end(animatedGif()); resolve();
+  return response;
+ }));
+ await call('/state');
+ const controller = new AbortController();
+ const result = b.run(job,{signal:controller.signal}).catch(err=>err);
+ await new Promise(setImmediate);
+ const body = {id:job.id,threadId:id,segments:[{type:'text',text:'查看原图',webImageUrl:'https://1.1.1.1/photo'}]};
+ const first = call('/result',body);
+ await started;
+ const retry = call('/result',body);
+ if (cancel) controller.abort();
+ finishDownload();
+ assert.deepEqual((await Promise.all([first,retry])).map(response=>response.status),cancel?[409,409]:[200,200]);
+ const outcome = await result;
+ assert.equal(downloads,1);
+ assert.equal(fs.existsSync(path.join(job.dir,'result-0.gif')),!cancel);
+ if (cancel) assert.equal(outcome.code,'cancelled');
+ else assert.deepEqual(outcome,[{type:'image',asset:0,mime:'image/gif',webReference:true}]);
+});
 test('GIF and PNG files keep their bytes and order, including upload retries and a forged MIME',async t=>{
  const {b,job,call,asset}=await setup(t);await call('/state');
  const result=b.run(job).catch(e=>e);await new Promise(setImmediate);

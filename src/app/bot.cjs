@@ -45,7 +45,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
           // Leave room below QQ's five-reply limit. Group mode is deliberately
           // concise and has no acceptance/progress notifications.
           j.deliveryPlan = toMessages(j.output || [], { maxChars: maxTextChars,
-            maxTotal: Math.min(maxReplyChars, maxTextChars * 3) }).messages.slice(0, 4);
+            maxTotal: Math.min(maxReplyChars, maxTextChars * 3), maxInlineMessages: 4 }).messages.slice(0, 4);
           const error = await delivery.deliver(j, session, {
             beforePart: () => { if (!groupFriend.current(j.groupFriend)) throw Error('群记忆已清空或群友设置已变化'); },
             onPart: (job, item, index) => groupFriend.delivered(job, item, index),

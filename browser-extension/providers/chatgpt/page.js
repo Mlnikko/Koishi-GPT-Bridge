@@ -348,8 +348,17 @@ const looksGenerated=img=>{
  if(/附件|attachment/i.test(label))return false;
  if(isChrome(img))return false;
  if(isReplyDiagram(img))return true;
- const width=Number(img.naturalWidth)||0,height=Number(img.naturalHeight)||0;
- return width>=200 && height>=200;
+ let width=Number(img.naturalWidth)||0,height=Number(img.naturalHeight)||0;
+ // Offscreen lazy thumbnails may already have a URL and reserved dimensions.
+ if((!width||!height)&&img.getAttribute('loading')==='lazy'&&externalPreview(img)){
+  const rect=img.getBoundingClientRect?.();
+  width=Number(img.getAttribute('width'))||rect?.width||0;
+  height=Number(img.getAttribute('height'))||rect?.height||0;
+ }
+ if(width>=200&&height>=200)return true;
+ // A linked landscape thumbnail can be shorter than 200px at native size.
+ return Math.max(width,height)>=160&&Math.min(width,height)>=90&&inReplyTurn(img)
+  &&!!img.closest('figure, [role="figure"], a, button, [role="button"]')&&isWebPreview(img);
 };
 const userScopes=user.map(node=>{
  const scope=turn(node);
@@ -381,16 +390,17 @@ const imageCollections=[...new Set(replyRoots.flatMap(root=>[
 const collectionFor=node=>imageCollections.find(collection=>collection.group.contains?.(node))
  ||imageCollections.find(collection=>collection.container?.contains?.(node)
   &&collection.members.some(item=>source(item.image)===source(node)));
-// Large thumbnails from web results may display without being readable by canvas.
-// Preserve images loaded with CORS and images belonging to generation controls.
-const externalPreview=img=>{
+// Keep generated galleries on the original-file path even when their CDN is external.
+const isWebPreview=img=>{
  const url=source(img);
- if(!/^https?:\/\//i.test(url)||img.getAttribute('crossorigin')!==null)return false;
+ if(!/^https?:\/\//i.test(url))return false;
  try{
   return new URL(url).origin!=='https://chatgpt.com'
    &&!img.closest?.('[data-testid*="generated-image" i], '+collectionSelector)&&!collectionFor(img);
  }catch{return false;}
 };
+// Canvas cannot export a cross-origin image loaded without CORS or preserve an animated GIF.
+const externalPreview=img=>isWebPreview(img)&&(img.getAttribute('crossorigin')===null||/\.gif(?:[?#]|$)/i.test(source(img)));
 const pendingCollection=collection=>collection.members.some((item,index)=>item.index!==index+1
  ||!looksGenerated(item.image)||item.image.complete===false)
  ||new Set(collection.members.map(item=>source(item.image))).size!==collection.members.length;
@@ -534,7 +544,8 @@ const prepareInlineSvg=async node=>{
 // DOM → ordered segments. Images appear in document order, which is the order
 // they are read in and therefore the order they must be sent back to QQ in.
 const serializeReply=()=>{
- const segments=[],images=[],fileKeys=new Set(),collections=new Set();
+ const segments=[],images=[],fileKeys=new Set(),collections=new Set(),webImages=new Set();
+ const webImageNotice='（网页参考配图可在 ChatGPT 原回复中查看。）';
  let omittedPreview=false;
  const pushFile=(node,info)=>{
   if(!fileKeys.has(info.key)){
@@ -554,8 +565,14 @@ const serializeReply=()=>{
    return;
   }
   if((userAnchor&&!after(img,userAnchor))||!looksGenerated(img)||inUserTurn(img)||insideUser(img)||images.includes(img))return;
-  if(externalPreview(img)){omittedPreview||=visible(img);return;}
-  flush();segments.push({type:'image',asset:images.length,mime:'image/png'});
+  if(externalPreview(img)){
+   const url=source(img);
+   if(!visible(img)||webImages.has(url))return;
+   if(webImages.size>=10||url.length>8192){omittedPreview=true;return;}
+   webImages.add(url);
+   flush();segments.push({type:'web-image',url});return;
+  }
+  flush();segments.push({type:'image',asset:images.length,mime:'image/png',...(isWebPreview(img)?{webReference:true}:{})});
   images.push(img);
  };
  const pushCode=(pre,owner=pre.closest?.('[data-markdown-copy="code-block"]'))=>{
@@ -633,7 +650,8 @@ const serializeReply=()=>{
   children(node);
   const label=node.textContent.trim();
   if(!label)text+=node.getAttribute('aria-label')||node.getAttribute('title')||'';
-  if(url&&!raw.startsWith('#')&&['https:','http:','mailto:'].includes(url.protocol)&&!url.username&&!url.password&&url.href!==label)
+  const imageLink=!label&&Array.from(node.querySelectorAll('img')).some(img=>source(img)===url?.href&&isWebPreview(img));
+  if(url&&!raw.startsWith('#')&&['https:','http:','mailto:'].includes(url.protocol)&&!url.username&&!url.password&&url.href!==label&&!imageLink)
    text+=' ('+url.href+')';
  };
  const visit=node=>{
@@ -785,8 +803,11 @@ const serializeReply=()=>{
   if(asset<0){asset=images.length;images.push(node);}
   segments[i]={type:'image',asset};
  }
- if(omittedPreview)segments.push({type:'text',text:'（网页参考配图可在 ChatGPT 原回复中查看。）'});
- return {segments,images};
+ if(omittedPreview)segments.push({type:'text',text:webImageNotice});
+ // Carry the fallback as an ordinary text segment so older bridges can still
+ // deliver the reply. Keep the source URL out of the text displayed in QQ.
+ return {segments:segments.map(part=>part.type==='web-image'
+  ?{type:'text',text:webImageNotice,webImageUrl:part.url}:part),images,webImages};
 };
 // The turn is identified by counting, not by a marker: nothing the connector needs
 // may end up inside the user's own prompt, because that text is forwarded verbatim
@@ -914,7 +935,7 @@ const probeDom=()=>({
    throw Error('回复文件发生变化，请重新读取本轮回复');
   }
  }
- const {segments,images}=serializeReply();
+ const {segments,images,webImages}=serializeReply();
  const answerText=segments.filter(segment=>segment.type!=='image').map(segment=>segment.text).join('\n');
  const replyLength=answerText.replace(/\s+/g,'').length;
  const imageLoading=images.some(image=>image.tagName==='IMG'&&(image.complete===false||!(Number(image.naturalWidth)>0)));
@@ -969,7 +990,7 @@ const probeDom=()=>({
  const snapshot={url:location.href,threadId,visibility:document.visibilityState,unreadableHistory,canRevealLatest,users:user.length,assistants:assistant.length,submitted,
   textMatched,userText,userId,userChanged,replyBlocks:replyRoots.length,replyBounded:!!userAnchor,
   editor:!!editor,editorAmbiguous:candidates.length>1,editorSelection:best,unknownDrafts,recoverySafe,stopping:!!stop,images:images.length,imageLoading,gallery,pendingGallery,pendingMedia,attachments:attachments.length,uploading,
-  replyLength,assistantId,replySignature:checksum(answerText)+'/'+replyLength+'/'+images.length+'/'+checksum(images.map(mediaKey).join('|')),
+  replyLength,assistantId,replySignature:checksum(answerText)+'/'+replyLength+'/'+images.length+'/'+checksum([...images.map(mediaKey),...webImages].join('|')),
   busyText,
   needsChat:requestedMode==='chat'&&(workMode||!!chatButton&&chatButton.getAttribute('aria-pressed')!=='true'),
   needsWork:requestedMode==='work'&&!workMode,workMode,
