@@ -1,25 +1,8 @@
 # QQ 趣味抽图
 
-`koishi-plugin-qq-image-draw` 提供随机二次元插画和 Coser 盲盒。随机插画支持独立运行，Coser 盲盒通过 ChatGPT Bridge 出图。
+`koishi-plugin-qq-image-draw` 提供 Coser 盲盒，需要启用 ChatGPT Bridge 和 QQ 适配器。
 
-## 单独启用
-
-在 Koishi 实例安装本包和 QQ 适配器，在实例的 `koishi.yml` 中启用插件。以下配置允许指定账号在私聊抽图，也允许群成员 @ 机器人后抽图。
-
-```yaml
-plugins:
-  qq-image-draw:
-    allowedUsers: ['替换为你的 QQ openid']
-    groupChat: true
-```
-
-`allowedUsers` 默认为空数组，填入 `['*']` 可开放私聊。`groupChat` 默认为 `false`。
-
-## 随机二次元图
-
-QQ 私聊发 `/anime`，群聊先 @ 机器人再发 `/anime`。与本仓库新版主桥一起启用时，也可以点帮助菜单里的「随机二次元图」。从 Danbooru 历年收录的 G（General）、S（Sensitive）、Q（Questionable）级插画中随机取图，并排除标有 AI 生成或 AI 辅助的作品。QQ 确认发图后，机器人另发图号、可用的画师信息及 Pixiv 作品编号或 X 帖文编号。[图库 API](https://danbooru.donmai.us/wiki_pages/help:api)
-
-插件单独运行即可抽图，无需配置 API 密钥或浏览器扩展。在插件设置中将 `enableAnime` 设为 `false` 可关闭该命令和按钮。
+从 0.5.0 起，`/anime` 随机抽图和每日群日榜由独立插件 `koishi-plugin-danbooru` 提供。旧版用户同时使用两个插件时，请先将旧包的 `enableAnime` 设为 `false`，再将抽图白名单和标签配置移到 `danbooru`。[Danbooru 插件安装与迁移](https://github.com/Mlnikko/Koishi-Danbooru#安装与迁移)
 
 ## Coser 盲盒
 

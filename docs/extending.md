@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 加命令、别名或帮助分类 | `src/commands/catalog.cjs` 定义路由与帮助。处理函数在 `src/commands/` 按功能分组，由 `index.cjs` 注册；角色与参数权限在 `src/core/command-permissions.cjs`。 | `test/commands/registry.test.cjs`、`test/core/command-permissions.test.cjs`、`test/index.test.cjs` |
 | 改配置默认值或通知 | `src/core/config-schema.cjs` 定义 Koishi 表单，`src/core/config.cjs` 规范化运行时值。个人通知覆盖值由 `src/core/preferences.cjs` 保存，发送时机在 `src/app/bot.cjs`。 | `test/core/config.test.cjs`、`test/publishing.test.cjs`、`test/index.test.cjs` |
-| 改 QQ 趣味抽图的玩法或按钮 | `packages/qq-image-draw/index.cjs` 注册命令。`anime.cjs` 负责图库抽取，`coser.cjs` 负责 Coser 角色池、生图请求和图注。增加角色时在插件 README 记录官方来源。 | `packages/qq-image-draw/test/`、`test/feature-plugins-koishi.test.cjs`、`test/index.test.cjs` |
+| 改 QQ 趣味抽图的玩法或按钮 | `packages/qq-image-draw/index.cjs` 注册命令。图库抽取在独立的 [Danbooru 仓库](https://github.com/Mlnikko/Koishi-Danbooru)维护，`coser.cjs` 负责 Coser 角色池、生图请求和图注。增加角色时在插件 README 记录官方来源。 | `packages/qq-image-draw/test/`、`test/feature-plugins-koishi.test.cjs`、`test/index.test.cjs` |
 | 改任务恢复、结果拆分或重发 | `src/core/queue.cjs` 与 `src/core/job-store.cjs` 负责任务恢复，`src/lib/reply.cjs` 拆分结果，`src/app/delivery.cjs` 记录各段发送进度。 | `test/core/queue.test.cjs`、`test/core/job-store.test.cjs`、`test/lib/reply.test.cjs`、`test/app/delivery.test.cjs` |
 | 改群画廊上传 | `src/app/generated-images.cjs` 发布结果事件。`packages/group-gallery/index.cjs` 订阅并管理生命周期，`packages/group-gallery/gallery-upload.cjs` 筛选群、持久化待传图片并重试。 | `packages/group-gallery/test/gallery-upload.test.cjs`、`test/app/generated-images.test.cjs` |
 | 改 Studio 生图 | `src/app/studio-worker.cjs` 领取并回传工作台任务。涉及共享浏览器排队时，见[网页执行期限](runtime.md#网页执行期限)。 | `test/app/studio-worker.test.cjs`、`test/adapters/web-bridge.test.cjs` |

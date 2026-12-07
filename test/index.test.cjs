@@ -1128,7 +1128,7 @@ test('retired template commands do not appear in help or create sessions and tas
   for (const options of [{}, { isDirect: false, channelId: 'group', stripped: { appel: true } }]) {
     const help = await slash(app, '/help all', options);
     assert.doesNotMatch(help, /\/(?:prompt|draw)\b/);
-    assert.match(help, /\/anime\b/);
+    assert.doesNotMatch(help, /\/anime\b/);
     assert.match(await slash(app, '/prompt 角色海报', options), /没有这个命令：\/prompt/);
     assert.match(await slash(app, '/draw 角色', options), /没有这个命令：\/draw/);
   }
@@ -1137,8 +1137,17 @@ test('retired template commands do not appear in help or create sessions and tas
   assert.deepEqual(jobFiles(app.root), []);
 });
 
+// A separately installed plugin registers this route through the public bridge service.
+function registerSampleImage(app, run = async () => '样例插画') {
+  app.ctx.chatgptBridge.registerImageCommand({
+    name: '/sample', argument: '标签', label: '样例插画', description: '按标签抽一张样例插画',
+    buttonId: 'external_sample', accepts: session => session.platform === 'qq', run,
+  });
+}
+
 test('QQ /help sends one Markdown menu using the incoming private or group message', async () => {
   const app = apply({ allowedUsers: ['alice'], commandPermissions: true, adminUsers: ['manager'], groupFriendGroups: ['friends'] }, true);
+  registerSampleImage(app);
   const calls = [];
   const material = { file_name: 'bridge-help-koishi-ssr006.jpg', url: 'qqbot-media://image/v1/fixture' };
   let lookups = 0;
@@ -1166,11 +1175,11 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   assert.doesNotMatch(data.markdown.content, /\/admin|\/groupfriend/);
   const rows = data.keyboard.content.rows.map(row => row.buttons);
   assert.deepEqual(rows.map(row => row.map(b => b.render_data.label)),
-    [['会话', '任务', '资源'], ['通知'], ['Coser 盲盒'], ['随机二次元图']]);
+    [['会话', '任务', '资源'], ['通知'], ['Coser 盲盒'], ['样例插画']]);
   const [coserInput] = rows.at(-2);
-  const [animeInput] = rows.at(-1);
+  const [sampleInput] = rows.at(-1);
   assert.deepEqual(coserInput.action, { type: 2, permission: { type: 2 }, data: '/coser', enter: true });
-  assert.deepEqual(animeInput.action, { type: 2, permission: { type: 2 }, data: '/anime', enter: true });
+  assert.deepEqual(sampleInput.action, { type: 2, permission: { type: 2 }, data: '/sample', enter: true });
   for (const b of rows.slice(0, -2).flat()) {
     assert.equal(b.render_data.visited_label, b.render_data.label);
     assert.deepEqual(b.action, { type: 2, permission: { type: 2 }, data: '/help ' + b.render_data.label, enter: true });
@@ -1179,7 +1188,7 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   const allHelp = await dispatch(app, direct, '/help all');
   assert.match(allHelp, /命令权限：普通用户/);
   assert.match(allHelp, /\/coser.*每天不限次数/);
-  assert.match(allHelp, /\/anime.*G、S、Q 级插画/);
+  assert.match(allHelp, /\/sample.*样例插画/);
 
   const group = Object.assign(session({ isDirect: false, channelId: 'friends', userId: 'manager', messageId: 'group-help',
     elements: [{ type: 'text', attrs: { content: '/help' } }], stripped: { appel: true } }), { bot, seq: 2 });
@@ -1196,7 +1205,7 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   assert.doesNotMatch(groupCall.data.markdown.content, /\/chat|\/groupfriend|\/admin|点选下方|Coser 盲盒/);
   assert.equal(groupCall.data.keyboard.content.rows[0].buttons[0].action.enter, false);
   assert.deepEqual(groupCall.data.keyboard.content.rows.at(-2).buttons[0].action, { ...coserInput.action, enter: false });
-  assert.deepEqual(groupCall.data.keyboard.content.rows.at(-1).buttons[0].action, { ...animeInput.action, enter: false });
+  assert.deepEqual(groupCall.data.keyboard.content.rows.at(-1).buttons[0].action, { ...sampleInput.action, enter: false });
   bot.config = { intents: 1 << 26 };
   group.messageId = 'group-help-with-callback';
   await dispatch(app, group, '/help');
@@ -1204,10 +1213,10 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   assert.equal(groupRows.length, 4);
   const buttons = groupRows.flatMap(row => row.buttons);
   assert.deepEqual(buttons.map(b => b.render_data.label),
-    ['会话', '任务', '资源', '通知', '管理', '群友', 'Coser 盲盒', '随机二次元图']);
+    ['会话', '任务', '资源', '通知', '管理', '群友', 'Coser 盲盒', '样例插画']);
   assert.deepEqual(buttons.map(b => b.render_data.visited_label), buttons.map(b => b.render_data.label));
   assert.deepEqual(buttons.at(-2).action, { type: 1, permission: { type: 2 }, data: 'bridge_daily_coser' });
-  assert.deepEqual(buttons.at(-1).action, { type: 1, permission: { type: 2 }, data: 'bridge_daily_anime' });
+  assert.deepEqual(buttons.at(-1).action, { type: 1, permission: { type: 2 }, data: 'external_sample' });
   const admin = buttons.find(b => b.render_data.label === '管理');
   assert.equal(admin.action.type, 1);
   const click = Object.assign(session({ isDirect: false, channelId: 'friends', userId: 'ordinary' }), {
@@ -1227,18 +1236,20 @@ test('QQ /help sends one Markdown menu using the incoming private or group messa
   assert.deepEqual(jobFiles(app.root), []);
 });
 
-test('/anime uploads bytes before sending credits for direct commands and group buttons', async t => {
+test('/sample uploads bytes before sending credits for direct commands and group buttons', async t => {
   const app = apply({ groupChat: true, allowedUsers: ['alice'] }, true);
-  const url = 'https://cdn.donmai.us/original/00/00/art.png';
   const bytes = visionPng();
-  const request = t.mock.method(globalThis, 'fetch', async input => input === url ? new Response(bytes) : Response.json({
-    id: 100, rating: 'q', created_at: '2015-01-01T00:00:00Z', file_url: url, tag_string_artist: 'Artist',
-    source: 'https://x.com/artist/status/123',
-  }));
-  assert.equal(await slash(app, '/anime', { userId: 'outsider' }), undefined);
-  assert.equal(await slash(app, '/anime', { isDirect: false }), undefined);
-  assert.equal(await slash(app, '/anime nsfw'), '用法：/anime');
-  assert.equal(request.mock.callCount(), 0);
+  const caption = '测试插画的图注';
+  const argumentsSeen = [];
+  registerSampleImage(app, async (s, value) => {
+    argumentsSeen.push(value);
+    await app.ctx.chatgptBridge.sendCommandImage(s, bytes, 'image/png');
+    return caption;
+  });
+  assert.equal(await slash(app, '/sample', { userId: 'outsider' }), undefined);
+  assert.equal(await slash(app, '/sample', { isDirect: false }), undefined);
+  assert.equal(await slash(app, '/coser extra'), '用法：/coser');
+  assert.deepEqual(argumentsSeen, []);
 
   const replies = [];
   let rejectUpload = false;
@@ -1254,23 +1265,23 @@ test('/anime uploads bytes before sending credits for direct commands and group 
   const submit = async (channel, body) => { replies.push({ channel, body }); return { id: 'sent' }; };
   const bot = { internal: { sendFilePrivate: upload, sendFileGuild: upload, sendPrivateMessage: submit, sendMessage: submit } };
   const direct = Object.assign(session(), { bot });
-  const caption = '画师 Artist · X 帖文 123 · Danbooru 图号 100';
-  assert.equal(await dispatch(app, direct, '/anime'), caption);
-  const buttonId = 'bridge_daily_anime';
+  assert.equal(await dispatch(app, direct, '/sample snow sky'), caption);
+  assert.deepEqual(argumentsSeen, ['snow sky']);
+  const buttonId = 'external_sample';
   const click = Object.assign(session({ isDirect: false, channelId: 'friends' }), {
     messageId: undefined, bot,
     event: { button: { id: buttonId, data: buttonId } },
     qq: { t: 'INTERACTION_CREATE', id: 'envelope', d: { id: 'click', type: 11, group_openid: 'friends' } },
   });
   await app.events.get('interaction/button')(click);
-  assert.equal(request.mock.callCount(), 4);
+  assert.deepEqual(argumentsSeen, ['snow sky', undefined]);
   assert.deepEqual(replies, [
     { channel: 'alice', body: { msg_type: 7, media: { file_info: 'uploaded' }, content: '', msg_id: 'm1', msg_seq: 1 } },
     { channel: 'friends', body: { msg_type: 7, media: { file_info: 'uploaded' }, content: '', event_id: 'envelope', msg_seq: 1 } },
     { channel: 'friends', body: { msg_type: 0, content: caption, event_id: 'envelope', msg_seq: 2 } },
   ]);
   rejectUpload = true;
-  assert.equal(await dispatch(app, direct, '/anime'), 'QQ 未确认图片发送，请稍后再抽。');
+  assert.match(await dispatch(app, direct, '/sample'), /QQ upload rejected/);
   assert.equal(replies.length, 3);
   assert.deepEqual(jobFiles(app.root), []);
 });

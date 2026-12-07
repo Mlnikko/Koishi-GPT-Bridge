@@ -31,7 +31,7 @@ Koishi Desktop 的依赖由插件市场管理。启用前填写：
 
 ```bash
 npm install "/仓库路径/dist/plugins/koishi-plugin-group-gallery-0.1.0.tgz"
-npm install "/仓库路径/dist/plugins/koishi-plugin-qq-image-draw-0.4.1.tgz"
+npm install "/仓库路径/dist/plugins/koishi-plugin-qq-image-draw-0.5.0.tgz"
 ```
 
 要接收主桥生成的新图或使用 QQ 趣味抽图生图，需启用提供 `chatgptBridge` 服务的主桥。按[上文步骤](#安装插件)安装主桥 0.6.0。使用源码链接部署的实例可以直接加载更新后的主桥。
@@ -43,12 +43,12 @@ plugins:
   group-gallery:
     dataDir: data/codex-image-local
   qq-image-draw:
-    allowedUsers: ['替换为你的 QQ openid']
-    groupChat: true
+    enableCoser: true
 ```
 
 - **群画廊**需要现有画廊服务。新安装在插件表单中填写 `url`、`groupId` 和 `key`。上面的最小配置适用于原数据目录中已有 `gallery-upload.json` 的实例。重启后插件会继续处理该目录的 `gallery-outbox/`。收到新图需要同时启用主桥。字段格式见[运维说明](operations.md#可选服务配置)。
-- **QQ 趣味抽图**单独启用时按自己的白名单和群聊设置响应 `/anime`。同时启用主桥时，抽图命令和菜单按钮沿用主桥的准入规则，Coser 盲盒由 ChatGPT 网页执行器出图。`coserWorks` 表可指定 Coser 作品和角色。通过 `enableCoser` 和 `enableAnime` 可分别关闭对应玩法。[Coser 盲盒用法](commands.md#coser-盲盒) · [随机二次元图用法](commands.md#随机二次元图)
+- **QQ 趣味抽图**通过主桥提供 Coser 盲盒。`coserWorks` 可指定作品和角色。[Coser 盲盒用法](commands.md#coser-盲盒)
+- **Danbooru** 独立提供 `/anime` 和群日榜。升级至 `qq-image-draw` 0.5.0 后，另装 `koishi-plugin-danbooru`，将原抽图设置移至 `danbooru`。继续使用 0.4.x 时，先把旧包的 `enableAnime` 设为 `false`，避免重复注册命令。[独立插件与安装包](https://github.com/Mlnikko/Koishi-Danbooru)
 - **从内置群画廊升级**时，先等在途任务完成并停止旧实例，保留完整数据目录。在 `group-gallery` 的 `dataDir` 中填写 `gallery-outbox/` 的父目录。画廊沿用原发布地址与群标识即可续传。
 
 ## 通过控制台安装 Chrome / Edge 扩展

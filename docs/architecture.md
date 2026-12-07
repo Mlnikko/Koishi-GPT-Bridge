@@ -8,8 +8,9 @@
 flowchart TD
   QQ["QQ 消息或按钮"] --> A["平台适配器、命令与 bot.cjs"]
   A -->|生成请求| Q["JobQueue：任务落盘与串行执行"]
-  QQ -->|/anime 或 /coser| P["QQ 趣味抽图"]
-  P -->|/anime| I["图库插画与来源"]
+  QQ -->|/coser| P["QQ 趣味抽图"]
+  QQ -->|/anime| D["独立 Danbooru 插件"]
+  D --> I["图库插画与来源"]
   P -->|chatgptBridge.submitImage| Q
   Q --> R["执行器与供应商注册表"]
   R -->|本地任务| L["LM Studio HTTP"]
@@ -113,7 +114,7 @@ test/                          契约、行为回归、跨模块集成
 
 | 变更点 | 当前实现 |
 | --- | --- |
-| 图库抽取 | `packages/qq-image-draw/anime.cjs` 为 `/anime` 选择并读取图库插画。QQ 确认收到图片后，机器人发送来源。 |
+| 图库抽取 | [独立 Danbooru 插件](https://github.com/Mlnikko/Koishi-Danbooru) 为 `/anime` 选择并读取图库插画。QQ 确认收到图片后，机器人发送来源。 |
 | 接入主桥 | QQ 趣味抽图调用 `ctx.chatgptBridge.registerImageCommand()` 注册命令和 QQ 按钮，调用 `sendCommandImage()` 回复图库原生图片。Coser 用 `findImageJob(key)` 查找已入队任务，并通过 `submitImage()` 提交新任务。 |
 | Coser 盲盒 | `packages/qq-image-draw/coser.cjs` 先从配置或内置作品池里抽作品，再抽角色和构图并提交个人生图任务。作品出处和角色名随图注写入任务，重发时一起取回。它按 QQ 消息或交互编号去重。每次新操作独立抽取。 |
 | 选图与恢复 | `core/queue.cjs` 的 `jobOutput()` 在 Coser 任务正常完成或重启恢复时取第一张图。纯文字结果按生图失败处理。 |
