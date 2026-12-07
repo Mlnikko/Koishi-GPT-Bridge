@@ -40,14 +40,19 @@ class CommandRegistry {
       return this;
     } };
   }
-  registerImageCommand({ name, description, label, buttonId, accepts, argument, run }) {
+  registerImageCommand({ name, description, label, buttonId, accepts, argument, run, natural }) {
     if (!/^\/[a-z]+$/.test(name) || this.items.has(name) || this.routes.some(route => route.path === name))
       throw Error('无效或重复的生图命令：' + name);
     if (!buttonId || buttonId.startsWith('bridge_help_') || this.routes.some(route => route.buttonId === buttonId))
       throw Error('无效或重复的生图按钮：' + buttonId);
+    if (natural !== undefined && (!natural || typeof natural.match !== 'function' || !natural.clarify
+      || typeof natural.clarify !== 'string' || !natural.actions || !Object.keys(natural.actions).length
+      || Object.entries(natural.actions).some(([id, action]) => !/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/.test(id)
+        || !action || typeof action.description !== 'string' || typeof action.validate !== 'function' || typeof action.run !== 'function')))
+      throw Error('无效的自然语言操作声明：' + name);
     const definition = argument ? `${name} [${argument}:text]` : name;
     const item = { name, definition, path: name, section: 'resource', role: 'user', description,
-      label, buttonId, accepts, handler: ({ session }, value) => run(session, value),
+      label, buttonId, accepts, natural, handler: ({ session }, value) => run(session, value),
       pattern: new RegExp('^' + name + '(?:\\s+([\\s\\S]*))?$', 'i') };
     this.items.set(name, item);
     this.routes.push(item);

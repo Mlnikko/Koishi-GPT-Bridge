@@ -2,6 +2,12 @@
 
 从仓库根目录运行本文中的命令。模块依赖和装配关系见[项目架构](architecture.md)，任务收据、发送游标和旧数据格式见[运行机制](runtime.md)。
 
+## 注册自然语言操作
+
+聊天模式下，图片插件可以在 `registerImageCommand` 的注册项中提供可选的 `natural`。其中 `match(text, session)` 对无关消息返回空值，对明确请求返回操作对象，需要网页识别时返回 `true`。`actions` 按操作名声明 `description`、`validate(decision)` 和 `run(session, decision, text, check)`。插件在每次发图前调用 `check()`，确保异步查询完成后仍能向原会话发送。无法识别时显示插件的 `clarify` 提示。
+
+Bridge 只把本条用户文字和可用操作说明发送到独立的网页识别请求。它检查命令权限、参数和插件注册状态，普通聊天回复始终走原有消息流程。回归测试位于 `test/app/natural-commands.test.cjs`。
+
 ## 按改动找代码和测试
 
 | 准备调整 | 从这里开始 | 优先运行的回归测试 |

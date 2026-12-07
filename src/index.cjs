@@ -13,7 +13,9 @@ const { StudioWorker } = require('./app/studio-worker.cjs');
 const { BrowserLauncher } = require('./app/browser-launcher.cjs');
 const { launchBrowser } = require('./lib/browser-launch.cjs');
 const { Platforms } = require('./core/platforms.cjs');
-const { Providers } = require('./core/providers.cjs');
+const { Providers, providerOf, providerContextOf } = require('./core/providers.cjs');
+const { modeOf } = require('./core/modes.cjs');
+const { NaturalCommands } = require('./app/natural-commands.cjs');
 const { createWebProvider } = require('./adapters/providers/web.cjs');
 const { WEB_PROVIDERS } = require('./core/web-providers.cjs');
 const { createLMStudioProvider } = require('./adapters/providers/lmstudio.cjs');
@@ -74,11 +76,29 @@ exports.apply = (ctx, rawConfig) => {
   ], { onClose: () => { browser.close(); web.close(); } });
   const groupMemory = new GroupMemory(path.join(root, 'group-memory'), config);
   const groupFriend = new GroupFriend(config, { memory: groupMemory, platforms, logger,
-    submit: (...args) => bot.forwardGroup(...args), cancel: key => bot.cancelGroup(key) });
+    async submit(session, request, text, provider) {
+      if (provider !== 'lmstudio' && request.trigger === 'mention') {
+        const reply = await natural.handle(session, provider, () => groupFriend.current(request));
+        if (reply != null) return { accepted: false, error: reply };
+      }
+      return bot.forwardGroup(session, request, text, provider);
+    }, cancel: key => bot.cancelGroup(key) });
   const bot = createBot(config, { chats, presets, skills, preferences, providers, platforms, logger, groupFriend,
     onGeneratedImages: (job, session) => publishGeneratedImages(ctx, job, session) });
   const commands = createCommands({ bot, chats, skills, presets, config, readCommand: toSegments,
     sendMenu: (session, menu) => platforms.forSession(session).sendHelpMenu?.(session, menu) });
+  const natural = new NaturalCommands({ commands, qq, providers, config });
+  async function forwardChat(session) {
+    const chat = bot.currentChat(session);
+    if (modeOf(chat) === 'chat') {
+      const provider = chat ? providerOf(chat) : config.defaultWebProvider;
+      const current = () => bot.currentChat(session) === chat && modeOf(chat) === 'chat'
+        && (!chat || providerOf(chat) === provider) && authorized(session);
+      const reply = await natural.handle(session, provider, current, providerContextOf(chat, 'chat', provider));
+      if (reply != null) return reply;
+    }
+    return bot.forward(session);
+  }
   ctx.set('chatgptBridge', { dataDir: root, registerImageCommand: spec => commands.registerImageCommand(spec),
     findImageJob: bot.findImageJob, submitImage: bot.submitImage,
     sendCommandImage: (session, bytes, mime) => qq.send(session, { type: 'image-reply-media', bytes, mime }, config.mediaSendTimeoutMs),
@@ -100,10 +120,10 @@ exports.apply = (ctx, rawConfig) => {
     const shortcut = qq.isBareGroupMention(session) ? '/help' : undefined;
     const dispatch = fallback => commands.dispatch(session, fallback, shortcut);
     return groupFriend.accepts(session)
-      ? groupFriend.handle(session, dispatch, () => bot.forward(session), next, shortcut)
+      ? groupFriend.handle(session, dispatch, () => forwardChat(session), next, shortcut)
       : dispatch(next);
   }, true);
-  scope.middleware((session, next) => standaloneLocal(session) || groupFriend.accepts(session) ? next() : next(() => bot.forward(session)));
+  scope.middleware((session, next) => standaloneLocal(session) || groupFriend.accepts(session) ? next() : next(() => forwardChat(session)));
   if (config.retentionDays > 0) {
     bot.prune();
     ctx.setInterval(() => bot.prune(), 6 * 60 * 60 * 1000);
@@ -117,5 +137,5 @@ exports.apply = (ctx, rawConfig) => {
     ctx.setInterval(() => studio.tick(), 5000);
     void studio.tick();
   }
-  ctx.on('dispose', () => { studio.close(); bot.close(); });
+  ctx.on('dispose', () => { natural.close(); studio.close(); bot.close(); });
 };
