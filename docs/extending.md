@@ -18,6 +18,7 @@ Bridge 只把本条用户文字和可用操作说明发送到独立的网页识�
 | 改任务恢复、结果拆分或重发 | `src/core/queue.cjs` 与 `src/core/job-store.cjs` 负责任务恢复，`src/lib/reply.cjs` 拆分结果，`src/app/delivery.cjs` 记录各段发送进度。 | `test/core/queue.test.cjs`、`test/core/job-store.test.cjs`、`test/lib/reply.test.cjs`、`test/app/delivery.test.cjs` |
 | 改群画廊上传 | `src/app/generated-images.cjs` 发布结果事件。`packages/group-gallery/index.cjs` 订阅并管理生命周期，`packages/group-gallery/gallery-upload.cjs` 筛选群、持久化待传图片并重试。 | `packages/group-gallery/test/gallery-upload.test.cjs`、`test/app/generated-images.test.cjs` |
 | 改 Studio 生图 | `src/app/studio-worker.cjs` 领取并回传工作台任务。涉及共享浏览器排队时，见[网页执行期限](runtime.md#网页执行期限)。 | `test/app/studio-worker.test.cjs`、`test/adapters/web-bridge.test.cjs` |
+| 改自然语言操作或图片文件解析 | `src/app/natural-commands.cjs` 与 `src/adapters/koishi/message.cjs` 分别负责意图路由与消息附件提取。 | `test/app/natural-commands.test.cjs`、`test/adapters/message.test.cjs`、`test/index.test.cjs` |
 
 改命令参数时，把普通用户、管理员和共享群会话放在同一组例子里，核对实际执行权限与 `/help` 显示一致。已有别名走同一处理函数。同步更新[命令速查](commands.md)和[权限表](command-permissions.md)。
 

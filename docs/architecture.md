@@ -11,7 +11,7 @@ flowchart TD
   QQ -->|/coser| P["QQ 趣味抽图"]
   P -->|chatgptBridge.submitImage| Q
   Q --> R["执行器与供应商注册表"]
-  R -->|本地任务| L["LM Studio HTTP"]
+  R -->|本地任务| L["可选 koishi-plugin-lmstudio 服务"]
   R -->|网页任务| W["WebBridge：串行执行网页任务"]
   S["StudioWorker（可选）"] -->|ChatGPT 生图| W
   W <--> B["浏览器扩展：ChatGPT / Gemini / DeepSeek"]
@@ -43,13 +43,13 @@ QQ 的 `JobQueue` 串行生成。结果落盘后先释放生成位置，再由�
 src/
   index.cjs                    Koishi 装配入口
   commands/                    命令注册、参数与帮助
-  app/                         用例编排、任务执行、共享回传
+  app/                         用例编排、任务执行、自然语言操作与共享回传
   core/                        会话、队列、模式、适配器契约与注册表
   adapters/
-    providers/                 网页共用恢复与状态、LM Studio 状态/模型
+    providers/                 网页共用恢复与状态、可选 LM Studio 服务适配
     platforms/                 平台策略：当前为 QQ
     koishi/                    Koishi 元素与引用消息转换
-    transports/                网页桥接 HTTP、LM Studio HTTP 与持久化
+    transports/                网页桥接 HTTP 与持久化
   lib/                         回复工具、媒体、原子文件、扩展打包
 packages/
   group-gallery/               群画廊插件、上传队列及测试
