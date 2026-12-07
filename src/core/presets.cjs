@@ -3,8 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { writeAtomic } = require('../lib/state.cjs');
-const { LM_STUDIO_PRESET_PREFIX, lmStudioPresetName, readLMStudioPresets, readPredictionFields,
-  validatePredictionRequest } = require('./lmstudio-presets.cjs');
+const LM_STUDIO_PRESET_PREFIX = 'lmstudio/';
 
 const MAX_PRESET_CHARS = 8000;
 const OWNER_PREFIX = '<!-- koishi-preset ';
@@ -24,21 +23,20 @@ function presetPrompt(value) {
   return value.trim();
 }
 function presetSelectionName(value) {
-  return typeof value === 'string' && value.startsWith(LM_STUDIO_PRESET_PREFIX)
-    ? lmStudioPresetName(value.slice(LM_STUDIO_PRESET_PREFIX.length)) : presetName(value);
+  if (typeof value === 'string' && value.startsWith(LM_STUDIO_PRESET_PREFIX)) {
+    const name = value.slice(LM_STUDIO_PRESET_PREFIX.length);
+    if (!name.trim() || name !== name.trim() || name.length > 64 || /[<>\x00-\x1f\x7f]/.test(name))
+      throw Error('LM Studio 预设名称须为 1–64 字的单行文本');
+    return value;
+  }
+  return presetName(value);
 }
-const lmStudioRevision = (prompt, request) => revisionOf(JSON.stringify([prompt, request]));
-function validatePresetSnapshot(value) {
+function validatePresetSnapshot(value, desktop) {
   const name = presetSelectionName(value?.name);
   const prompt = value?.prompt;
   if (name.startsWith(LM_STUDIO_PRESET_PREFIX)) {
-    if (typeof prompt !== 'string' || prompt.length > MAX_PRESET_CHARS || /\x00/.test(prompt))
-      throw Error(`LM Studio 预设的系统提示词最多 ${MAX_PRESET_CHARS} 字`);
-    const request = validatePredictionRequest(value.request);
-    if (!prompt.trim() && !Object.keys(request).length) throw Error('LM Studio 预设没有可用的系统提示词或推理参数');
-    const revision = lmStudioRevision(prompt, request);
-    if (value.revision !== revision) throw Error('预设任务快照校验失败，请重新发送消息');
-    return { name, prompt, request, revision };
+    if (!desktop) throw Error('使用桌面预设需要安装并启用 koishi-plugin-lmstudio。');
+    return desktop.validate(value);
   }
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PRESET_CHARS || /\x00/.test(prompt))
     throw Error(`预设正文必须是非空文本，最多 ${MAX_PRESET_CHARS} 字`);
@@ -50,9 +48,10 @@ function validatePresetSnapshot(value) {
 // Presets are read anew for each message. Only the name belongs to the
 // conversation; a complete immutable-by-convention snapshot belongs to the job.
 class Presets {
-  constructor(dir, lmStudioDir) {
+  constructor(dir, lmStudioDir, desktop = () => undefined) {
     this.dir = dir;
     this.lmStudioDir = lmStudioDir;
+    this.desktop = desktop;
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
   checkDirectory() {
@@ -66,7 +65,7 @@ class Presets {
       const name = entry.name.slice(0, -3);
       try { return [presetName(name)]; } catch { return []; }
     });
-    return [...new Set([...markdown, ...readLMStudioPresets(this.lmStudioDir).map(preset => preset.name)])]
+    return [...new Set([...markdown, ...(this.desktop()?.list(this.lmStudioDir) || [])])]
       .sort((a, b) => a.localeCompare(b, 'zh-CN'));
   }
   readFile(name) {
@@ -100,11 +99,9 @@ class Presets {
   read(name) {
     name = presetSelectionName(name);
     if (name.startsWith(LM_STUDIO_PRESET_PREFIX)) {
-      const matches = readLMStudioPresets(this.lmStudioDir).filter(preset => preset.name === name);
-      if (!matches.length) throw Error(`未找到预设「${name}」，请检查 lmStudioPresetsDir 或用 /preset 查看列表`);
-      if (matches.length > 1) throw Error(`有多个同名 LM Studio 预设「${name}」，请在 LM Studio 中重命名`);
-      const { prompt, request } = readPredictionFields(matches[0].fields);
-      return validatePresetSnapshot({ name, prompt, request, revision: lmStudioRevision(prompt, request) });
+      const desktop = this.desktop();
+      if (!desktop) throw Error('使用桌面预设需要安装并启用 koishi-plugin-lmstudio。');
+      return desktop.read(name, this.lmStudioDir);
     }
     const { prompt, owner } = this.readFile(name);
     return { ...validatePresetSnapshot({ name, prompt, revision: revisionOf(prompt) }), ...(owner ? { owner } : {}) };
@@ -149,4 +146,4 @@ class Presets {
   }
 }
 
-module.exports = { Presets, presetName, presetSelectionName, validatePresetSnapshot, MAX_PRESET_CHARS };
+module.exports = { LM_STUDIO_PRESET_PREFIX, Presets, presetName, presetSelectionName, validatePresetSnapshot, MAX_PRESET_CHARS };

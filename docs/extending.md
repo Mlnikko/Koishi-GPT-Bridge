@@ -48,6 +48,10 @@ ChatGPT、Gemini 和 DeepSeek 复用服务端网页适配器，各自维护站�
 - 按聊天顺序投递。分别保存生成收据和已确认的发送游标，供重启和手动重发使用。
 - 平台身份隔离覆盖会话、资源和可重发的任务。扩展配对信息属于目标实例。
 
+## 本地模型集成测试
+
+`test/fixtures/koishi-plugin-lmstudio-0.1.0.tgz` 是独立仓库 Actions 生成的安装包，仅作为开发依赖进入集成测试。升级测试使用的插件版本时，从该仓库取得新的构建产物并更新锁文件。[构建记录](https://github.com/Mlnikko/Koishi-LMStudio/actions/runs/47801215734)
+
 ## 验证入口
 
 在源码仓库运行。开发单个模块时可先定向执行表中的测试，例如 `node --test test/commands/registry.test.cjs test/core/command-permissions.test.cjs`。

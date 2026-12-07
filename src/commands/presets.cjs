@@ -1,7 +1,7 @@
 'use strict';
 const { splitText } = require('../lib/reply.cjs');
 const { modeOf } = require('../core/modes.cjs');
-const { LM_STUDIO_PRESET_PREFIX } = require('../core/lmstudio-presets.cjs');
+const { LM_STUDIO_PRESET_PREFIX } = require('../core/presets.cjs');
 function registerPresets({ command, manage, chats, presets, busy, maxTextChars, permissions }) {
   command('/preset [名称:text]', '公共预设；show/list 查看，create/edit/delete 管理，off 关闭').action(manage((owner, chat, value, defaultName, author, session) => {
     const current = chats.current(owner, chat);

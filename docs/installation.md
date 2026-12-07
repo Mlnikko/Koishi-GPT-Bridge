@@ -25,6 +25,12 @@ Koishi Desktop 的依赖由插件市场管理。启用前填写：
 详细规则见[命令权限](command-permissions.md)、[群友模式](group-friend.md) 和[配置示例](../koishi.example.yml)。
 图片发送要求底层 `@satorijs/adapter-qq >=4.13.0`，见[适配器说明](operations.md#qq-适配器版本要求图片消息不能带空行)。
 
+## 安装本地模型插件
+
+使用本地模式时，从独立仓库的 Actions 构建产物或 Release 取得 LM Studio 插件安装包。在 Koishi 实例目录安装并启用 `lmstudio`，然后发送 `/mode 本地`。[LM Studio 插件和独立使用说明](https://github.com/Mlnikko/Koishi-LMStudio)
+
+迁移已有 Bridge 实例时，请沿用原数据目录、服务地址和模型编号。Bridge 的 `lmStudio*` 配置继续生效，通过 Bridge 进行的对话会读取原有历史、预设和技能。插件的独立 `/lm` 命令使用自己的白名单和数据目录。
+
 ## 安装群画廊和 QQ 趣味抽图
 
 群画廊和 QQ 趣味抽图各自是一个可选 Koishi 插件。当前从源码安装。在仓库根目录运行 `npm run pack:plugins`，再在使用 npm 管理依赖的 Koishi 实例目录执行所需的那一行，将路径替换为本机仓库路径。

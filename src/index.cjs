@@ -8,7 +8,6 @@ const { Preferences } = require('./core/preferences.cjs');
 const { Presets } = require('./core/presets.cjs');
 const { Skills } = require('./core/skills.cjs');
 const { WebBridge } = require('./adapters/transports/web-bridge.cjs');
-const { LMStudioBridge } = require('./adapters/transports/lmstudio-bridge.cjs');
 const { createBot } = require('./app/bot.cjs');
 const { StudioWorker } = require('./app/studio-worker.cjs');
 const { BrowserLauncher } = require('./app/browser-launcher.cjs');
@@ -30,7 +29,7 @@ const { version } = require('../package.json');
 
 exports.name = 'codex-image-local';
 exports.Config = Config;
-exports.inject = { optional: ['console'] };
+exports.inject = { optional: ['console', 'lmstudio'] };
 exports.apply = (ctx, rawConfig) => {
   const baseDir = ctx.baseDir || process.cwd();
   const config = normalizeConfig(rawConfig, path.join(baseDir, 'data', DATA_NAME), baseDir);
@@ -40,16 +39,19 @@ exports.apply = (ctx, rawConfig) => {
   const chats = new Conversations(path.join(root, 'conversations.json'), {
     defaultWebProvider: config.defaultWebProvider, defaultLocalPreset: config.lmStudioDefaultPreset,
   });
-  const presets = new Presets(path.join(root, 'presets'), config.lmStudioPresetsDir);
+  const presets = new Presets(path.join(root, 'presets'), config.lmStudioPresetsDir, () => ctx.lmstudio?.desktopPresets);
   const skills = new Skills(config.skillsDir || path.join(root, 'skills'),
     config.skillsDir ? undefined : path.join(__dirname, '..', 'examples', 'skills'));
   const preferences = new Preferences(path.join(root, 'preferences.json'), config.notifyProgress);
   const web = new WebBridge({ root, port: config.webBridgePort, timeoutMs: config.replyTimeoutMs, pluginVersion: version });
   registerOnboarding(ctx, { web, version, baseDir });
-  const local = new LMStudioBridge({ root, baseUrl: config.lmStudioBaseUrl, apiKey: config.lmStudioApiKey,
-    model: config.lmStudioModel, maxTokens: config.lmStudioMaxTokens, historyTurns: config.lmStudioHistoryTurns,
-    historyChars: config.lmStudioHistoryChars, historyImages: config.lmStudioHistoryImages,
-    historyImageBytes: config.lmStudioHistoryImageBytes, maxImageBytes: config.maxInputBytes, timeoutMs: config.replyTimeoutMs });
+  function getLocal() {
+    if (!ctx.lmstudio) throw Error('本地模型需要安装并启用 koishi-plugin-lmstudio。');
+    return ctx.lmstudio.createClient({ root, baseUrl: config.lmStudioBaseUrl, apiKey: config.lmStudioApiKey,
+      model: config.lmStudioModel, maxTokens: config.lmStudioMaxTokens, historyTurns: config.lmStudioHistoryTurns,
+      historyChars: config.lmStudioHistoryChars, historyImages: config.lmStudioHistoryImages,
+      historyImageBytes: config.lmStudioHistoryImageBytes, maxImageBytes: config.maxInputBytes, timeoutMs: config.replyTimeoutMs });
+  }
   const logger = Object.fromEntries(['info', 'warn'].map(level => [level, message => {
     try { ctx.logger('codex-image-local')[level](message); } catch {}
   }]));
@@ -68,7 +70,7 @@ exports.apply = (ctx, rawConfig) => {
   const providers = new Providers([
     ...Object.keys(WEB_PROVIDERS).map(id => createWebProvider(id, { web, chats,
       ensureBrowser: options => browser.ensureConnected(options) })),
-    createLMStudioProvider({ local, version }),
+    createLMStudioProvider({ getLocal, version }),
   ], { onClose: () => { browser.close(); web.close(); } });
   const groupMemory = new GroupMemory(path.join(root, 'group-memory'), config);
   const groupFriend = new GroupFriend(config, { memory: groupMemory, platforms, logger,
@@ -92,14 +94,16 @@ exports.apply = (ctx, rawConfig) => {
   });
   const authorized = accessFilter(platforms);
   const scope = ctx.intersect(session => authorized(session) || groupFriend.accepts(session));
+  const standaloneLocal = session => /^\/lm(?:[.\s]|$)/i.test(session.stripped?.content?.trim() || '');
   scope.middleware((session, next) => {
+    if (standaloneLocal(session)) return ctx.lmstudio ? next() : '请安装并启用 koishi-plugin-lmstudio。';
     const shortcut = qq.isBareGroupMention(session) ? '/help' : undefined;
     const dispatch = fallback => commands.dispatch(session, fallback, shortcut);
     return groupFriend.accepts(session)
       ? groupFriend.handle(session, dispatch, () => bot.forward(session), next, shortcut)
       : dispatch(next);
   }, true);
-  scope.middleware((session, next) => groupFriend.accepts(session) ? next() : next(() => bot.forward(session)));
+  scope.middleware((session, next) => standaloneLocal(session) || groupFriend.accepts(session) ? next() : next(() => bot.forward(session)));
   if (config.retentionDays > 0) {
     bot.prune();
     ctx.setInterval(() => bot.prune(), 6 * 60 * 60 * 1000);

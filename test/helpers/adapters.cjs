@@ -7,7 +7,7 @@ const { createQQPlatform } = require('../../src/adapters/platforms/qq.cjs');
 const { version } = require('../../package.json');
 function adapters({ chats, web, local, config = { allowedUsers: ['alice'] } }) {
   return { platforms: new Platforms([createQQPlatform(config)]), providers: new Providers([
-    createWebProvider('chatgpt', { web, chats }), createLMStudioProvider({ local, version }),
+    createWebProvider('chatgpt', { web, chats }), createLMStudioProvider({ getLocal: () => local, version }),
   ], { onClose: () => web.close() }) };
 }
 module.exports = { adapters };

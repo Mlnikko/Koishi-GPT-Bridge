@@ -5,6 +5,8 @@
 # 完整配置与迁移步骤见 docs/installation.md。
 
 plugins:
+  # 需要本地模式时，安装 koishi-plugin-lmstudio 后启用。
+  # lmstudio: {}
   chatgpt-bridge:
     # 必需。允许在【私聊】调用本插件的 QQ openid 列表。
     # ["*"] 表示允许所有 QQ 私聊用户。群聊是否可用由下面的 groupChat 单独控制，
