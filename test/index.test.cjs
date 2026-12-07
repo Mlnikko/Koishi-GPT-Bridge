@@ -1729,6 +1729,27 @@ test('quote text and images enter the normal validated pipeline', async () => {
   assert.ok(fs.existsSync(path.join(job.dir, image.file)));
 });
 
+test('quoting a QQ group image file validates and queues its original bytes', async () => {
+  const app = apply({ groupChat: true });
+  const s = session({ isDirect: false, channelId: 'group', stripped: { appel: true },
+    elements: [{ type: 'text', attrs: { content: '看一下这张图' } }] });
+  const fileQuote = bytes => ({ elements: [{ type: 'file', attrs: {
+    filename: '参考图.PNG', src: 'data:application/octet-stream;base64,' + bytes.toString('base64'),
+  } }] });
+  s.quote = fileQuote(Buffer.alloc(64));
+  assert.match(await dispatch(app, s), /不支持的图片格式/);
+  assert.deepEqual(jobFiles(app.root), []);
+
+  const bytes = visionPng({ width: 32, height: 24 });
+  s.quote = fileQuote(bytes);
+  await dispatch(app, s);
+  const [job] = jobFiles(app.root);
+  const images = job.input.filter(segment => segment.type === 'image');
+  assert.equal(images.length, 1);
+  assert.equal(images[0].mime, 'image/png');
+  assert.deepEqual(fs.readFileSync(path.join(job.dir, images[0].file)), bytes);
+});
+
 test('unavailable quotes and unsafe quoted images are reported without enqueueing', async () => {
   const app = apply();
   const s = session({ elements: [{ type: 'text', attrs: { content: '解释一下' } }] });

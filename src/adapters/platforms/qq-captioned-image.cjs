@@ -54,6 +54,7 @@ async function sendImageReplyPart(platform, session, part, eventId, timeoutMs) {
     }
     if (result?.code && !pendingAudit(result)) throw Error('QQ 拒绝图文回复（' + result.code + '）');
     if (!result?.id || pendingAudit(result)) throw uncertain();
+    return result.id;
   }
 
   async function send() {

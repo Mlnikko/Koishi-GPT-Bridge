@@ -1,7 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { h } = require('koishi');
 const { submissionText, imagesOf, isEmpty } = require('../../src/core/message.cjs');
-const { toSegments } = require('../../src/adapters/koishi/message.cjs');
+const { toSegments, sessionSegments } = require('../../src/adapters/koishi/message.cjs');
 
 const text = value => ({ type: 'text', attrs: { content: value } });
 const img = source => ({ type: 'img', attrs: { src: source } });
@@ -78,7 +79,39 @@ test('an empty or unusable message produces no segments', () => {
   assert.equal(submissionText([]), '');
 });
 
-const { sessionSegments } = require('../../src/adapters/koishi/message.cjs');
+test('QQ group image files keep their attachment order across a direct quote', () => {
+  const quoted = 'https://example.org/download?id=1';
+  const current = 'https://example.org/download?id=2';
+  const segments = sessionSegments({
+    quote: { elements: [h.file(quoted, { filename: '群文件.PNG' })] },
+    elements: [at('bot'), text('比较两张图'), h.file(current, { filename: '参考.jpeg' })],
+  });
+  assert.deepEqual(imagesOf(segments).map(image => image.source), [quoted, current]);
+  assert.equal(submissionText(segments), '【引用消息】（前 1 张附件图片属于引用消息）\n【引用消息结束】\n【本次消息】\n比较两张图');
+});
+
+test('file elements need a source and a supported image type or filename', () => {
+  const opaque = 'https://example.org/download?id=1';
+  const webp = 'https://example.org/photo.webp?signature=sample';
+  const data = 'data:image/gif;base64,AAAA';
+  const files = [
+    h.file(opaque, { mime: 'image/jpeg' }), h.file(webp), h.file(data),
+    h.file(opaque, { filename: '报告.pdf' }), h.file(webp, { filename: '视频.mp4' }),
+    h.file(opaque, { filename: '图片.png.zip' }), h.file(opaque, { mime: 'image/svg+xml' }),
+    h.file('https://example.org/download?name=fake.png'), h('file', { filename: 'missing.png' }),
+  ];
+  assert.deepEqual(toSegments(files).map(segment => segment.source), [opaque, webp, data]);
+});
+
+test('serialized Koishi quote content recovers image files without following nested quotes or mentions', () => {
+  const url = 'https://example.org/download?a=1&b=2';
+  const content = [h.at('secret'), h('quote', [h.image('https://example.org/older.png')]),
+    h.text('<原图>'), h.file(url, { filename: '群文件.webp' })].join('');
+  const segments = sessionSegments({ elements: [text('描述一下')], quote: { elements: [], content } });
+  assert.deepEqual(imagesOf(segments), [{ type: 'image', source: url }]);
+  assert.equal(submissionText(segments), '【引用消息】（前 1 张附件图片属于引用消息）\n<原图>\n【引用消息结束】\n【本次消息】\n描述一下');
+});
+
 test('quoted text is separated from the request without leaking sender identifiers or nested quotes', () => {
   const segments = sessionSegments({ elements: [text('解释这段')], quote: {
     id: 'secret-id', user: { id: 'secret-user' }, elements: [text('原文'), at('secret-user')],
