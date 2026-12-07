@@ -2552,3 +2552,56 @@ test('web Bridge remains available without LM Studio and resolves the scoped ser
   delete app.ctx.lmstudio;
   assert.match(await dispatch(app, s, '/model'), /安装并启用 koishi-plugin-lmstudio/);
 });
+
+test('standalone /lm ignores unmentioned group-friend messages and routes direct fallbacks', async () => {
+  const app = apply({ groupFriendGroups: ['room'] });
+  delete app.ctx.lmstudio;
+  const unmentioned = session({ isDirect: false, channelId: 'room', messageId: 'lm-unmentioned',
+    elements: [{ type: 'text', attrs: { content: '/lm 你好' } }] });
+  assert.equal(await dispatch(app, unmentioned), undefined);
+  const direct = session({ messageId: 'lm-direct', elements: [{ type: 'text', attrs: { content: '/lm 你好' } }] });
+  assert.match(await dispatch(app, direct), /安装并启用 koishi-plugin-lmstudio/);
+  const mentioned = session({ isDirect: false, channelId: 'room', messageId: 'lm-mentioned',
+    stripped: { appel: true, content: '/lm 你好' } });
+  assert.match(await dispatch(app, mentioned, '/lm 你好'), /安装并启用 koishi-plugin-lmstudio/);
+  assert.deepEqual(jobFiles(app.root), []);
+});
+
+test('apply wires natural image plugin actions in chat mode and group-friend mentions with image receipts', async () => {
+  const app = apply({ groupFriendGroups: ['room'], groupFriendAdmins: ['alice'] });
+  const receipts = [];
+  const bytes = pngBytes();
+  const upload = async () => ({ file_info: 'uploaded' });
+  const send = async () => ({ id: 'qq-msg-1' });
+  const bot = { internal: { sendFilePrivate: upload, sendFileGuild: upload, sendPrivateMessage: send, sendMessage: send } };
+  app.ctx.chatgptBridge.registerImageCommand({
+    name: '/gallery', label: '图库', buttonId: 'gallery',
+    run: async () => 'slash',
+    natural: {
+      match: text => text === '图库 来一张' ? { action: 'gallery.draw' } : undefined,
+      clarify: '请说明条件',
+      actions: {
+        'gallery.draw': {
+          description: '抽一张图',
+          validate: d => Object.keys(d).length === 1,
+          async run(s) {
+            receipts.push(await app.ctx.chatgptBridge.sendCommandImage(s, bytes, 'image/png'));
+            return '图库 · 示例';
+          },
+        },
+      },
+    },
+  });
+  const direct = Object.assign(session({ messageId: 'nat-direct', elements: [{ type: 'text', attrs: { content: '图库 来一张' } }] }), { bot });
+  assert.equal(await dispatch(app, direct), '图库 · 示例');
+  const enable = session({ isDirect: false, channelId: 'room', messageId: 'gf-on', stripped: { appel: true } });
+  await dispatch(app, enable, '/groupfriend on');
+  const groupMention = Object.assign(session({
+    isDirect: false, channelId: 'room', messageId: 'nat-group',
+    stripped: { appel: true, content: '图库 来一张' },
+    elements: [{ type: 'text', attrs: { content: '图库 来一张' } }],
+  }), { bot });
+  assert.equal(await dispatch(app, groupMention, '图库 来一张'), '图库 · 示例');
+  assert.deepEqual(receipts, ['qq-msg-1', 'qq-msg-1']);
+  assert.deepEqual(jobFiles(app.root), []);
+});

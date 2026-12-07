@@ -11,7 +11,7 @@
 | --- | --- |
 | `/help [分类或 all]` | 常用帮助与分类用法 |
 | `/chat` | 话题列表；new/use/rename/close 管理话题 |
-| `/mode [聊天或工作或本地]` | 查看或切换模式，各自保留上下文 |
+| `/mode [聊天或工作或本地]` | 查看或切换模式，各自保留上下文（本地模式需启用可选 `lmstudio` 插件） |
 | `/task [任务编号]` | 任务进度；stop 停止，retry 取回回复 |
 | `/skill [名称或操作]` | 查看、选择已安装技能 |
 | `/preset [名称或操作]` | 查看、选择本地模型预设 |
@@ -60,14 +60,14 @@
 
 开发/管理账号可以用 `/preset create 名称` 或 `/preset edit 名称`，然后换行填写完整正文。用 `/preset delete 名称` 删除公共预设。普通用户可以浏览和使用预设。技能文件由部署方在本机维护。
 
-配置 `lmStudioPresetsDir` 后，`/preset list` 也会列出 LM Studio 预设。用 `/preset lmstudio/名称` 选择，用 `/preset show lmstudio/名称` 查看系统提示词和可应用的推理参数。桌面预设在 LM Studio 中维护。[配置与参数说明](user-guide.md#使用-lm-studio-桌面预设)
+配置 `lmStudioPresetsDir` 并启用可选 `lmstudio` 插件后，`/preset list` 也会列出 LM Studio 预设。用 `/preset lmstudio/名称` 选择，用 `/preset show lmstudio/名称` 查看系统提示词和可应用的推理参数。桌面预设在 LM Studio 中维护。[配置与参数说明](user-guide.md#使用-lm-studio-桌面预设)
 
 ## 管理与群友
 
 | 命令 | 作用 |
 | --- | --- |
 | `/admin provider [后台]` | 查看或切换 chatgpt/gemini/deepseek，各后台历史分别保留 |
-| `/admin model [模型编号]` | 列出本机模型；带编号选择模型并进入本地模式 |
+| `/admin model [模型编号]` | 列出本机模型；带编号选择模型并进入本地模式（需启用可选 `lmstudio` 插件） |
 | `/admin webmodel [名称]` | Gemini 按网页模型或模式名称选择；DeepSeek chat/reasoner 对应普通／深度思考模式；default 跟随网页 |
 | `/admin reasoning [程度]` | ChatGPT 聊天 default/instant/medium/high/xhigh/pro，工作 default/instant/pro 或档位 1–9；Gemini default/low/medium/high；DeepSeek default/on/off |
 

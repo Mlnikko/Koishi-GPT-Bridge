@@ -21,6 +21,7 @@ const { WEB_PROVIDERS } = require('./core/web-providers.cjs');
 const { createLMStudioProvider } = require('./adapters/providers/lmstudio.cjs');
 const { createQQPlatform } = require('./adapters/platforms/qq.cjs');
 const { toSegments } = require('./adapters/koishi/message.cjs');
+const { submissionText } = require('./core/message.cjs');
 const { registerOnboarding } = require('./app/onboarding.cjs');
 const { accessFilter } = require('./app/session-scope.cjs');
 const { GroupMemory, groupKey } = require('./core/group-memory.cjs');
@@ -114,9 +115,14 @@ exports.apply = (ctx, rawConfig) => {
   });
   const authorized = accessFilter(platforms);
   const scope = ctx.intersect(session => authorized(session) || groupFriend.accepts(session));
-  const standaloneLocal = session => /^\/lm(?:[.\s]|$)/i.test(session.stripped?.content?.trim() || '');
+  const standaloneLocal = session => /^\/lm(?:[.\s]|$)/i.test(
+    (session.stripped?.content ?? submissionText(toSegments(session.elements))).trim());
   scope.middleware((session, next) => {
-    if (standaloneLocal(session)) return ctx.lmstudio ? next() : '请安装并启用 koishi-plugin-lmstudio。';
+    if (standaloneLocal(session)) {
+      const info = qq.groupMessageInfo(session);
+      if (ctx.lmstudio || info.isBot || (!session.isDirect && !info.mentioned)) return next();
+      return '请安装并启用 koishi-plugin-lmstudio。';
+    }
     const shortcut = qq.isBareGroupMention(session) ? '/help' : undefined;
     const dispatch = fallback => commands.dispatch(session, fallback, shortcut);
     return groupFriend.accepts(session)

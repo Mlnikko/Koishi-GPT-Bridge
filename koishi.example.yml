@@ -67,7 +67,7 @@ plugins:
     # groupFriendGroups: ['替换为群 openid']
     # 群主/管理员可管理；另可显式指定管理员 openid。不要填 *。
     # groupFriendAdmins: ['替换为管理员 openid']
-    # 默认跟随 defaultWebProvider，也可选择 lmstudio（使用 lmStudioModel）。
+    # 默认跟随 defaultWebProvider，也可选择 lmstudio（需启用上方 lmstudio 插件，使用 lmStudioModel）。
     # groupFriendProvider: chatgpt
     # groupFriendProbability: 0.02
     # groupFriendCooldownMs: 60000
@@ -89,7 +89,7 @@ plugins:
     # 仅加载技能文本，不执行附带脚本、CLI 或 MCP 工具。
     # skillsDir: /绝对路径/skills
 
-    # 本机 LM Studio。在 QQ 发 /mode 本地 启用，/mode 聊天 或 /mode 工作 切回。
+    # 本机 LM Studio（需安装并启用上方 lmstudio 插件）。在 QQ 发 /mode 本地 启用，/mode 聊天 或 /mode 工作 切回。
     # /admin model 查看可用模型，/admin model 编号 选择。
     # 默认地址如下，仅接受本机回环地址。一个聊天模型时可不指定模型编号。
     # lmStudioBaseUrl: http://127.0.0.1:1234/v1

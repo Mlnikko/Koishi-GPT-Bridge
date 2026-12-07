@@ -204,7 +204,7 @@ test('native media requires an upload receipt before sending the image', async t
       assert.equal(payload.file_data, card.bytes.toString('base64'));
       return { file_info: 'uploaded' };
     };
-    await platform.send(session, card, 1000);
+    assert.equal(await platform.send(session, card, 1000), 'reply');
     assert.deepEqual(events, [['send', session.channelId, { msg_type: 7, media: { file_info: 'uploaded' }, content: '',
       msg_id: 'message', msg_seq: 1 }]]);
   }

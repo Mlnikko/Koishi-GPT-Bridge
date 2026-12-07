@@ -69,7 +69,7 @@ description: 翻译文本，保留术语、数值与格式。
 
 ## 本地模型与角色预设
 
-启动 LM Studio 服务并准备聊天模型后发送 `/mode 本地`。默认地址 `http://127.0.0.1:1234/v1`，仅允许本机 HTTP 回环地址和 `/v1` 路径。
+使用本地模式需先在 Koishi 实例安装并启用可选插件 `koishi-plugin-lmstudio`（见[安装说明](installation.md#安装本地模型插件)），再启动本机 LM Studio 服务并准备聊天模型，然后发送 `/mode 本地`。默认地址 `http://127.0.0.1:1234/v1`，仅允许本机 HTTP 回环地址和 `/v1` 路径。
 只有一个聊天模型时自动选择；多个模型由管理员通过 `/admin model` 查看、`/admin model 模型编号` 选择。可用 `lmStudioModel` 指定默认模型，服务启用认证时填写 `lmStudioApiKey`。
 
 图片输入及保留图片的续聊要求 LM Studio 原生模型接口报告视觉能力。支持纯图片、图文及引用图片，返回文字；模型和视觉投影文件需可用。
@@ -99,7 +99,7 @@ description: 翻译文本，保留术语、数值与格式。
 
 ### 使用 LM Studio 桌面预设
 
-在 Koishi 的桥接插件配置中填写 `lmStudioPresetsDir`。在 macOS 的 Koishi Desktop 中，请填写 LM Studio 预设目录的绝对路径，例如 `/Users/你的用户名/.lmstudio/config-presets`。Koishi Desktop 会为实例设置独立的主目录。也可填写只存放需要共享的 `.preset.json` 文件的目录。保存并重载插件后，获准使用机器人的 QQ 用户可在 `/preset list` 看到这些预设，也可以查看正文。桌面预设请在本机维护。
+在 Koishi 的桥接插件配置中填写 `lmStudioPresetsDir`（需启用 `koishi-plugin-lmstudio`，且该插件自身的 `presetsDir` 优先）。在 macOS 的 Koishi Desktop 中，请填写 LM Studio 预设目录的绝对路径，例如 `/Users/你的用户名/.lmstudio/config-presets`。Koishi Desktop 会为实例设置独立的主目录。也可填写只存放需要共享的 `.preset.json` 文件的目录。保存并重载插件后，获准使用机器人的 QQ 用户可在 `/preset list` 看到这些预设，也可以查看正文。桌面预设请在本机维护。
 
 ```text
 /mode 本地

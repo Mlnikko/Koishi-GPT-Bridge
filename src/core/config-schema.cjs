@@ -30,7 +30,7 @@ const Config = Schema.intersect([
     groupFriendAdmins: Schema.array(Schema.string().pattern(/\S/)).default([])
       .description('可管理群友模式的用户 openid；群主和群管理员也可管理，不支持 *。'),
     groupFriendProvider: Schema.union(['chatgpt', 'gemini', 'deepseek', 'lmstudio'])
-      .description('群友默认后台；留空跟随 defaultWebProvider。本地后台使用 lmStudioModel。'),
+      .description('群友默认后台；留空跟随 defaultWebProvider。选择 lmstudio 需安装并启用 koishi-plugin-lmstudio，使用 lmStudioModel。'),
     groupFriendProbability: Schema.number().min(0).max(1).default(0.02).description('普通群消息随机回复概率；0 只在 @ 时回复。'),
     groupFriendCooldownMs: integer(0, 2147483647).default(60000).description('随机插话冷却时间（毫秒）。'),
     groupFriendHourlyLimit: integer(0, 1000).default(10).description('每群每小时随机回复任务上限；0 禁止随机回复。'),
@@ -71,7 +71,7 @@ const Config = Schema.intersect([
     lmStudioHistoryChars: integer(1500, 256000).default(12000).description('历史、预设、技能和本次消息的字符预算。'),
     lmStudioHistoryImages: integer(1, 100).description('历史图片数量上限；留空时为 max(4, 单次图片上限)，不可小于单次上限。'),
     lmStudioHistoryImageBytes: integer(1).description('历史图片总字节上限；留空时为 max(20 MB, 单次图片总上限)。'),
-  }).description('LM Studio 本地模型'),
+  }).description('LM Studio 本地模型（需安装并启用可选插件 koishi-plugin-lmstudio）'),
   Schema.object({
     maxTextChars: integer(16).default(1500).description('单条输入文字及单段回复的字符上限。'),
     maxReplyChars: integer(1).default(6000).description('回传到 QQ 的回复文字总字符上限。'),

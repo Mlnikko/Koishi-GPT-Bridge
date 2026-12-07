@@ -22,7 +22,7 @@ groupFriendContextChars: 10000
 
 `groupFriendGroups` 默认是空数组，表示关闭；不支持 `*`。它独立于普通群聊开关 `groupChat`：只配置群友名单即可启用这些群，其余群继续遵循原有权限。`allowedUsers` 仍只控制私聊。
 
-后台支持 `chatgpt`、`gemini`、`deepseek`、`lmstudio`。未配置 `groupFriendProvider` 时使用 `defaultWebProvider`。本地后台使用 `lmStudioModel`；留空且服务只有一个聊天模型时会自动选择。
+后台支持 `chatgpt`、`gemini`、`deepseek`、`lmstudio`（使用 `lmstudio` 需安装并启用可选插件 `koishi-plugin-lmstudio`）。未配置 `groupFriendProvider` 时使用 `defaultWebProvider`。本地后台使用 `lmStudioModel`；留空且服务只有一个聊天模型时会自动选择。
 
 ## 群内命令
 

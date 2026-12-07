@@ -1,7 +1,7 @@
 {
   "name": "koishi-plugin-chatgpt-bridge",
   "version": "0.6.0",
-  "description": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图和改图、原生技能及多话题管理。",
+  "description": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与可选的本机 LM Studio 插件接入 QQ，支持连续对话、图片问答、网页生图和改图、原生技能及多话题管理。",
   "main": "src/index.cjs",
   "workspaces": [
     "packages/group-gallery",
@@ -79,7 +79,7 @@
       "optional": ["lmstudio"]
     },
     "description": {
-      "zh": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图和原生技能。网页模式需同机 Chrome / Edge 扩展。"
+      "zh": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与可选插件 koishi-plugin-lmstudio 接入 QQ，支持连续对话、图片问答、网页生图和原生技能。网页模式需同机 Chrome / Edge 扩展，本地模式需启用 lmstudio 插件。"
     },
     "preview": true
   },
