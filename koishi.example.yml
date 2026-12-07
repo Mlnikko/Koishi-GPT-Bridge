@@ -139,14 +139,13 @@ plugins:
     # 及之后每 6 小时整体删除，回收参考图与结果图占用；排队中和运行中的永不删除。
     # retentionDays: 30
 
-  # 可选插件，分别安装并按需取消注释。两个键都与 chatgpt-bridge 同级。
+  # 可选插件，分别安装并按需取消注释。以下配置键与 chatgpt-bridge 同级。
   # group-gallery:
   #   dataDir: data/codex-image-local  # 已有 gallery-upload.json 和 gallery-outbox/ 的父目录
   #   # 新安装可在插件表单填写 url、groupId、key，已有文件可直接复用。
   # qq-image-draw:
   #   dataDir: data/codex-image-local  # Coser Wiki 角色名录缓存的父目录，默认跟随主桥
   #   enableCoser: true               # 与主桥一起启用时开放「Coser 盲盒」和 /coser
-  #   enableAnime: true               # 开放 /anime，启用主桥时也显示「随机二次元图」按钮
   #   coserWorks:                    # 留空使用全部内置作品
   #     - work: 间谍过家家            # 内置作品的角色可留空
   #     - work: 明日方舟              # 这类作品自动读取 Wiki 名单
@@ -157,5 +156,3 @@ plugins:
   #     - work: 绝区零
   #     - work: 航海王
   #       characters: 娜美、妮可·罗宾  # 指定角色，使用顿号或逗号分隔
-  #   allowedUsers: ['替换为你的 QQ openid']  # 独立运行时的私聊白名单
-  #   groupChat: true                        # 独立运行时允许群内 @ 抽取

@@ -28,9 +28,9 @@
 | Koishi 配置键 | 单独启用 | 搭配 0.6.0 主桥 |
 | --- | --- | --- |
 | `group-gallery` | 连接现有画廊服务，续传本机积压的图片 | 收到指定 QQ 群的 ChatGPT 生成图后自动入队上传 |
-| `qq-image-draw`（QQ 趣味抽图） | 在 QQ 用 `/anime` 从图库抽二次元插画 | 提供抽图按钮和 `/coser` 写实 Cosplay 盲盒 |
+| `qq-image-draw`（QQ 趣味抽图） | 需要主桥 | 提供 `/coser` 写实 Cosplay 盲盒和菜单按钮 |
 
-两个插件可分别安装、启停。在源码仓库运行 `npm run pack:plugins` 可生成两个安装包。已有群画廊配置的实例可以沿用原数据目录。[安装与迁移步骤](docs/installation.md#安装群画廊和-qq-趣味抽图)
+本仓库运行 `npm run pack:plugins` 可生成群画廊和 Coser 两个安装包。已有群画廊配置的实例可以沿用原数据目录。[安装与迁移步骤](docs/installation.md#安装群画廊和-qq-趣味抽图)
 
 ## 开始使用
 
@@ -58,7 +58,6 @@
 | `/task retry [编号]` | 取回已保存结果，不重新生成 |
 | `/skill`、`/preset` | 技能与本地角色预设 |
 | `/coser` | Coser 盲盒。随机抽取已有 ACGN 角色，生成写实 Cosplay 图并附作品出处。每天不限次数 |
-| `/anime` | 从 Danbooru 历年收录的 G、S、Q 级二次元插画中随机抽一张，附画师信息 |
 | `/notify [on或off]` | 过程通知默认关闭，`/notify on` 开启简短提醒 |
 | `/admin` | 管理账号的网页后台、具体模型与推理设置 |
 | `/groupfriend` | 已配置群的群友状态与管理 |

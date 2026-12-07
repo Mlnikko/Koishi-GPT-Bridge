@@ -16,7 +16,6 @@
 | `/skill [名称或操作]` | 查看、选择已安装技能 |
 | `/preset [名称或操作]` | 查看、选择本地模型预设 |
 | `/coser` | Coser 盲盒。搭配主桥生成写实 Cosplay 图并附角色出处，每天不限次数 |
-| `/anime` | 从 Danbooru 历年收录的 G、S、Q 级二次元插画中随机抽一张，附画师信息 |
 | `/notify [on或off]` | 查看或开关当前聊天的个人过程通知，默认关闭 |
 | `/admin` | 开发/管理账号的后台、模型与推理设置 |
 | `/groupfriend [操作]` | 已配置群的群友状态与管理 |
@@ -30,12 +29,6 @@
 每天不限次数。提交后会收到任务编号，图片完成后回复到原聊天。配置了群画廊的 QQ 群中，盲盒新图也会自动上传。发送 `/task retry 任务编号` 可取回原图和角色出处。如果图片已送达、出处发送失败，重试会补发出处。在 `qq-image-draw` 设置中将 `enableCoser` 设为 `false` 可隐藏按钮并停用命令。
 
 在 Koishi 的 `coserWorks` 表中每行可填一部作品。内置作品以及东方 Project、明日方舟、碧蓝航线、碧蓝档案、原神、绝区零可以只填作品名。角色列留空时，支持的作品会自动读取 Wiki 名录并缓存。填写角色列可指定范围，用顿号或逗号分隔。抽取时先等概率选作品，再在其中等概率选角色。整张表留空时使用内置作品。[配置示例](../koishi.example.yml)
-
-## 随机二次元图
-
-启用 `qq-image-draw` 后，私聊发 `/anime`，群聊先 @ 机器人。与新版主桥一起启用时可点帮助菜单的「随机二次元图」。从 Danbooru 历年收录的 G（General）、S（Sensitive）、Q（Questionable）级插画中随机取图，并排除标有 AI 生成或 AI 辅助的作品。QQ 确认发图后会另发图号、可用的画师信息及 Pixiv 作品编号或 X 帖文编号。[图库 API](https://danbooru.donmai.us/wiki_pages/help:api)
-
-无需连接模型或网页扩展。`qq-image-draw` 中的 `enableAnime: false` 会关闭命令和按钮。
 
 ## 话题与任务
 

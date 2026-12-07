@@ -40,13 +40,14 @@ class CommandRegistry {
       return this;
     } };
   }
-  registerImageCommand({ name, description, label, buttonId, accepts, run }) {
+  registerImageCommand({ name, description, label, buttonId, accepts, argument, run }) {
     if (!/^\/[a-z]+$/.test(name) || this.items.has(name) || this.routes.some(route => route.path === name))
       throw Error('无效或重复的生图命令：' + name);
     if (!buttonId || buttonId.startsWith('bridge_help_') || this.routes.some(route => route.buttonId === buttonId))
       throw Error('无效或重复的生图按钮：' + buttonId);
-    const item = { name, definition: name, path: name, section: 'resource', role: 'user', description,
-      label, buttonId, accepts, handler: ({ session }) => run(session),
+    const definition = argument ? `${name} [${argument}:text]` : name;
+    const item = { name, definition, path: name, section: 'resource', role: 'user', description,
+      label, buttonId, accepts, handler: ({ session }, value) => run(session, value),
       pattern: new RegExp('^' + name + '(?:\\s+([\\s\\S]*))?$', 'i') };
     this.items.set(name, item);
     this.routes.push(item);
