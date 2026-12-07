@@ -70,11 +70,13 @@
   "devDependencies": {
     "@koishijs/plugin-console": "5.30.11",
     "@koishijs/plugin-server": "3.2.9",
-    "koishi": "4.18.11"
+    "koishi": "4.18.11",
+    "koishi-plugin-lmstudio": "file:test/fixtures/koishi-plugin-lmstudio-0.1.0.tgz"
   },
   "koishi": {
     "service": {
-      "implements": ["chatgptBridge"]
+      "implements": ["chatgptBridge"],
+      "optional": ["lmstudio"]
     },
     "description": {
       "zh": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与本机 LM Studio 接入 QQ，支持连续对话、图片问答、网页生图和原生技能。网页模式需同机 Chrome / Edge 扩展。"

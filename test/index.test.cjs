@@ -82,6 +82,7 @@ async function dispatch({ stages }, s, text) {
 const apply = (config = {}, withCards = false) => {
   const root = config.dataDir || temp();
   const built = harness();
+  require('koishi-plugin-lmstudio').apply(built.ctx, {});
   // Existing feature scenarios exercise the explicit legacy mode. Permission
   // scenarios opt in below; production defaults are verified separately.
   plugin.apply(built.ctx, { allowedUsers: ['*'], commandPermissions: false, dataDir: root, webBridgePort: 0, ...config });
@@ -2517,4 +2518,16 @@ for (const provider of ['gemini', 'deepseek']) test(provider + ' native settings
  await slash(app,'/reasoning pro');await slash(app,'/provider '+provider);assert.match(await slash(app,'/reasoning'),/跟随网页/);
  if(provider==='gemini')assert.match(await slash(app,'/admin webmodel'),/跟随网页/);
  else assert.match(await slash(app,'/admin webmodel arbitrary-version'),/没有独立模型/);
+});
+
+test('web Bridge remains available without LM Studio and resolves the scoped service at command time', async () => {
+  const app = apply();
+  const s = session();
+  delete app.ctx.lmstudio;
+  assert.match(await dispatch(app, s, '/mode 本地'), /安装并启用 koishi-plugin-lmstudio/);
+  assert.match(await dispatch(app, s, '/mode'), /聊天/);
+  app.ctx.lmstudio = { createClient: () => ({ resolveModel: async () => 'installed-model' }) };
+  assert.match(await dispatch(app, s, '/mode 本地'), /installed-model/);
+  delete app.ctx.lmstudio;
+  assert.match(await dispatch(app, s, '/model'), /安装并启用 koishi-plugin-lmstudio/);
 });

@@ -78,7 +78,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
       }
       q.save(j);
     }
-  }, { maxImages: maxInputImages, maxChars: maxTextChars, maxGroupChars: config.groupFriendContextChars });
+  }, { desktopPresets: () => presets.desktop?.(), maxImages: maxInputImages, maxChars: maxTextChars, maxGroupChars: config.groupFriendContextChars });
   const fresh = s => platforms.forSession(s).isFresh(s);
   const userOwner = s => platforms.forSession(s).owner(s);
   const owner = s => conversationOwner(s, userOwner(s), config);

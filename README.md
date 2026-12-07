@@ -10,7 +10,7 @@
 
 ## 快速安装
 
-需要 **Koishi 4（4.18+）、Node.js 20+** 和已配置的 QQ 适配器。网页模式需要同机 **Chrome / Edge 120+**；本地模式需要 LM Studio 服务和可用模型。
+需要 **Koishi 4（4.18+）、Node.js 20+** 和已配置的 QQ 适配器。网页模式需要同机 **Chrome / Edge 120+**；本地模式需启用独立的 [LM Studio 插件](https://github.com/Mlnikko/Koishi-LMStudio) 并启动本机模型服务。
 
 1. 在 Koishi 插件市场搜索 `chatgpt-bridge` 安装。
 2. 填写私聊白名单 `allowedUsers`；在 `adminUsers` 填写管理账号的 QQ openid，启用插件。
@@ -27,6 +27,7 @@
 
 | Koishi 配置键 | 单独启用 | 搭配 0.6.0 主桥 |
 | --- | --- | --- |
+| `lmstudio` | 使用 `/lm` 与本机模型对话或问图 | 为 `/mode 本地` 和本地群友模式提供推理服务 |
 | `group-gallery` | 连接现有画廊服务，续传本机积压的图片 | 收到指定 QQ 群的 ChatGPT 生成图后自动入队上传 |
 | `qq-image-draw`（QQ 趣味抽图） | 需要主桥 | 提供 `/coser` 写实 Cosplay 盲盒和菜单按钮 |
 

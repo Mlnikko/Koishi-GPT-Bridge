@@ -59,7 +59,8 @@ function moveFile(source, destination) {
 }
 
 class JobQueue {
-  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, maxGroupChars = 10000, historyCacheSize = 32 } = {}) {
+  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, maxGroupChars = 10000, historyCacheSize = 32, desktopPresets } = {}) {
+    this.desktopPresets = desktopPresets;
     this.root = root; this.runner = runner; this.onChange = onChange;
     this.maxImages = maxImages; this.maxChars = maxChars; this.maxGroupChars = maxGroupChars;
     this.active = null; this.closed = false;
@@ -136,7 +137,7 @@ class JobQueue {
     if (skill !== undefined) skill = validateSkillSnapshot(skill);
     if (preset !== undefined) {
       if (mode !== 'local') throw Error('预设只适用于本地模型任务');
-      preset = validatePresetSnapshot(preset);
+      preset = validatePresetSnapshot(preset, this.desktopPresets?.());
     }
     if (sessionId && Array.from(this.pendingJobs).some(j => j.sessionId === sessionId && j.owner === owner && j.conversation === conversation && pending(j))) {
       throw new Error('当前会话仍在处理上一条消息，请等待完成，或发送「/task stop」停止后再试。');

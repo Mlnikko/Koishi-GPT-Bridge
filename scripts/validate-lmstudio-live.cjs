@@ -13,11 +13,14 @@ async function validate({ baseUrl = 'http://127.0.0.1:1234/v1', model = '', apiK
   const evidence = { version: require('../package.json').version, baseUrl, root, vision, presets, startedAt: new Date().toISOString(), turns: [] };
   const boot = () => {
     const stages = [], disposes = [];
-    plugin.apply({
+    const ctx = {
+      set(name, value) { this[name] = value; },
       intersect: filter => ({ middleware: fn => stages.push({ filter, fn }) }),
       setInterval: () => {}, on: (event, fn) => { if (event === 'dispose') disposes.push(fn); },
       logger: () => ({ info: () => {}, warn: () => {} }),
-    }, { allowedUsers: ['live-validation', 'preset-reader'], adminUsers: ['live-validation'], dataDir: root, webBridgePort: 0, notifyProgress: false,
+    };
+    require('koishi-plugin-lmstudio').apply(ctx, {});
+    plugin.apply(ctx, { allowedUsers: ['live-validation', 'preset-reader'], adminUsers: ['live-validation'], dataDir: root, webBridgePort: 0, notifyProgress: false,
       lmStudioBaseUrl: baseUrl, lmStudioModel: model, lmStudioApiKey: apiKey, lmStudioMaxTokens: 512 });
     return {
       close: () => disposes.forEach(fn => fn()),
