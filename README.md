@@ -1,6 +1,6 @@
 # Koishi AI Chat Bridge
 
-将 **ChatGPT、Gemini、DeepSeek 网页和本机 LM Studio 接入 QQ**，支持连续对话、图片问答、多话题，以及网页支持的生图、改图和原生技能。
+将 **ChatGPT、Gemini、DeepSeek 网页与可选的本机 LM Studio 插件接入 QQ**，支持连续对话、图片问答、多话题，以及网页支持的生图、改图和原生技能。
 网页模式复用已登录账号，无需模型 API Key，能力与额度以账号为准。DeepSeek 不提供生图、改图或原生技能；相关文字请求仍会照常提交并回传答复。
 
 包名 `koishi-plugin-chatgpt-bridge`，市场搜索名与配置键 `chatgpt-bridge`。项目原名 ChatGPT Bridge，更名不影响已有数据和配对。
@@ -49,7 +49,7 @@
 保留构图，把背景改成浅蓝色。
 ```
 
-三种模式各自保留历史与设置。工作模式用 `/skill 名称` 选择网页已安装的技能；本地模式返回文字，图片输入需要视觉模型，本机技能仅加载 `SKILL.md` 文本。
+三种模式各自保留历史与设置。工作模式用 `/skill 名称` 选择网页已安装的技能；本地模式（需启用可选 `lmstudio` 插件）返回文字，图片输入需要视觉模型，本机技能仅加载 `SKILL.md` 文本。
 
 | 常用命令 | 作用 |
 | --- | --- |
@@ -63,7 +63,7 @@
 | `/admin` | 管理账号的网页后台、具体模型与推理设置 |
 | `/groupfriend` | 已配置群的群友状态与管理 |
 
-完整参数与旧命令映射见[命令速查](docs/commands.md)。命令默认分级，公共资源维护和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。
+完整参数与旧命令映射见[命令速查](docs/commands.md)。命令默认分级，公共资源维护和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。外部或可选图片插件也可通过 `chatgptBridge` 注册额外命令、菜单按钮与聊天模式自然语言操作。
 
 ## 配置与数据
 

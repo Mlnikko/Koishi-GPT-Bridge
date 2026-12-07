@@ -4,7 +4,7 @@
 
 ## 注册自然语言操作
 
-聊天模式下，图片插件可以在 `registerImageCommand` 的注册项中提供可选的 `natural`。其中 `match(text, session)` 对无关消息返回空值，对明确请求返回操作对象，需要网页识别时返回 `true`。`actions` 按操作名声明 `description`、`validate(decision)` 和 `run(session, decision, text, check)`。插件在每次发图前调用 `check()`，确保异步查询完成后仍能向原会话发送。无法识别时显示插件的 `clarify` 提示。
+聊天模式（含群友模式 `@` 提及且后台非 `lmstudio` 时）下，图片插件可以在 `registerImageCommand` 的注册项中提供可选的 `natural`。其中 `match(text, session)` 对无关消息返回空值，对明确请求返回操作对象，需要网页识别时返回 `true`。`actions` 按操作名声明 `description`、`validate(decision)` 和 `run(session, decision, text, check)`。插件在每次发图前调用 `check()`，确保异步查询完成后仍能向原会话发送；调用 `ctx.chatgptBridge.sendCommandImage(session, bytes, mime)` 发图时会返回 QQ 消息 ID 回执，便于插件后续关联引用。无法识别时显示插件的 `clarify` 提示。
 
 Bridge 只把本条用户文字和可用操作说明发送到独立的网页识别请求。它检查命令权限、参数和插件注册状态，普通聊天回复始终走原有消息流程。回归测试位于 `test/app/natural-commands.test.cjs`。
 
@@ -30,7 +30,7 @@ Bridge 只把本条用户文字和可用操作说明发送到独立的网页识�
 
 ChatGPT、Gemini 和 DeepSeek 复用服务端网页适配器，各自维护站点 DOM 与浏览器工作流。接入第四个站点时，按以下顺序核对。
 
-1. **登记能力。** 在 `src/core/web-providers.cjs` 声明 `id`、模式、能力及 `validThread`。`src/index.cjs` 会为登记的站点调用 `src/adapters/providers/web.cjs` 中的 `createWebProvider()`。独立传输可参考 `src/adapters/providers/lmstudio.cjs`。`run(job, { chat, signal, remaining, onProgress, onThread })` 返回有序 `text`、`code`、`image` 片段。供应商共用的桥接由入口装配和关闭。自定义供应商提供 `id`、`label`、`modes`、`capabilities`、`run()` 和 `status()`，可用 `close()` 释放独占资源。
+1. **登记能力。** 在 `src/core/web-providers.cjs` 声明 `id`、模式、能力及 `validThread`。`src/index.cjs` 会为登记的站点调用 `src/adapters/providers/web.cjs` 中的 `createWebProvider()`。可选服务适配可参考 `src/adapters/providers/lmstudio.cjs`。`run(job, { chat, signal, remaining, onProgress, onThread })` 返回有序 `text`、`code`、`image` 片段。供应商共用的桥接由入口装配和关闭。自定义供应商提供 `id`、`label`、`modes`、`capabilities`、`run()` 和 `status()`，可用 `close()` 释放独占资源。
 2. **接入浏览器与协议。** 在 `browser-extension/providers/<id>/` 实现 `page.js` 和 `worker.js`。Chrome 会序列化页面函数，DOM 辅助函数应放在该函数内。复用 `browser-extension/worker-state.js` 保存状态和恢复焦点。在 `browser-extension/background.js` 导入脚本、`browser-extension/providers.js` 登记工作流，并在 `browser-extension/manifest.json` 的 `host_permissions` 添加站点域名。在 `browser-extension/bridge-client.js` 的 `x-bridge-capabilities` 请求头声明新站点能力，并验证 `src/adapters/transports/web-bridge.cjs` 在旧扩展缺少该能力时拒绝派发。
 3. **验证远端会话和设置。** `src/core/conversations.cjs` 按供应商绑定会话，ChatGPT 保留原有 `webThreadId`，其他网页使用独立的 `contexts.chat.providers.<id>`。测试续聊、切换网站再切回、`/chat new` 清除绑定，以及已确认尚未提交时的一次失效恢复。若支持网页模型或推理强度设置，对照 `src/commands/modes.cjs` 及 `src/core/web-model.cjs`、`src/core/reasoning.cjs` 验证取值。
 4. **接入配置和打包。** `/admin provider` 和 `defaultWebProvider` 是网页切换入口；若群友模式也支持新站点，更新 `src/core/config-schema.cjs` 和 `src/core/config.cjs` 的 `groupFriendProvider` 取值。把新增脚本分别加入配对 ZIP 清单 `src/lib/extension-files.cjs` 和 `package.json` 的 `files`。在 `scripts/verify-package.cjs` 增加导出扩展的站点断言，运行 `npm run check:package`，确认装进 Koishi 的产物能加载新脚本和站点权限。
@@ -75,6 +75,6 @@ npm run check:package
 ### 性能与真实链路
 
 - `npm run benchmark:queue` 验证任务索引、去重和历史正文懒加载；`npm run benchmark:conversations` 比对会话索引和原扫描的结果与耗时。
-- `npm run validate:lmstudio` 验证真实本地模型、续聊及重启保存。`-- --vision` 测图片历史，`-- --presets` 测预设与权限。可用 `LM_STUDIO_BASE_URL`、`LM_STUDIO_MODEL`、`LM_STUDIO_API_KEY` 指定服务。
+- `npm run validate:lmstudio` 验证真实本地模型、续聊及重启保存（开发依赖已包含测试用 `koishi-plugin-lmstudio`，通过 Koishi 上下文装配运行）。`-- --vision` 测图片历史，`-- --presets` 测预设与权限。可用 `LM_STUDIO_BASE_URL`、`LM_STUDIO_MODEL`、`LM_STUDIO_API_KEY` 指定服务。
 - `npm run validate:portrait` 验证 ChatGPT 原生技能、生图和同会话改图；`-- --resume 验收目录` 对符合条件的失败改图额外重试一次。`npm run validate:thread-recovery` 用不存在的会话编号验证聊天或工作模式下的恢复。默认端口 `5141`，用 `WEB_BRIDGE_PORT` 可指定空闲端口，配对扩展须指向同一端口。
 - `npm run validate:gemini` 和 `npm run validate:deepseek` 使用对应网站；各自先加 `-- --prepare` 导出隔离扩展，再按站点说明执行。网页验收覆盖实际浏览器与模型，QQ 发送端使用模拟回执。见 [Gemini](gemini.md) 和 [DeepSeek](deepseek.md)。

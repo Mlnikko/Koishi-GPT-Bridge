@@ -94,6 +94,7 @@ test/                          契约、行为回归、跨模块集成
 | `app/browser-launcher.cjs` | 可选的首选/后备启动及新心跳等待，合并并发请求、分配等待预算；等待者全部取消后停止顺延，通过注入函数选择和启动浏览器，不退出用户浏览器 |
 | `core/group-memory.cjs` | 按平台、机器人账号和群保存有界消息、去重记录、群设置和随机限频；构造上下文快照 |
 | `app/group-friend.cjs` | 指定群采集、管理员命令、随机触发、群内生成/发送互斥及过期任务保护 |
+| `app/natural-commands.cjs` | 聊天模式与群友 `@` 提及下的自然语言操作路由、本地匹配、独立网页意图分类、权限与参数校验 |
 | `core/web-providers.cjs` | 网页供应商 ID、模式、能力声明、会话编号校验的统一来源 |
 | `adapters/providers/web.cjs` | 根据注册信息创建网页适配器，隔离各站点会话。确认原会话已失效且任务尚未提交时，可在新会话尝试一次 |
 | `adapters/platforms/qq.cjs` | 原有白名单/@门槛、270 秒提交窗口、298 秒发送窗口和 QQ 确认规则 |
@@ -112,7 +113,7 @@ test/                          契约、行为回归、跨模块集成
 
 | 变更点 | 当前实现 |
 | --- | --- |
-| 接入主桥 | QQ 趣味抽图调用 `ctx.chatgptBridge.registerImageCommand()` 注册命令和 QQ 按钮。Coser 用 `findImageJob(key)` 查找已入队任务，并通过 `submitImage()` 提交新任务。 |
+| 接入主桥 | 图片插件通过 `ctx.chatgptBridge` 接入：`registerImageCommand()` 注册命令、QQ 按钮及可选 `natural` 自然语言操作；`sendCommandImage()` 发送图片并返回 QQ 消息 ID；Coser 用 `findImageJob(key)` 与 `submitImage()` 提交任务。 |
 | Coser 盲盒 | `packages/qq-image-draw/coser.cjs` 先从配置或内置作品池里抽作品，再抽角色和构图并提交个人生图任务。作品出处和角色名随图注写入任务，重发时一起取回。它按 QQ 消息或交互编号去重。每次新操作独立抽取。 |
 | 选图与恢复 | `core/queue.cjs` 的 `jobOutput()` 在 Coser 任务正常完成或重启恢复时取第一张图。纯文字结果按生图失败处理。 |
 | 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送 Coser 图片，再发送作品出处。两段分别记录回执，`/task retry` 从未确认的片段继续发。 |

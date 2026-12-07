@@ -29,7 +29,7 @@ Koishi Desktop 的依赖由插件市场管理。启用前填写：
 
 使用本地模式时，从独立仓库的 Actions 构建产物或 Release 取得 LM Studio 插件安装包。在 Koishi 实例目录安装并启用 `lmstudio`，然后发送 `/mode 本地`。[LM Studio 插件和独立使用说明](https://github.com/Mlnikko/Koishi-LMStudio)
 
-迁移已有 Bridge 实例时，请沿用原数据目录、服务地址和模型编号。Bridge 的 `lmStudio*` 配置继续生效，通过 Bridge 进行的对话会读取原有历史、预设和技能。插件的独立 `/lm` 命令使用自己的白名单和数据目录。
+迁移已有 Bridge 实例时，请沿用原数据目录、服务地址和模型编号。Bridge 的 `lmStudio*` 配置继续生效，通过 Bridge 进行的对话会读取原有历史、预设和技能。插件的独立 `/lm` 命令使用自己的白名单和数据目录；Bridge 会将 `/lm` 及 `/lm.*` 交给 `lmstudio` 处理，未启用 `lmstudio` 时仅在私聊或群内 `@` 提示安装。
 
 ## 安装群画廊和 QQ 趣味抽图
 

@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 聊天 | `/mode 聊天` | ChatGPT、Gemini、DeepSeek；各网页后台分别保留历史 |
 | 工作 | `/mode 工作` | ChatGPT Work，支持网页已安装的原生 @技能 |
-| 本地 | `/mode 本地` | LM Studio，支持角色预设、技能文本和视觉模型输入，返回文字 |
+| 本地 | `/mode 本地` | LM Studio（需启用可选 `lmstudio` 插件），支持角色预设、技能文本和视觉模型输入，返回文字 |
 
 管理员用 `/admin provider chatgpt`、`gemini` 或 `deepseek` 切换聊天后台；`defaultWebProvider` 只影响新话题的默认选择。
 Gemini 的专门能力与限制见 [Gemini](gemini.md)，DeepSeek 不提供生图、改图或原生技能，仍会正常接收请求并回传网页答复，见 [DeepSeek](deepseek.md)。
@@ -29,7 +29,7 @@ Gemini 的专门能力与限制见 [Gemini](gemini.md)，DeepSeek 不提供生�
 支持直接发送图片、图文混合、纯图片，以及适配器提供的直接引用文字和图片；不递归读取更早引用。引用与本次输入合计执行长度、图片数和体积限制。
 没有引用正文时会提示重新提供，不凭引用编号推测内容。
 
-输入只接受 PNG/JPEG/GIF/WebP，按文件头校验；支持公网 HTTP(S)、data URL 和 OneBot base64，拒绝本地文件路径及内网下载。
+输入只接受 PNG/JPEG/GIF/WebP，按文件头校验；支持公网 HTTP(S)、data URL、OneBot base64，以及 QQ 群文件（`file` 元素）形式发送或引用的图片，拒绝本地文件路径及内网下载。
 网页将图片作为附件：文字顺序与图片顺序分别保留，无法保留二者交错的位置；本地视觉模型按有序片段提交。
 
 ## 技能
@@ -70,7 +70,7 @@ description: 翻译文本，保留术语、数值与格式。
 ## 本地模型与角色预设
 
 使用本地模式需先在 Koishi 实例安装并启用可选插件 `koishi-plugin-lmstudio`（见[安装说明](installation.md#安装本地模型插件)），再启动本机 LM Studio 服务并准备聊天模型，然后发送 `/mode 本地`。默认地址 `http://127.0.0.1:1234/v1`，仅允许本机 HTTP 回环地址和 `/v1` 路径。
-只有一个聊天模型时自动选择；多个模型由管理员通过 `/admin model` 查看、`/admin model 模型编号` 选择。可用 `lmStudioModel` 指定默认模型，服务启用认证时填写 `lmStudioApiKey`。
+只有一个聊天模型时自动选择；多个模型由管理员通过 `/admin model` 查看、`/admin model 模型编号` 选择。可用 `lmStudioModel` 指定默认模型，服务启用认证时填写 `lmStudioApiKey`（若 `lmstudio` 插件自身显式配置了 `baseUrl` 或 `apiKey`，对集成客户端同样优先）。
 
 图片输入及保留图片的续聊要求 LM Studio 原生模型接口报告视觉能力。支持纯图片、图文及引用图片，返回文字；模型和视觉投影文件需可用。
 历史按服务地址、用户、聊天、话题和模型隔离并持久化。默认保留最近 20 轮、12000 字、4 张图片和 20 MB 原图；超限按完整问答对移除最早历史。

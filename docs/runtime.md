@@ -65,7 +65,7 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 | `jobs/<id>/timing.json` | 最近等待原因与时间采样，覆盖更新而非追加轮询日志 |
 | `web-bridge-token`、`web-bridge-port` | 随机配对令牌与实际监听端口 |
 
-群画廊和 QQ 趣味抽图分别在各自的 `dataDir` 保存待传队列和 Coser 名录缓存。群画廊默认使用实例的 `data/codex-image-local`。Coser 名录缓存默认跟随主桥的数据目录。自定义数据目录可在对应插件中设置。
+群画廊和 QQ 趣味抽图分别在各自的 `dataDir` 保存待传队列和 Coser 名录缓存。群画廊默认使用实例的 `data/codex-image-local`。Coser 名录缓存默认跟随主桥的数据目录。自定义数据目录可在对应插件中设置。独立运行的 `koishi-plugin-lmstudio`（`/lm`）默认使用实例的 `data/lmstudio-plugin`；通过主桥 `/mode 本地` 运行的对话仍保存在主桥 `dataDir/lmstudio/`。
 
 `job.json` 是任务依据，摘要通过文件指纹与自身校验和验证；缺失、损坏或过期时重建，摘要写入失败不影响已提交任务。
 启动时优先读取摘要，终态正文按授权查询或重发需要加载，最近历史正文最多缓存 32 条，活动任务单独保留。

@@ -1,6 +1,6 @@
 # 发行包准备与发布
 
-本项目使用 npm workspaces 管理三个可分别安装的 Koishi 插件。主桥入口为 `src/index.cjs`，当前版本为 0.6.0，插件市场标记为「开发中」。
+本项目使用 npm workspaces 管理三个可分别安装的 Koishi 插件（主桥 `chatgpt-bridge`、`group-gallery` 与 `qq-image-draw`）。主桥入口为 `src/index.cjs`，当前版本为 0.6.0，插件市场标记为「开发中」。已拆出的 `koishi-plugin-lmstudio`（仅作为 `devDependencies` 测试依赖包引入，不打入正式发行包）与 `Koishi-Danbooru` 分别在各自独立仓库维护和发布。
 遵循 [Koishi 发布规范](https://koishi.chat/zh-CN/guide/develop/publish) 和
 [npm 包文件规范](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#files)。
 
