@@ -1,6 +1,6 @@
 # 项目架构
 
-仓库包含三个可独立安装和启停的 Koishi 插件。主桥接由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊消费生成图片事件。QQ 趣味抽图可独立获取图库插画，也可通过桥接服务生成 Coser 照片。站点生图工作台（Studio）由主桥接装配。按改动查找源码和测试见[扩展开发](extending.md)。
+仓库包含三个可独立安装和启停的 Koishi 插件。主桥接由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊消费生成图片事件。QQ 趣味抽图通过桥接服务生成 Coser 照片。站点生图工作台（Studio）由主桥接装配。按改动查找源码和测试见[扩展开发](extending.md)。
 
 ## 运行关系
 
@@ -9,8 +9,6 @@ flowchart TD
   QQ["QQ 消息或按钮"] --> A["平台适配器、命令与 bot.cjs"]
   A -->|生成请求| Q["JobQueue：任务落盘与串行执行"]
   QQ -->|/coser| P["QQ 趣味抽图"]
-  QQ -->|/anime| D["独立 Danbooru 插件"]
-  D --> I["图库插画与来源"]
   P -->|chatgptBridge.submitImage| Q
   Q --> R["执行器与供应商注册表"]
   R -->|本地任务| L["LM Studio HTTP"]
@@ -114,8 +112,7 @@ test/                          契约、行为回归、跨模块集成
 
 | 变更点 | 当前实现 |
 | --- | --- |
-| 图库抽取 | [独立 Danbooru 插件](https://github.com/Mlnikko/Koishi-Danbooru) 为 `/anime` 选择并读取图库插画。QQ 确认收到图片后，机器人发送来源。 |
-| 接入主桥 | QQ 趣味抽图调用 `ctx.chatgptBridge.registerImageCommand()` 注册命令和 QQ 按钮，调用 `sendCommandImage()` 回复图库原生图片。Coser 用 `findImageJob(key)` 查找已入队任务，并通过 `submitImage()` 提交新任务。 |
+| 接入主桥 | QQ 趣味抽图调用 `ctx.chatgptBridge.registerImageCommand()` 注册命令和 QQ 按钮。Coser 用 `findImageJob(key)` 查找已入队任务，并通过 `submitImage()` 提交新任务。 |
 | Coser 盲盒 | `packages/qq-image-draw/coser.cjs` 先从配置或内置作品池里抽作品，再抽角色和构图并提交个人生图任务。作品出处和角色名随图注写入任务，重发时一起取回。它按 QQ 消息或交互编号去重。每次新操作独立抽取。 |
 | 选图与恢复 | `core/queue.cjs` 的 `jobOutput()` 在 Coser 任务正常完成或重启恢复时取第一张图。纯文字结果按生图失败处理。 |
 | 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送 Coser 图片，再发送作品出处。两段分别记录回执，`/task retry` 从未确认的片段继续发。 |

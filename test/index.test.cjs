@@ -1128,7 +1128,6 @@ test('retired template commands do not appear in help or create sessions and tas
   for (const options of [{}, { isDirect: false, channelId: 'group', stripped: { appel: true } }]) {
     const help = await slash(app, '/help all', options);
     assert.doesNotMatch(help, /\/(?:prompt|draw)\b/);
-    assert.doesNotMatch(help, /\/anime\b/);
     assert.match(await slash(app, '/prompt 角色海报', options), /没有这个命令：\/prompt/);
     assert.match(await slash(app, '/draw 角色', options), /没有这个命令：\/draw/);
   }

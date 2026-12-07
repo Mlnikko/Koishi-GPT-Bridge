@@ -156,14 +156,3 @@ plugins:
   #     - work: 绝区零
   #     - work: 航海王
   #       characters: 娜美、妮可·罗宾  # 指定角色，使用顿号或逗号分隔
-
-  # 独立安装 koishi-plugin-danbooru 后启用。
-  # danbooru:
-  #   enableAnime: true               # 开放 /anime，启用主桥时也显示「随机二次元图」按钮
-  #   animeExcludedTags: [male_focus, yaoi, furry, monster_girl, monster_boy]  # 默认排除列表，可替换或设为 []
-  #   animeDailyPush:                 # 每群一行，默认 [] 关闭。目标群需允许主动消息。
-  #     - groupId: '替换为群openid'   # 适配器的 channelId
-  #       time: '20:00'               # 北京时间，24 小时制
-  #       count: 3                    # 每天 1～10 张，只取最近已结束的日榜前十
-  #   allowedUsers: ['替换为你的 QQ openid']  # 独立运行时的私聊白名单
-  #   groupChat: true                        # 独立运行时允许群内 @ 抽取

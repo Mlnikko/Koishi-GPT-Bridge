@@ -16,7 +16,6 @@
 | `/skill [名称或操作]` | 查看、选择已安装技能 |
 | `/preset [名称或操作]` | 查看、选择本地模型预设 |
 | `/coser` | Coser 盲盒。搭配主桥生成写实 Cosplay 图并附角色出处，每天不限次数 |
-| `/anime [标签]` | 从 Danbooru 随机抽一张插画，最多指定两个标签，前缀 `-` 表示排除。用 `/anime search 关键词` 查标签 |
 | `/notify [on或off]` | 查看或开关当前聊天的个人过程通知，默认关闭 |
 | `/admin` | 开发/管理账号的后台、模型与推理设置 |
 | `/groupfriend [操作]` | 已配置群的群友状态与管理 |
@@ -30,22 +29,6 @@
 每天不限次数。提交后会收到任务编号，图片完成后回复到原聊天。配置了群画廊的 QQ 群中，盲盒新图也会自动上传。发送 `/task retry 任务编号` 可取回原图和角色出处。如果图片已送达、出处发送失败，重试会补发出处。在 `qq-image-draw` 设置中将 `enableCoser` 设为 `false` 可隐藏按钮并停用命令。
 
 在 Koishi 的 `coserWorks` 表中每行可填一部作品。内置作品以及东方 Project、明日方舟、碧蓝航线、碧蓝档案、原神、绝区零可以只填作品名。角色列留空时，支持的作品会自动读取 Wiki 名录并缓存。填写角色列可指定范围，用顿号或逗号分隔。抽取时先等概率选作品，再在其中等概率选角色。整张表留空时使用内置作品。[配置示例](../koishi.example.yml)
-
-## 随机二次元图
-
-启用独立的 `danbooru` 插件后，私聊发 `/anime`，群聊先 @ 机器人。与新版主桥一起启用时可点帮助菜单的「随机二次元图」。从 Danbooru 历年收录的 G（General）、S（Sensitive）、Q（Questionable）级插画中随机取图，并排除标有 AI 生成或 AI 辅助的作品。QQ 确认发图后会另发图号、可用的画师信息及 Pixiv 作品编号或 X 帖文编号。[图库 API](https://danbooru.donmai.us/wiki_pages/help:api)
-
-知道标签名时，可直接发 `/anime hatsune_miku`。想抽初音未来的雪景图，可发 `/anime hatsune_miku snow`，两个标签必须同时匹配。标签名里的下划线照写。
-
-用 `/anime hatsune_miku -snow` 可排除标有 `snow` 的初音插画。也可以只写反向标签，例如 `/anime -comic -monochrome` 排除标有其中任一标签的作品。每条命令正反标签合计最多两个。
-
-命令和菜单按钮默认排除 `male_focus`、`yaoi`、`furry`、`monster_girl`、`monster_boy` 五个标签，风景图和普通兽耳角色仍可抽到。插件设置中的 `animeExcludedTags` 可替换这份列表，设为 `[]` 可清空。
-
-想查标签名时，可发 `/anime search 初音`。机器人按图库收录的标签和别名列出最多五条抽图命令，复制其中一条发送即可。
-
-无需连接模型或网页扩展。搭配主桥时，搜索和标签抽图需要主桥支持带参数的图片命令。`danbooru` 中的 `enableAnime: false` 会关闭命令和按钮。
-
-要每天向群里投放日榜插画，在 Koishi 的 `danbooru.animeDailyPush` 表中设置目标群 openid、北京时间和张数（1～10）。机器人按名次从最近已结束的 Danbooru 日榜前十中选取合格作品。[定时投放配置示例](../koishi.example.yml)
 
 ## 话题与任务
 

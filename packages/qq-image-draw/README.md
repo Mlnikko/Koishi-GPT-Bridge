@@ -2,8 +2,6 @@
 
 `koishi-plugin-qq-image-draw` 提供 Coser 盲盒，需要启用 ChatGPT Bridge 和 QQ 适配器。
 
-从 0.5.0 起，`/anime` 随机抽图和每日群日榜由独立插件 `koishi-plugin-danbooru` 提供。旧版用户同时使用两个插件时，请先将旧包的 `enableAnime` 设为 `false`，再将抽图白名单和标签配置移到 `danbooru`。[Danbooru 插件安装与迁移](https://github.com/Mlnikko/Koishi-Danbooru#安装与迁移)
-
 ## Coser 盲盒
 
 与主桥一起启用时，点击 QQ 帮助菜单里的「Coser 盲盒」或发送 `/coser`。机器人从已有 ACGN 作品中抽取角色，生成一张成年女性 Coser 的写实风格照片。发图后另发一行「角色名 · 《作品名》」。

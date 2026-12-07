@@ -86,7 +86,7 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
       bot.dispatch(session);
     });
   };
-  await send('alice', '/anime');
+  await send('alice', '/coser');
   assert.deepEqual(texts, []);
   const bridge = app.plugin(bridgePlugin, { allowedUsers: ['*'], ...config, webBridgePort: 0 });
   await app.lifecycle.flush();
@@ -96,8 +96,6 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   assert.deepEqual(imageButtons(rich.at(-1)), ['bridge_daily_coser']);
   await send('outside', '/help');
   assert.deepEqual(imageButtons(rich.at(-1)), []);
-  await send('outside', '/anime search 初音');
-  assert.match(texts.at(-1), /没有这个命令/);
   await send('outside', '/coser');
   assert.match(texts.at(-1), /没有这个命令/);
 
@@ -118,8 +116,6 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
     return job;
   }
   await web('/state');
-  await send('alice', '/anime');
-  assert.match(texts.at(-1), /没有这个命令/);
   await send('alice', '/coser');
   assert.match(texts.at(-1), /已提交Coser 盲盒/);
   const coserJob = await returnImage();
@@ -148,8 +144,6 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   await draw.dispose();
   await send('alice', '/help');
   assert.deepEqual(imageButtons(rich.at(-1)), []);
-  await send('alice', '/anime');
-  assert.match(texts.at(-1), /没有这个命令/);
   await send('alice', '/coser');
   assert.match(texts.at(-1), /没有这个命令/);
   draw = installDraw([{ work: '原神' }]);
