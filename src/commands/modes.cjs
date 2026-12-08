@@ -1,7 +1,7 @@
 'use strict';
 const { providerOf, providerContextOf } = require('../core/providers.cjs');
 const { normalizeWebProvider, webProvider, WEB_PROVIDERS } = require('../core/web-providers.cjs');
-const { MODES, normalizeMode, modeOf, contextOf, modeLabel } = require('../core/modes.cjs');
+const { normalizeMode, modeOf, contextOf, modeLabel } = require('../core/modes.cjs');
 const { normalizeReasoning, reasoningLabel, reasoningUsage } = require('../core/reasoning.cjs');
 const { normalizeWebModel } = require('../core/web-model.cjs');
 const { textMessage } = require('../lib/feedback.cjs');
@@ -9,7 +9,7 @@ const { textMessage } = require('../lib/feedback.cjs');
 function registerModes({ command, bot, chats, manage, defaultWebProvider, permissions }) {
   const providerChoices = Object.keys(WEB_PROVIDERS);
   const providerUsage = providerChoices.map(id => '/admin provider ' + id).join(' 或 ');
-  command('/provider [后台:string]', '网页后台 ' + providerChoices.join(' / ') + '；各自保留历史').action(({ session }, value) => {
+  command('/admin provider [后台:string]', '网页后台 ' + providerChoices.join(' / ') + '；各自保留历史').action(({ session }, value) => {
     const current = bot.currentChat(session) || { contexts: { chat: { provider: defaultWebProvider } } };
     if (!value) return '当前后台：' + providerOf(current) + '。\n' + providerUsage + ' 切换到该网页聊天；/mode 工作 使用 ChatGPT Work。';
     const id = normalizeWebProvider(value), chat = bot.ensureChat(session);
@@ -31,7 +31,7 @@ function registerModes({ command, bot, chats, manage, defaultWebProvider, permis
     if (args.length > 1 || (mode !== 'local' && args.length)) throw Error('用法：/mode 聊天、/mode 工作 或 /mode 本地 [模型编号]');
     return textMessage(await bot.switchMode(session, mode, args[0]));
   });
-  command('/model [模型编号:text]', '查看本机模型；带编号选择并进入本地模式').action(async ({ session }, id) => {
+  command('/admin model [模型编号:text]', '查看本机模型；带编号选择并进入本地模式').action(async ({ session }, id) => {
     if (id) {
       if (/\s/.test(id)) throw Error('用法：/admin model [模型编号]');
       return textMessage(await bot.switchMode(session, 'local', id));
@@ -41,21 +41,7 @@ function registerModes({ command, bot, chats, manage, defaultWebProvider, permis
       + (models.map(model => model + (model === current ? ' [当前]' : '')).join('\n') || '尚无聊天模型，请在 LM Studio 加载模型。')
       + '\n/admin model 模型编号 选择；/mode 本地 切回已有本地对话。');
   });
-  command('/backend [target:text]', '兼容旧版 web/lmstudio；推荐使用 /mode').action(async ({ session }, target) => {
-    const chat = bot.ensureChat(session);
-    if (!target) return textMessage('当前后端：' + (MODES[modeOf(chat)].backend === 'web' ? webProvider(providerOf(chat)).label + ' 网页' : 'LM Studio')
-      + '；当前模式：' + modeLabel(chat) + '。\n请使用 /mode 聊天、/mode 工作 或 /mode 本地。');
-    const [backend, ...args] = target.split(/\s+/);
-    if (!['web', 'lmstudio'].includes(backend) || args.length > 1 || (backend === 'web' && args.length))
-      throw Error('用法：/backend web 或 /backend lmstudio [模型编号]');
-    const mode = backend === 'lmstudio' ? 'local' : contextOf(chat, 'work').skill ? 'work' : 'chat';
-    await bot.switchMode(session, mode, args[0]);
-    const selected = bot.currentChat(session);
-    return textMessage(mode === 'local'
-      ? '已切换到 LM Studio：' + contextOf(selected, 'local').model + '。直接发消息即可。'
-      : '当前会话已切回 ' + webProvider(providerOf(selected)).label + ' 网页（' + modeLabel(selected) + '）。直接发消息即可。');
-  });
-  command('/webmodel [模型名称:text]', 'Gemini 网页模型；DeepSeek chat/reasoner 对应普通／深度思考模式').action(manage((owner, chat, value, defaultName) => {
+  command('/admin webmodel [模型名称:text]', 'Gemini 网页模型；DeepSeek chat/reasoner 对应普通／深度思考模式').action(manage((owner, chat, value, defaultName) => {
     const current = chats.current(owner, chat) || { contexts: { chat: { provider: defaultWebProvider } } };
     const provider = providerOf(current);
     if (modeOf(current) !== 'chat' || !['gemini', 'deepseek'].includes(provider))
@@ -69,7 +55,7 @@ function registerModes({ command, bot, chats, manage, defaultWebProvider, permis
       : 'DeepSeek 网页模式已设为：' + reasoningLabel(model) + '（普通／深度思考开关，不选择 API 模型版本）')
       + '。下一条消息起生效，已排队或运行中的任务保持原设置。';
   }));
-  command('/reasoning [程度:string]', '按当前网页后台选择推理程度；default 跟随网页').action(manage((owner, chat, value, defaultName) => {
+  command('/admin reasoning [程度:string]', '按当前网页后台选择推理程度；default 跟随网页').action(manage((owner, chat, value, defaultName) => {
     const current = chats.current(owner, chat) || { contexts: { chat: { provider: defaultWebProvider } } };
     if (modeOf(current) === 'local') return 'LM Studio 使用本地模型设置；/admin reasoning 适用于聊天、工作模式。';
     const mode = modeOf(current), provider = providerOf(current);

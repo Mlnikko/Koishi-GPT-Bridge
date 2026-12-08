@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const { writeJson, writeAtomic } = require('../lib/state.cjs');
+const { writeJson } = require('../lib/state.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { providerOf } = require('./providers.cjs');
 const { normalizeWebModel } = require('./web-model.cjs');
@@ -14,32 +14,17 @@ const { webProvider, normalizeWebProvider } = require('./web-providers.cjs');
 const DEFAULT_NAME = '默认会话';
 const FORMAT_VERSION = 2;
 
-function migrateConversation(source) {
+function validateConversation(source) {
   if (!source || typeof source !== 'object' || Array.isArray(source)
-    || (source.contexts != null && (typeof source.contexts !== 'object' || Array.isArray(source.contexts))))
+    || !source.contexts || typeof source.contexts !== 'object' || Array.isArray(source.contexts))
     throw Error('会话上下文格式无效');
   const s = structuredClone(source);
   s.mode = modeOf(source);
-  s.contexts = structuredClone(source.contexts || {});
   for (const mode of ['chat', 'work', 'local']) {
     if (s.contexts[mode] != null && (typeof s.contexts[mode] !== 'object' || Array.isArray(s.contexts[mode])))
       throw Error('会话上下文格式无效');
     s.contexts[mode] ||= {};
   }
-  if (!source.contexts) {
-    if (source.webThreadId) s.contexts[source.skill ? 'work' : 'chat'].webThreadId = source.webThreadId;
-    if (source.reasoningEffort) {
-      s.contexts.chat.reasoningEffort = source.reasoningEffort;
-      s.contexts.work.reasoningEffort = source.reasoningEffort;
-    }
-    if (source.skill) {
-      s.contexts.work.skill = source.skill;
-      s.contexts.local.skill = source.skill;
-    }
-    if (source.lmStudioModel) s.contexts.local.model = source.lmStudioModel;
-    if (source.lmStudioPreset) s.contexts.local.preset = source.lmStudioPreset;
-  }
-  for (const key of ['backend', 'webThreadId', 'reasoningEffort', 'skill', 'lmStudioModel', 'lmStudioPreset', 'imagePrompt']) delete s[key];
   return s;
 }
 function inheritedSettings(source) {
@@ -51,48 +36,19 @@ function inheritedSettings(source) {
   return { mode: source ? modeOf(source) : 'chat', contexts };
 }
 
-// Within a scope the former index exposed the last open topic for each ID.
-// Keep that ID (and its task/local-history references) on the same topic.
-function restoreHiddenTopics(items) {
-  const visible = new Map(), reserved = new Set(items.map(item => item.id));
-  if (reserved.size === items.length) return false;
-  for (const item of items) {
-    const key = JSON.stringify([item.owner, item.chat, item.id]);
-    if (!item.closed || !visible.has(key)) visible.set(key, item);
-  }
-  let repaired = false;
-  items.forEach((item, index) => {
-    const key = JSON.stringify([item.owner, item.chat, item.id]);
-    if (visible.get(key) === item) return;
-    let attempt = 0;
-    do {
-      item.id = crypto.createHash('sha256').update(JSON.stringify([key, index, attempt++])).digest('hex').slice(0, 8);
-    } while (reserved.has(item.id));
-    reserved.add(item.id);
-    repaired = true;
-  });
-  return repaired;
-}
-
 class Conversations {
   constructor(file, { defaultWebProvider = 'chatgpt', defaultLocalPreset } = {}) {
     this.defaultWebProvider = normalizeWebProvider(defaultWebProvider);
     this.defaultLocalPreset = defaultLocalPreset;
     this.file = file;
     const original = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
-    const data = original === undefined ? { items: [], current: {} } : JSON.parse(original);
+    const data = original === undefined ? { version: FORMAT_VERSION, items: [], current: {} } : JSON.parse(original);
     if (!data || typeof data !== 'object') throw Error('会话数据格式无效');
-    if (data.version != null && data.version > FORMAT_VERSION) throw Error('会话数据来自更新版本，未修改原文件');
-    if (!Array.isArray(data.items) || !data.current || typeof data.current !== 'object' || Array.isArray(data.current)) throw Error('会话数据格式无效');
-    // Migrate in memory; only a successful atomic mutation writes the new format.
-    this.data = { ...data, version: FORMAT_VERSION, items: data.items.map(migrateConversation) };
-    const repaired = restoreHiddenTopics(this.data.items);
-    if (original !== undefined && (repaired || data.version == null || data.version < FORMAT_VERSION)) {
-      this.legacySource = original;
-      const sourceVersion = data.version === FORMAT_VERSION ? FORMAT_VERSION : 1;
-      const digest = crypto.createHash('sha256').update(original).digest('hex').slice(0, 12);
-      this.backupFile = file + '.v' + sourceVersion + '-' + digest + '.bak';
+    if (data.version !== FORMAT_VERSION) {
+      throw Error(data.version > FORMAT_VERSION ? '会话数据来自更新版本，未修改原文件' : '会话数据版本不受支持，请检查数据文件');
     }
+    if (!Array.isArray(data.items) || !data.current || typeof data.current !== 'object' || Array.isArray(data.current)) throw Error('会话数据格式无效');
+    this.data = { ...data, version: FORMAT_VERSION, items: data.items.map(validateConversation) };
     this.index();
   }
   key(owner, chat) { return JSON.stringify([owner, chat]); }
@@ -107,13 +63,23 @@ class Conversations {
       this.openByScope.get(key).set(item.id, item);
     }
   }
-  save(data = this.data) {
-    if (this.legacySource !== undefined) {
-      if (!fs.existsSync(this.backupFile)) writeAtomic(this.backupFile, this.legacySource);
-      if (fs.readFileSync(this.backupFile, 'utf8') !== this.legacySource) throw Error('旧会话备份校验失败，未迁移原文件');
+  updateIndex(item) {
+    const key = this.key(item.owner, item.chat);
+    let scope = this.openByScope.get(key);
+    if (item.closed) {
+      if (!scope) return;
+      scope.delete(item.id);
+      if (!scope.size) this.openByScope.delete(key);
+      return;
     }
+    if (!scope) {
+      scope = new Map();
+      this.openByScope.set(key, scope);
+    }
+    scope.set(item.id, item);
+  }
+  save(data = this.data) {
     writeJson(this.file, data);
-    this.legacySource = undefined;
   }
   commit(item, mutate) {
     // Mutations affect one scoped topic and its selection. Stage only those
@@ -128,7 +94,7 @@ class Conversations {
     for (const key of Object.keys(item)) if (!(key in draft)) delete item[key];
     next.items[index] = Object.assign(item, draft);
     this.data = next;
-    this.index();
+    this.updateIndex(item);
     return item;
   }
   list(owner, chat) { return Array.from(this.openByScope.get(this.key(owner, chat))?.values() || []); }
@@ -141,7 +107,9 @@ class Conversations {
   current(owner, chat) { return this.get(this.data.current[this.key(owner, chat)], owner, chat); }
   localPreset(item) {
     const selected = contextOf(item, 'local').preset;
-    return selected === undefined ? this.defaultLocalPreset : selected || undefined;
+    if (selected !== undefined) return selected || undefined;
+    const fallback = typeof this.defaultLocalPreset === 'function' ? this.defaultLocalPreset() : this.defaultLocalPreset;
+    return fallback || undefined;
   }
   name(name) {
     name = name?.trim() || DEFAULT_NAME;
@@ -267,4 +235,4 @@ class Conversations {
     return this.updateContext(s.id, s.owner, s.chat, mode, context => { delete context.providers[id].threadId; });
   }
 }
-module.exports = { Conversations, DEFAULT_NAME, FORMAT_VERSION, migrateConversation, inheritedSettings };
+module.exports = { Conversations, DEFAULT_NAME, FORMAT_VERSION, validateConversation, inheritedSettings };

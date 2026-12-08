@@ -8,9 +8,9 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { App, Bot, h } = require('koishi');
 const bridge = require('../../src/index.cjs');
-const lmstudio = require('koishi-plugin-lmstudio');
+const lmstudio = require('../helpers/lmstudio-stub.cjs');
 
-test('Koishi connects a late-loaded LM Studio plugin, keeps old local history and isolates standalone commands', async t => {
+test('Koishi connects a late-loaded LM Studio plugin, caches client per service instance, and isolates standalone commands', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-lm-integration-'));
   const requests = [], sent = [];
   const server = http.createServer(async (req, res) => {
@@ -32,8 +32,9 @@ test('Koishi connects a late-loaded LM Studio plugin, keeps old local history an
   let bot;
   const botFork = app.plugin(ctx => { bot = new QQ(ctx, {}, 'qq'); bot.user = { id: 'fixture-bot' }; });
   t.after(async () => { await botFork.dispose(); await app.stop(); server.closeAllConnections(); server.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const lmBaseUrl = 'http://127.0.0.1:' + server.address().port + '/v1';
   const config = { allowedUsers: ['*'], commandPermissions: false, dataDir: 'bridge-state',
-    webBridgePort: 0, notifyProgress: false, lmStudioBaseUrl: 'http://127.0.0.1:' + server.address().port + '/v1' };
+    webBridgePort: 0, notifyProgress: false };
   app.plugin(bridge, config);
   await app.start();
   let sequence = 0;
@@ -49,7 +50,7 @@ test('Koishi connects a late-loaded LM Studio plugin, keeps old local history an
   }
   await send('/mode 本地');
   assert.match(sent.at(-1), /安装并启用/);
-  let extension = app.plugin(lmstudio, { allowedUsers: ['alice'], baseUrl: config.lmStudioBaseUrl });
+  let extension = app.plugin(lmstudio, { allowedUsers: ['alice'], baseUrl: lmBaseUrl });
   await app.lifecycle.flush();
   await send('/mode 本地');
   assert.match(sent.at(-1), /已切换到本地/);
@@ -63,11 +64,11 @@ test('Koishi connects a late-loaded LM Studio plugin, keeps old local history an
   await extension.dispose(); await app.lifecycle.flush();
   await send('/admin model');
   assert.match(sent.at(-1), /安装并启用/);
-  extension = app.plugin(lmstudio, { allowedUsers: ['alice'], baseUrl: config.lmStudioBaseUrl });
+  extension = app.plugin(lmstudio, { allowedUsers: ['alice'], baseUrl: lmBaseUrl });
   await app.lifecycle.flush();
   await ask('第二轮');
   assert.deepEqual(requests[1].map(s => s.content), ['第一轮','本地结果','第二轮']);
-  assert.equal(fs.readdirSync(path.join(root, 'bridge-state/lmstudio')).filter(s => s.endsWith('.json')).length, 1);
+  assert.equal(fs.readdirSync(path.join(root, 'bridge-state/lmstudio/history')).filter(s => s.endsWith('.json')).length, 1);
   await ask('/lm 独立对话');
   assert.deepEqual(requests[2].map(s => s.content), ['独立对话']);
   await send('/lm 私密内容', 'blocked');
@@ -75,17 +76,8 @@ test('Koishi connects a late-loaded LM Studio plugin, keeps old local history an
   assert.equal(fs.readdirSync(path.join(root, 'bridge-state/jobs')).length, 2);
 });
 
-test('Koishi connects published chat()-only lmstudio plugins without desktopPresets and preserves desktop preset selection', async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-lm011-'));
-  const presetsDir = path.join(root, 'lm-presets');
-  fs.mkdirSync(presetsDir, { recursive: true });
-  fs.writeFileSync(path.join(presetsDir, 'koko.preset.json'), JSON.stringify({
-    name: '可可 · 测试',
-    operation: { fields: [
-      { key: 'llm.prediction.systemPrompt', value: '你是测试猫娘' },
-      { key: 'llm.prediction.temperature', value: 0.6 },
-    ] },
-  }));
+test('Bridge inherits desktop presets, defaultPreset, and config directly from ctx.lmstudio without duplicated keys', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-lm-service-'));
   const stages = [], disposes = [], sent = [], chatCalls = [], roots = [];
   const ctx = {
     set(name, value) { this[name] = value; },
@@ -101,8 +93,6 @@ test('Koishi connects published chat()-only lmstudio plugins without desktopPres
     dataDir: path.join(root, 'bridge-state'),
     webBridgePort: 0,
     notifyProgress: false,
-    lmStudioPresetsDir: presetsDir,
-    lmStudioDefaultPreset: 'lmstudio/可可 · 测试',
   });
 
   const dispatch = async (s, text) => {
@@ -127,8 +117,13 @@ test('Koishi connects published chat()-only lmstudio plugins without desktopPres
   // Still fails when koishi-plugin-lmstudio is absent.
   assert.match(await dispatch(makeSession('', 'm0'), '/preset show lmstudio/可可 · 测试'), /安装并启用 koishi-plugin-lmstudio/);
 
-  // Simulate koishi-plugin-lmstudio@0.1.1 service surface (no .run(), no .desktopPresets).
+  // Attach koishi-plugin-lmstudio service exposing config + presets + createClient.
   ctx.set('lmstudio', {
+    config: Object.freeze({ defaultPreset: 'lmstudio/可可 · 测试', model: 'gemma-local', historyChars: 12000 }),
+    presets: Object.freeze({
+      listDesktop: () => ['lmstudio/可可 · 测试'],
+      readDesktop: name => ({ name, prompt: '你是测试猫娘', request: { temperature: 0.6 } }),
+    }),
     models: async () => ['gemma-local'],
     resolveModel: async selected => selected || 'gemma-local',
     clearHistory: () => {},
@@ -158,5 +153,6 @@ test('Koishi connects published chat()-only lmstudio plugins without desktopPres
   assert.equal(chatCalls.length, 1);
   assert.equal(chatCalls[0].preset.name, 'lmstudio/可可 · 测试');
   assert.equal(chatCalls[0].preset.request.temperature, 0.6);
-  assert.ok(roots.every(entry => entry.endsWith(path.join('bridge-state', 'lmstudio'))));
+  assert.equal(roots.length, 1, 'Bridge must cache one LM Studio client per service instance');
+  assert.ok(roots[0].endsWith(path.join('bridge-state', 'lmstudio')));
 });

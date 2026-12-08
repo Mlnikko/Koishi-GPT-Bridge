@@ -26,11 +26,11 @@ function createCommands({ bot, chats, skills, presets, config, readCommand, send
   registerModes(context);
   registerSkills(context);
   registerPresets(context);
-  command('/status [任务编号:string]', '连接与任务状态').action(({ session }, id) => permissions.canManage(session)
+  command('/task [任务编号:string]', '连接与任务状态').action(({ session }, id) => permissions.canManage(session)
     ? bot.connectionStatus(session, id) : bot.taskStatus(session, id));
-  command('/stop [任务编号:string]', '停止当前或指定任务').action(({ session }, id) => bot.stop(session, id));
-  command('/retry [任务编号:string]', '重发已取回的回复，不重新生成').action(({ session }, id) => bot.retry(session, id));
-  command('/logs [on|off:string]', '过程通知 on/off').action(({ session }, mode) => bot.logs(session, mode));
+  command('/task stop [任务编号:string]', '停止当前或指定任务').action(({ session }, id) => bot.stop(session, id));
+  command('/task retry [任务编号:string]', '重发已取回的回复，不重新生成').action(({ session }, id) => bot.retry(session, id));
+  command('/notify [on|off:string]', '过程通知 on/off').action(({ session }, mode) => bot.logs(session, mode));
   command('/groupfriend [操作:text]', '群友状态；管理员可 on/off/clear/provider 后台').action(() => '请在配置了 groupFriendGroups 的群里 @ 机器人使用 /groupfriend。');
   return registry;
 }

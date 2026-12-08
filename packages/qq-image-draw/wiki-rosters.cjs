@@ -5,6 +5,32 @@ const { writeJson } = require('./state.cjs');
 
 const DAY = 86400000;
 const RETRY = 300000;
+const MAX_WIKI_BYTES = 10 * 1024 * 1024;
+
+async function readCappedText(response, maxBytes = MAX_WIKI_BYTES) {
+  const declared = Number(response.headers?.get?.('content-length') || 0);
+  if (declared > maxBytes) {
+    try { await response.body?.cancel?.(); } catch {}
+    throw Error('Wiki 响应体超过上限');
+  }
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) throw Error('Wiki 响应体超过上限');
+    return text;
+  }
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of response.body) {
+    const buf = Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      try { await response.body?.cancel?.(); } catch {}
+      throw Error('Wiki 响应体超过上限');
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 const wikiSources = new Map([
   ['东方 Project', { id: 'touhou', url: 'https://thbwiki.cc/官方角色列表', minimum: 150,
     names: /<a\b[^>]*\bclass="chara-cnname"[^>]*>([^<]+)<\/a>/g }],
@@ -65,8 +91,11 @@ function createWikiRoster(root, logger, { request = fetch, now = Date.now } = {}
 
   async function refresh(work, source, state) {
     const response = await request(source.url, { signal: AbortSignal.timeout(8000), redirect: 'error' });
-    if (!response.ok) throw Error('Wiki HTTP ' + response.status);
-    const names = parseRoster(work, await response.text());
+    if (!response.ok) {
+      try { await response.body?.cancel?.(); } catch {}
+      throw Error('Wiki HTTP ' + response.status);
+    }
+    const names = parseRoster(work, await readCappedText(response));
     if (state.names && names.length < state.names.length * 0.85) throw Error('Wiki 名录条数异常下降');
     const fetchedAt = now();
     Object.assign(state, { names, fetchedAt });

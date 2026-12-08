@@ -17,6 +17,7 @@ const Config = Schema.intersect([
     groupChatShared: Schema.boolean().default(false)
       .description('群内共享会话：开启后，同群成员共用当前话题、上下文和会话设置；关闭时各成员独立。私聊与群友记忆不受影响。'),
     notifyProgress: Schema.boolean().default(false).description('发送简短的接收确认和长任务提醒。用户可用 /notify 单独设置。'),
+    helpBanner: Schema.boolean().default(true).description('在 QQ 帮助菜单顶部展示横幅图片；内网或受限环境可关闭。'),
   }).description('使用权限与通知'),
   Schema.object({
     commandPermissions: Schema.boolean().default(true)
@@ -30,16 +31,16 @@ const Config = Schema.intersect([
     groupFriendAdmins: Schema.array(Schema.string().pattern(/\S/)).default([])
       .description('可管理群友模式的用户 openid；群主和群管理员也可管理，不支持 *。'),
     groupFriendProvider: Schema.union(['chatgpt', 'gemini', 'deepseek', 'lmstudio'])
-      .description('群友默认后台；留空跟随 defaultWebProvider。选择 lmstudio 需安装并启用 koishi-plugin-lmstudio，使用 lmStudioModel。'),
+      .description('群友默认后台；留空跟随 defaultWebProvider。选择 lmstudio 需安装并启用 koishi-plugin-lmstudio（沿用该插件的模型与预算配置）。'),
     groupFriendProbability: Schema.number().min(0).max(1).default(0.02).description('普通群消息随机回复概率；0 只在 @ 时回复。'),
     groupFriendCooldownMs: integer(0, 2147483647).default(60000).description('随机插话冷却时间（毫秒）。'),
     groupFriendHourlyLimit: integer(0, 1000).default(10).description('每群每小时随机回复任务上限；0 禁止随机回复。'),
     groupFriendHistoryMessages: integer(1, 1000).default(100).description('每群最近消息保留条数，含机器人已发送的回答。'),
     groupFriendHistoryHours: integer(1, 720).default(24).description('群消息保留小时数，过期消息不再进入上下文。'),
-    groupFriendContextChars: integer(1000, 64000).default(10000).description('群友提示词总字符预算；本地后台同时受 lmStudioHistoryChars 限制。'),
+    groupFriendContextChars: integer(1000, 64000).default(10000).description('群友提示词总字符预算；本地后台同时受 koishi-plugin-lmstudio 的 historyChars 限制。'),
   }).description('群友模式'),
   Schema.object({
-    dataDir: Schema.string().description('数据目录，可留空。新安装默认使用 Koishi 实例的 data/codex-image-local；相对路径从实例目录解析。'),
+    dataDir: Schema.string().description('数据目录，可留空。默认使用 Koishi 实例的 data/chatgpt-bridge；相对路径从实例目录解析。'),
     skillsDir: Schema.string().description('外部技能库，可留空。指定时目录须已存在，仅读取 SKILL.md；相对路径从实例目录解析。'),
     retentionDays: integer(0).default(0).description('已结束任务保留天数；0 表示永久保留。会话历史另行保存。'),
   }).description('本机数据'),
@@ -60,18 +61,6 @@ const Config = Schema.intersect([
     })).max(1).default([]).role('table').description('后备浏览器：首选未安装、启动失败或扩展连接超时后自动顺延。两种浏览器均须安装并重新导出加载当前扩展；留空只尝试首选。'),
     browserLaunchTimeoutMs: integer(1000, 60000).default(30000).description('每个浏览器等待扩展连接的最长时间（毫秒）；总等待仍受任务剩余期限限制。网页登录或模型额度问题不触发浏览器切换。'),
   }).description('浏览器自动启动'),
-  Schema.object({
-    lmStudioBaseUrl: Schema.string().default('http://127.0.0.1:1234/v1').description('LM Studio 本机 HTTP 服务，只接受回环地址和 /v1 路径。'),
-    lmStudioApiKey: Schema.string().role('secret').description('LM Studio 认证令牌；未启用认证时留空。'),
-    lmStudioModel: Schema.string().description('默认模型编号；留空时可在 QQ 使用 /admin model 选择。'),
-    lmStudioPresetsDir: Schema.string().description('可选。将目录里的 LM Studio 预设开放给获准使用机器人的 QQ 用户，例如 ~/.lmstudio/config-presets。'),
-    lmStudioDefaultPreset: Schema.string().description('未手动设置的普通本地会话使用此预设，可填插件预设名或 lmstudio/桌面预设名。'),
-    lmStudioMaxTokens: integer(1, 32768).default(2048).description('单次回复最大 token 数。'),
-    lmStudioHistoryTurns: integer(1, 100).default(20).description('最多保留多少轮问答。'),
-    lmStudioHistoryChars: integer(1500, 256000).default(12000).description('历史、预设、技能和本次消息的字符预算。'),
-    lmStudioHistoryImages: integer(1, 100).description('历史图片数量上限；留空时为 max(4, 单次图片上限)，不可小于单次上限。'),
-    lmStudioHistoryImageBytes: integer(1).description('历史图片总字节上限；留空时为 max(20 MB, 单次图片总上限)。'),
-  }).description('LM Studio 本地模型（需安装并启用可选插件 koishi-plugin-lmstudio）'),
   Schema.object({
     maxTextChars: integer(16).default(1500).description('单条输入文字及单段回复的字符上限。'),
     maxReplyChars: integer(1).default(6000).description('回传到 QQ 的回复文字总字符上限。'),

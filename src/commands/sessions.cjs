@@ -3,7 +3,7 @@ const { modeOf, contextOf, modeLabel } = require('../core/modes.cjs');
 const { providerOf, providerContextOf } = require('../core/providers.cjs');
 const { reasoningLabel } = require('../core/reasoning.cjs');
 function registerSessions({ command, manage, chats, busy }) {
-  command('/new [名称:text]', '开启新对话；名称默认使用用户名或共享群名').action(manage((owner, chat, name, defaultName) => {
+  command('/chat new [名称:text]', '开启新对话；名称默认使用用户名或共享群名').action(manage((owner, chat, name, defaultName) => {
     const previous = chats.current(owner, chat);
     const s = chats.create(owner, chat, name || defaultName, { from: previous });
     const preset = chats.localPreset(s);
@@ -24,14 +24,14 @@ function registerSessions({ command, manage, chats, busy }) {
         return `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${providerOf(s)}]${busy(s) ? ' [处理中]' : ''}${modeOf(s) === 'local' ? ' [LM Studio：' + contextOf(s, 'local').model + ']' : ''}${preset ? ' [本地预设：' + preset + ']' : ''}${contextOf(s).skill ? ' [技能：' + contextOf(s).skill + ']' : ''}${providerContextOf(s).webModel ? ' [网页模型：' + providerContextOf(s).webModel + ']' : ''}${providerContextOf(s).reasoningEffort && modeOf(s) !== 'local' ? ' [推理：' + reasoningLabel(providerContextOf(s).reasoningEffort, modeOf(s)) + ']' : ''}`;
       }).join('\n') || '暂无会话');
   }));
-  command('/rename [名称:text]', '重命名当前会话；最多 40 字').action(manage((owner, chat, name) => {
+  command('/chat rename [名称:text]', '重命名当前会话；最多 40 字').action(manage((owner, chat, name) => {
     if (!name?.trim()) throw Error('用法：/chat rename 新名称');
     const current = chats.current(owner, chat);
     if (!current) throw Error('暂无当前会话，请先发消息或用 /chat new 创建');
     const s = chats.rename(current.id, owner, chat, name);
     return `已重命名：${s.name}（${s.id}）`;
   }));
-  command('/close [会话编号:string]', '关闭当前或指定会话').action(manage((owner, chat, id) => {
+  command('/chat close [会话编号:string]', '关闭当前或指定会话').action(manage((owner, chat, id) => {
     const s = chats.get(id || chats.current(owner, chat)?.id, owner, chat);
     if (!s) throw Error('未找到你的会话');
     if (busy(s)) throw Error('该会话仍在处理消息，请等待完成或先用 /task stop 取消');

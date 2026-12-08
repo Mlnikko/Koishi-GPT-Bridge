@@ -67,7 +67,7 @@ function createQQPlatform(config, logger) {
         const useCallback = !session.isDirect && (session.bot.config?.intents & (1 << 26)) !== 0;
         const all = `<qqbot-cmd-input text="${encodeURIComponent('/help all')}" show="${encodeURIComponent('全部命令')}" reference="false" />`;
         let banner;
-        if (session.bot.http) {
+        if (config.helpBanner !== false && session.bot.http) {
           try { banner = await getHelpBanner(session.bot); }
           catch (err) { logger?.warn?.('QQ 帮助横幅暂不可用：' + safeReason(err.message)); }
         }

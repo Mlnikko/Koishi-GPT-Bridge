@@ -11,8 +11,8 @@ test('a command cannot be registered without declaring its permission policy', (
 
 test('denied commands neither run their handler nor fall through to generation', async () => {
   const registry = new CommandRegistry({ readCommand: () => [] });
-  registry.command('/provider [后台:string]', '后台设置').action(() => assert.fail('denied command executed'));
-  const session = { platform: 'qq', userId: 'user', stripped: { content: '/PROVIDER gemini' } };
+  registry.command('/admin provider [后台:string]', '后台设置').action(() => assert.fail('denied command executed'));
+  const session = { platform: 'qq', userId: 'user', stripped: { content: '/ADMIN PROVIDER gemini' } };
   assert.match(await registry.dispatch(session, () => assert.fail('denial fell through')), /需要开发 \/ 管理权限/);
 });
 

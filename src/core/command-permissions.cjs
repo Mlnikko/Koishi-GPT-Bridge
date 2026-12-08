@@ -3,12 +3,26 @@
 // Every registered command must declare a baseline role. Mixed commands and
 // changes to a shared group conversation are checked again using their arguments.
 const COMMAND_ROLES = Object.freeze({
-  '/help': 'user', '/new': 'user', '/chat': 'user', '/rename': 'user', '/close': 'user',
-  '/mode': 'user', '/skill': 'user', '/preset': 'user',
-  '/status': 'user', '/stop': 'user', '/retry': 'user', '/logs': 'user', '/groupfriend': 'user',
-  '/admin': 'admin', '/provider': 'admin', '/model': 'admin', '/webmodel': 'admin', '/backend': 'admin', '/reasoning': 'admin',
+  '/help': 'user',
+  '/chat': 'user',
+  '/chat new': 'user',
+  '/chat rename': 'user',
+  '/chat close': 'user',
+  '/mode': 'user',
+  '/skill': 'user',
+  '/preset': 'user',
+  '/task': 'user',
+  '/task stop': 'user',
+  '/task retry': 'user',
+  '/notify': 'user',
+  '/groupfriend': 'user',
+  '/admin': 'admin',
+  '/admin provider': 'admin',
+  '/admin model': 'admin',
+  '/admin webmodel': 'admin',
+  '/admin reasoning': 'admin',
 });
-const GROUP_MUTATIONS = new Set(['/new', '/rename', '/close', '/stop']);
+const GROUP_MUTATIONS = new Set(['/chat new', '/chat rename', '/chat close', '/task stop']);
 
 class CommandPermissions {
   constructor(config = {}) {
@@ -45,7 +59,7 @@ class CommandPermissions {
     if (this.denial(session, item.name, undefined, item.role)) return;
     if (this.canManage(session)) return item;
     const descriptions = {
-      '/status': '当前会话任务进度；带编号查询任务',
+      '/task': '当前会话任务进度；带编号查询任务',
       '/preset': '公共预设；list/show 查看，名称选择，off 关闭',
       '/groupfriend': '查看本群群友状态；设置由群管理员管理',
     };

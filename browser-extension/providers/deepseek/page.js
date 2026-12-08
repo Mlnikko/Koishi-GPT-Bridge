@@ -9,7 +9,8 @@ async function deepseekPageStep(op, job) {
  const key=el=>el?.getAttribute('data-virtual-list-item-key')||'';
  const threadId=/^\/a\/chat\/s\/([a-f0-9-]{36})(?:\/|$)/.exec(location.pathname)?.[1]||'';
  const items=all('[data-virtual-list-item-key]').filter(el=>el.querySelector('[class~="ds-message"]'));
- const isUser=el=>!!el.querySelector('[class~="ds-message"][class~="d29f3d7d"]');
+ const isUser=el=>!!el.querySelector('[class~="ds-message"][class~="d29f3d7d"]')
+  ||(!!el.querySelector('[class~="ds-message"]')&&!el.querySelector('[class~="ds-assistant-message-main-content"],[class~="ds-markdown"],[class~="ds-think-content"]'));
  const user=items.filter(isUser).at(-1);
  const userIndex=items.indexOf(user), after=items.slice(userIndex+1);
  const response=after.length===1&&!isUser(after[0])?after[0]:null;
@@ -22,21 +23,22 @@ async function deepseekPageStep(op, job) {
  // only be pinned after observing the new prompt, and is scoped to its thread.
  const owns=(promptOwned||pinned)&&(!job.responseId||job.responseId===responseId);
  const editors=all('textarea').filter(visible), editor=editors.length===1?editors[0]:null;
- const composer=editor?.closest('[class~="_77cefa5"]')||editor?.parentElement?.parentElement?.parentElement;
- const primary=composer?.querySelector('[role="button"][class~="ds-button--primary"]');
+ const composer=editor?.closest('[class~="_77cefa5"],form,[role="region"]')||editor?.parentElement?.parentElement?.parentElement;
+ const primary=composer?.querySelector('[role="button"][class~="ds-button--primary"],button[class~="ds-button--primary"]');
  const path=primary?.querySelector('svg path')?.getAttribute('d')||'';
- const stop=path.startsWith('M2 4.88')?primary:null;
- const send=path.startsWith('M8.3125 0.980206')?primary:null;
- const disabled=el=>!el||el.getAttribute('aria-disabled')==='true'||el.matches('[class~="ds-button--disabled"]');
- const attachments=composer?all('[class~="d5fa3d1b"][role="button"]',composer):[];
+ const primaryLabel=(primary?.getAttribute('aria-label')||text(primary)).trim();
+ const stop=path.startsWith('M2 4.88')||/^(?:停止|中止|Stop)$/i.test(primaryLabel)?primary:null;
+ const send=path.startsWith('M8.3125 0.980206')||/^(?:发送|Send)$/i.test(primaryLabel)?primary:null;
+ const disabled=el=>!el||el.disabled||el.getAttribute('aria-disabled')==='true'||el.matches('[class~="ds-button--disabled"]');
+ const attachments=composer?all('[class~="d5fa3d1b"][role="button"],[data-testid*="attachment" i][role="button"]',composer):[];
  const uploadError=attachments.some(el=>/上传失败|解析失败|不支持|upload failed/i.test(text(el)));
  // DeepSeek keeps spinner nodes after upload, hidden by an ancestor's opacity.
  // Require the overlay to disappear, not just a local thumbnail or send button.
  const uploading=attachments.length>0&&(disabled(primary)||attachments.some(el=>{
-  const image=el.querySelector('img'),overlay=el.querySelector('[class~="fb3b3771"]');
+  const image=el.querySelector('img'),overlay=el.querySelector('[class~="fb3b3771"],[role="progressbar"],[aria-busy="true"]');
   return !image||!image.complete||!image.naturalWidth||!!overlay&&getComputedStyle(overlay).opacity!=='0';
  }));
- const failure=promptOwned?[text(user?.querySelector('[class~="_1ce76f5"]')),text(user?.querySelector('[class~="_04f3d3b"]'))].filter(Boolean).join('；').trim():'';
+ const failure=promptOwned?[text(user?.querySelector('[class~="_1ce76f5"],[role="alert"]')),text(user?.querySelector('[class~="_04f3d3b"]'))].filter(Boolean).join('；').trim():'';
  const completed=!!root&&!!response?.querySelector('[role="button"][aria-label="朗读"],[role="button"][aria-label="Read aloud"]');
  const info={visibility:document.visibilityState,threadId,turnId:promptOwned?key(user):job.turnId||'',responseId,userText,turns:items.map(key),owns,
   editor:!!editor,draft:editor?.value||'',attachments:attachments.length,uploading,uploadError,
@@ -92,7 +94,9 @@ async function deepseekPageStep(op, job) {
     const tag=node.tagName.toLowerCase();
     if(node.matches('[class~="md-code-block"]')||tag==='pre'){
      flush();const pre=tag==='pre'?node:node.querySelector('pre');
-     segments.push({type:'code',language:text(node.querySelector('[class~="d813de27"]')).trim(),text:pre?.textContent||''});return;
+     const langLabel=text(node.querySelector('[class~="d813de27"],[class~="md-code-block-infostring"]')).trim()
+      ||(/^language-([a-z0-9_+-]+)/i.exec(pre?.querySelector('code')?.className||'')?.[1]||'');
+     segments.push({type:'code',language:langLabel,text:pre?.textContent||''});return;
     }
     if(tag==='table'){
      const rows=all('tr',node).map(row=>Array.from(row.children).filter(c=>['TH','TD'].includes(c.tagName)).map(c=>inline(c).trim().replace(/\|/g,'\\|').replace(/\n/g,'<br>')));

@@ -6,6 +6,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const configName = 'gallery-upload.json';
 const deliveryPath = '/api/koishi/publish';
 const retryLimit = 5 * 60 * 1000;
+const PERMANENT_REJECTION_STATUSES = new Set([400, 401, 403, 413, 415]);
 const queuedFile = /^[a-f0-9]{12}-result-[0-9]\.(?:png|gif|jpg|webp)$/;
 const imageSizeLimit = 20 * 1024 * 1024;
 
@@ -51,6 +52,8 @@ class GalleryUpload {
   constructor(root, logger, { request = fetch, now = Date.now, config = {} } = {}) {
     Object.assign(this, { logger, request, now });
     this.retry = new Map();
+    this.quarantined = new Set();
+    this.flushQueued = false;
     this.closed = false;
     try {
       this.config = loadConfig(root, config);
@@ -83,17 +86,23 @@ class GalleryUpload {
         this.logger.warn('画廊上传队列保存失败，原图仍保存在桥接任务 ' + payload.jobId + ' 中。');
       }
     }
+    if (this.running) {
+      this.flushQueued = true;
+      return;
+    }
     void this.flush();
   }
 
   async flush() {
     if (!this.spool || this.closed || this.running) return;
     this.running = true;
+    this.flushQueued = false;
     try {
       const files = fs.readdirSync(this.spool, { withFileTypes: true });
       for (const entry of files) {
         if (this.closed) break;
         if (!entry.isFile() || !queuedFile.test(entry.name)) continue;
+        if (this.quarantined.has(entry.name)) continue;
         const previous = this.retry.get(entry.name);
         if (previous?.at > this.now()) continue;
         const file = path.join(this.spool, entry.name);
@@ -103,6 +112,14 @@ class GalleryUpload {
           this.retry.delete(entry.name);
           this.logger.info('已自动发布一张 QQ 群生成图片到画廊。');
         } catch (error) {
+          if (PERMANENT_REJECTION_STATUSES.has(error.status)) {
+            this.quarantined.add(entry.name);
+            this.retry.delete(entry.name);
+            if (!this.closed) {
+              this.logger.warn(`画廊永久拒绝上传（HTTP ${error.status}），已暂停自动重试该图片：${entry.name}，请检查密钥、群配置或图片大小。`);
+            }
+            continue;
+          }
           const count = (previous?.count || 0) + 1;
           this.retry.set(entry.name, { count, at: this.now() + Math.min(retryLimit, 2000 * 2 ** count) });
           if (!this.closed && (!previous || count === 4)) {
@@ -115,6 +132,10 @@ class GalleryUpload {
       if (!this.closed) this.logger.warn('读取本机画廊上传队列失败，稍后会重试。');
     } finally {
       this.running = false;
+      if (this.flushQueued && !this.closed) {
+        this.flushQueued = false;
+        void this.flush();
+      }
     }
   }
 

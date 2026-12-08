@@ -920,10 +920,15 @@ const probeDom=()=>({
  // 完成判定必须看**读出来的内容**，而不是整个轮次的文本：空轮次里也有
  // 「ChatGPT 说：」这类无障碍标题，把它当成回复就会在图片还没渲染出来时提前收工，
  // 而收工之后扩展会关掉标签页 —— 等于把还在生成的图一起关掉。
- // Prepare only semantic graphics in these reply roots. Empty/decorative
- // SVGs, including UI icons, are never treated as answer images.
- for(const root of replyRoots){
-  for(const svg of root.querySelectorAll('svg'))await prepareInlineSvg(svg);
+ // Skip expensive inline SVG rasterization and reply serialization during
+ // pre-submit phases, and defer SVG rasterization while generation is streaming.
+ const preSubmit=['opening','attaching','filling','filled'].includes(job.phase);
+ const needsReply=['read','image','probe'].includes(operation)||(operation==='inspect'&&!preSubmit);
+ const needsSvgRaster=['read','image','probe'].includes(operation)||(operation==='inspect'&&!preSubmit&&!stop);
+ if(needsSvgRaster){
+  for(const root of replyRoots){
+   for(const svg of root.querySelectorAll('svg'))await prepareInlineSvg(svg);
+  }
  }
  if(operation==='read'||operation==='image'){
   // A chart decode can yield while the page navigates or replaces this turn.
@@ -935,7 +940,7 @@ const probeDom=()=>({
    throw Error('回复文件发生变化，请重新读取本轮回复');
   }
  }
- const {segments,images,webImages}=serializeReply();
+ const {segments,images,webImages}=needsReply?serializeReply():{segments:[],images:[],webImages:[]};
  const answerText=segments.filter(segment=>segment.type!=='image').map(segment=>segment.text).join('\n');
  const replyLength=answerText.replace(/\s+/g,'').length;
  const imageLoading=images.some(image=>image.tagName==='IMG'&&(image.complete===false||!(Number(image.naturalWidth)>0)));
@@ -1188,7 +1193,7 @@ const probeDom=()=>({
     if(document.visibilityState==='hidden')return previewHidden;
     if(!preview)throw Error('回复文件预览未加载，无法读取原始文件');
     const latest=roles('user').at(-1);
-    if(latest!==userAnchor&&messageId(latest)!==userId)throw Error('网页出现其他用户轮次，未读取不属于本任务的文件');
+    if(latest!==userAnchor&&(!userId||messageId(latest)!==userId))throw Error('网页出现其他用户轮次，未读取不属于本任务的文件');
     return await readImage(source(preview));
    }finally{
     const close=buttons().find(node=>visible(node)&&['关闭查看器','Close viewer'].includes(node.getAttribute('aria-label')));

@@ -15,9 +15,9 @@ const { createRunner } = require('./engines.cjs');
 const { conversation, conversationOwner, defaultChatName } = require('./session-scope.cjs');
 const { toMessages } = require('../lib/reply.cjs');
 const { CommandPermissions } = require('../core/command-permissions.cjs');
-const { isImageJob, isCoserJob, imageJobCaption } = require('../lib/image-job.cjs');
+const { isImageJob, shouldPublishImageJob, imageJobCaption } = require('../lib/image-job.cjs');
 
-function createBot(config, { chats, presets, skills, preferences, providers, platforms, logger, groupFriend, onGeneratedImages, imageLoader = downloadImage }) {
+function createBot(config, { chats, presets, skills, preferences, providers, platforms, logger, groupFriend, onGeneratedImages, imageLoader = downloadImage, localConfig = () => ({}) }) {
   const { dataDir: root, maxTextChars, maxReplyChars, maxInputImages, maxInputBytes,
     sendTimeoutMs, mediaSendTimeoutMs, replyTimeoutMs } = config;
   const sessions = new Map();
@@ -61,7 +61,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
       return;
     }
     if (j.status === 'ready') {
-      if (!isImageJob(j) || isCoserJob(j)) onGeneratedImages?.(j, session);
+      if (shouldPublishImageJob(j)) onGeneratedImages?.(j, session);
       const message = await deliver(j, session);
       if (message) await send(session, message).catch(() => {});
     }
@@ -78,7 +78,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
       }
       q.save(j);
     }
-  }, { desktopPresets: () => presets.desktop?.(), maxImages: maxInputImages, maxChars: maxTextChars, maxGroupChars: config.groupFriendContextChars });
+  }, { maxImages: maxInputImages, maxChars: maxTextChars, maxGroupChars: config.groupFriendContextChars });
   const fresh = s => platforms.forSession(s).isFresh(s);
   const userOwner = s => platforms.forSession(s).owner(s);
   const owner = s => conversationOwner(s, userOwner(s), config);
@@ -129,7 +129,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     try { duplicate = q.duplicate(owner(session), conversation(session), session.messageId); }
     catch (err) { return textMessage(safeReason(err.message)); }
     if (duplicate) return notifications(session) ? status(duplicate) : undefined;
-    if (busy(chat)) return permissions.denial(session, '/stop')
+    if (busy(chat)) return permissions.denial(session, '/task stop')
       ? '当前会话仍在处理上一条消息，请等待完成，或联系开发/管理账号停止后再试。'
       : '当前会话仍在处理上一条消息，请等待完成，或发送「/task stop」停止后再试。';
     preparing.add(chat);
@@ -139,8 +139,9 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
       const preset = presetName ? presets.read(presetName) : undefined;
       const skill = mode !== 'chat' && settings.skill ? skills.read(settings.skill) : undefined;
       const system = [preset?.prompt, skillContext(skill)].filter(Boolean).join('\n\n');
-      if (mode === 'local' && system.length + text.length > config.lmStudioHistoryChars)
-        throw Error('预设、技能和本次消息超出本地上下文字数上限，请缩短内容或调整 lmStudioHistoryChars');
+      const localHistoryChars = localConfig()?.historyChars || 12000;
+      if (mode === 'local' && system.length + text.length > localHistoryChars)
+        throw Error('预设、技能和本次消息超出本地上下文字数上限，请缩短内容或调整 LM Studio 插件的 historyChars');
       if (sources.length) staging = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-input-'));
       const prepared = [];
       for (const segment of segments) {
@@ -176,7 +177,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
 
   const currentChat = session => chats.current(owner(session), conversation(session));
   const findImageJob = key => q.jobs.find(job => isImageJob(job) && job.messageId === key)?.id;
-  function submitImage(session, { key, prompt, caption }) {
+  function submitImage(session, { key, prompt, caption, publishToGallery = false }) {
     if (typeof key !== 'string' || !key || typeof caption !== 'string' || !caption.trim()
       || typeof prompt !== 'string' || !prompt.trim()) throw Error('生图任务需要唯一编号、提示词和图片说明');
     const known = findImageJob(key);
@@ -185,7 +186,8 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     const task = { mode: 'chat', provider: 'chatgpt', input };
     providers.forTask(task);
     const { job, duplicate } = q.enqueue({ owner: userOwner(session), conversation: conversation(session),
-      messageId: key, mode: task.mode, provider: task.provider, segments: input, imageCaption: caption });
+      messageId: key, mode: task.mode, provider: task.provider, segments: input, imageCaption: caption,
+      publishToGallery: Boolean(publishToGallery) });
     if (!duplicate) {
       sessions.set(job.id, session);
       setImmediate(() => q.pump());
@@ -197,7 +199,8 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
       // Ambient replies must not fill the shared queue ahead of explicit work.
       if (request.trigger === 'random' && (q.active || q.pendingJobs.size)) return { accepted: false };
       const mode = provider === 'lmstudio' ? 'local' : 'chat';
-      const model = mode === 'local' ? await providers.forRecord({ mode }).resolveModel(config.lmStudioModel) : undefined;
+      const defaultLocalModel = localConfig()?.model || '';
+      const model = mode === 'local' ? await providers.forRecord({ mode }).resolveModel(defaultLocalModel) : undefined;
       if (!groupFriend.current(request)) throw Error('群友设置或记忆已变化，请重新发送');
       if (request.trigger === 'random' && (q.active || q.pendingJobs.size)) return { accepted: false };
       const input = [{ type: 'text', text }];
@@ -230,7 +233,7 @@ function createBot(config, { chats, presets, skills, preferences, providers, pla
     try {
       const before = JSON.stringify({ mode: modeOf(chat), contexts: chat.contexts });
       const model = mode === 'local'
-        ? await providers.forRecord({ mode, contexts: chat.contexts }).resolveModel(selectedModel || contextOf(chat, 'local').model || config.lmStudioModel) : undefined;
+        ? await providers.forRecord({ mode, contexts: chat.contexts }).resolveModel(selectedModel || contextOf(chat, 'local').model || localConfig()?.model || '') : undefined;
       if (currentChat(session)?.id !== chat.id || busy(chat) || modeChanges.get(chat) !== request
         || before !== JSON.stringify({ mode: modeOf(chat), contexts: chat.contexts }))
         throw Error('当前会话或模式选择状态已变化，请重试切换模式');

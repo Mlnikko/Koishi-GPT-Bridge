@@ -134,8 +134,27 @@ test('a public image download is validated and stored under a generated name', a
 
 
 test('IPv6 hex-mapped private addresses and transition ranges are blocked',()=>{
- for(const address of ['::ffff:7f00:1','::ffff:a00:1','::ffff:c0a8:101','fe90::1','ff02::1','2002:7f00:1::'])
+ for(const address of ['::ffff:7f00:1','::ffff:a00:1','::ffff:c0a8:101','fe90::1','ff02::1','2002:7f00:1::','2::1','3::1','20::1','200::1','2001:0::1','2001:2::1','2001:10::1','2001:20::1','2001:30::1','2001:db8::1','fe80::1%eth0'])
   assert.equal(isPrivateAddress(address),true,address);
+ for(const address of ['2001:4860:4860::8888','2a00:1450:4001:828::200e','2400:3200::1'])
+  assert.equal(isPrivateAddress(address),false,address);
+});
+
+test('size error messages format B, KB and MB accurately and reject oversized non-base64 data URLs early', async () => {
+  const dir = temp();
+  const publicHost = { lookup: async () => [{ address: '1.1.1.1' }] };
+  await assert.rejects(downloadImage('http://qq.example/a.png', dir, { ...publicHost, maxBytes: 512,
+    fetchImpl: async () => body(png(8, 8, 1024)) }), err => err.code === 'image_too_large' && /512 B/.test(err.message));
+  await assert.rejects(downloadImage('http://qq.example/a.png', dir, { ...publicHost, maxBytes: 4096,
+    fetchImpl: async () => body(png(8, 8, 8192)) }), err => err.code === 'image_too_large' && /4 KB/.test(err.message));
+  await assert.rejects(downloadImage('data:image/png,' + 'A'.repeat(2048), dir, { maxBytes: 100 }),
+    err => err.code === 'image_too_large' && /100 B/.test(err.message));
+  let cancelled = false;
+  await assert.rejects(downloadImage('http://qq.example/a.png', dir, { ...publicHost, fetchImpl: async () => ({
+    ok: false, status: 500, headers: { get: () => null },
+    body: { cancel: async () => { cancelled = true; } },
+  }) }), err => err.code === 'image_download');
+  assert.equal(cancelled, true);
 });
 
 test('DNS validation is bounded even when the resolver never completes',async()=>{

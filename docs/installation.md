@@ -8,7 +8,7 @@
 在 Koishi 插件市场搜索 `chatgpt-bridge`。独立 npm 实例也可在实例目录安装：
 
 ```bash
-npm install koishi-plugin-chatgpt-bridge@0.7.0 --registry=https://registry.npmjs.org
+npm install koishi-plugin-chatgpt-bridge@0.7.1 --registry=https://registry.npmjs.org
 ```
 
 Koishi Desktop 的依赖由插件市场管理。启用前填写：
@@ -27,27 +27,27 @@ Koishi Desktop 的依赖由插件市场管理。启用前填写：
 
 ## 安装本地模型插件
 
-使用本地模式时，在 Koishi 插件市场搜索安装 `lmstudio`（或通过 npm 安装 `koishi-plugin-lmstudio`）并启用，然后发送 `/mode 本地`。[LM Studio 插件和独立使用说明](https://github.com/Mlnikko/Koishi-LMStudio)
+使用本地模式时，在 Koishi 插件市场搜索安装 `lmstudio`（或通过 npm 安装 `koishi-plugin-lmstudio`）并启用，然后在 `lmstudio` 插件配置中设置 `baseUrl`、`apiKey`、`model`、`presetsDir`、`defaultPreset`、`historyChars` 等参数，最后在 QQ 发送 `/mode 本地`。[LM Studio 插件和独立使用说明](https://github.com/Mlnikko/Koishi-LMStudio)
 
-迁移已有 Bridge 实例时，请沿用原数据目录、服务地址和模型编号。Bridge 的 `lmStudio*` 配置继续生效，通过 Bridge 进行的对话会读取原有历史、预设和技能。插件的独立 `/lm` 命令使用自己的白名单和数据目录；Bridge 会将 `/lm` 及 `/lm.*` 交给 `lmstudio` 处理，未启用 `lmstudio` 时仅在私聊或群内 `@` 提示安装。
+`chatgpt-bridge` 不再重复维护任何 `lmStudio*` 配置项，本地模式直接复用 `ctx.lmstudio` 服务及其配置与桌面预设。通过主桥 `/mode 本地` 进行的对话历史仍保存在主桥 `dataDir/lmstudio/`，与 `lmstudio` 独立 `/lm` 命令使用的数据目录和白名单互不干扰；主桥会自动放行其他 Koishi 插件注册的标准命令（含 `/lm`、`/danbooru` 等）。
 
 ## 安装群画廊和 QQ 趣味抽图
 
 群画廊和 QQ 趣味抽图各自是一个可选 Koishi 插件。当前从源码安装。在仓库根目录运行 `npm run pack:plugins`，再在使用 npm 管理依赖的 Koishi 实例目录执行所需的那一行，将路径替换为本机仓库路径。
 
 ```bash
-npm install "/仓库路径/dist/plugins/koishi-plugin-group-gallery-0.1.0.tgz"
-npm install "/仓库路径/dist/plugins/koishi-plugin-qq-image-draw-0.5.0.tgz"
+npm install "/仓库路径/dist/plugins/koishi-plugin-group-gallery-0.1.1.tgz"
+npm install "/仓库路径/dist/plugins/koishi-plugin-qq-image-draw-0.5.1.tgz"
 ```
 
-要接收主桥生成的新图或使用 QQ 趣味抽图生图，需启用提供 `chatgptBridge` 服务的主桥。按[上文步骤](#安装插件)安装主桥 0.7.0。使用源码链接部署的实例可以直接加载更新后的主桥。
+要接收主桥生成的新图或使用 QQ 趣味抽图生图，需启用提供 `chatgptBridge` 服务的主桥。按[上文步骤](#安装插件)安装主桥 0.7.1。使用源码链接部署的实例可以直接加载更新后的主桥。
 
 在 `koishi.yml` 的 `plugins` 下按需启用：
 
 ```yaml
 plugins:
   group-gallery:
-    dataDir: data/codex-image-local
+    dataDir: data/chatgpt-bridge
   qq-image-draw:
     enableCoser: true
 ```
@@ -105,16 +105,16 @@ macOS 和 Windows 会查找常见安装位置。非标准安装可分别填写�
 先启动插件，再在 **Koishi 实例目录（`koishi.yml` 所在目录）**运行：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.0 koishi-gpt-bridge-setup
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.1 koishi-gpt-bridge-setup
 ```
 
-默认导出到 `<实例>/data/codex-image-local/browser-extension/`，在扩展管理页加载该目录。
+默认导出到 `<实例>/data/chatgpt-bridge/browser-extension/`，在扩展管理页加载该目录。
 更新时重复导出并重新加载。工具复用现有令牌，不输出令牌内容；只更新空目录或自身管理的目录。
 从其他位置运行或使用自定义配置时，显式指定实例与相同的数据目录：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.0 koishi-gpt-bridge-setup --instance-dir "/实际路径/Koishi 实例" --data-dir "data/my-gpt" --port 5142
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.0 koishi-gpt-bridge-doctor "/实际路径/Koishi 实例/data/my-gpt"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.1 koishi-gpt-bridge-setup --instance-dir "/实际路径/Koishi 实例" --data-dir "data/my-gpt" --port 5142
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.1 koishi-gpt-bridge-doctor "/实际路径/Koishi 实例/data/my-gpt"
 ```
 
 相对 `dataDir`、`skillsDir` 从实例目录解析。`--output` 可指定其他空目录或工具已管理的目录，不能导出到 npm 插件包内。
@@ -126,16 +126,14 @@ npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.0 koishi-gpt-bridge-doctor 
 setup 和 doctor 是 `koishi-plugin-chatgpt-bridge` 的命令，不是独立 npm 包；使用上面带 `--package` 的完整命令。
 若当前目录是 `Koishi.app/Contents/MacOS` 等应用程序目录，改到实例目录，或传入 `--instance-dir`。工具无法确认实例时会停止，避免另建配对数据。
 
-## 旧版源码链接部署升级
+## 数据目录与迁移
 
-旧版可能将数据保存在源码项目的 `data/`。源码链接仍会沿用检测到的旧记录；新旧目录都有记录且未指定 `dataDir` 时停止加载，不自动合并。
-切换到 npm 安装前，先备份完整数据目录，并选择：
+插件默认将数据保存在 `<实例>/data/chatgpt-bridge/`，可通过 `dataDir` 指定其他目录。迁移实例前，先停止实例并完整备份数据目录：
 
-- 保留原位置：将 `dataDir` 设为原目录的绝对路径，保留旧项目中的该目录。
-- 迁到实例：停止实例，将完整数据复制到空的 `<实例>/data/codex-image-local/`，显式指定新 `dataDir`；保留原目录作备份。
+- 保留原位置：将 `dataDir` 设为原目录的绝对路径。
+- 迁到新实例：停止实例，将完整数据复制到空的 `<实例>/data/chatgpt-bridge/`，或在配置中显式指定 `dataDir`。
 
 复制范围包括会话、偏好、`jobs/`、`lmstudio/`、`presets/`、`skills/`、`group-memory/` 和 `web-bridge-token`，仅复制会话 JSON 会缺少图片及结果。外部 `skillsDir` 单独保留或调整。
-旧配置键 `codex-image-local` 切换为 `chatgpt-bridge`，保留配置值及实例后缀，避免同时启用两个插件实例。
 使用同一数据目录重新导出扩展、重载并运行 doctor，再检查 `/chat`、`/task` 和新消息。插件不会自动移动或删除数据。
 
 ## 开发部署与安装验收

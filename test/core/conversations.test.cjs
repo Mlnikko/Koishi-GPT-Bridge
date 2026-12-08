@@ -42,31 +42,18 @@ test('short IDs retry collisions with open and closed topics across all scopes',
   assert.deepEqual(restored.data.items.map(item => item.name), ['closed', 'open', 'changed']);
 });
 
-test('legacy duplicate IDs preserve scoped histories, selection, hidden topics and the original snapshot', t => {
+test('dynamic defaultLocalPreset getter resolves current plugin default unless overridden per topic', t => {
   const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const file = path.join(root, 'sessions.json'), id = '1234abcd', chat = 'qq:room';
-  const original = JSON.stringify({ version: 2, current: { '["alice","qq:room"]': id, '["bob","qq:room"]': id },
-    items: [['alice', 'first'], ['bob', 'other'], ['alice', 'selected']].map(([owner, name]) => ({ id, owner, chat, name, imagePrompt: '海报' })) });
-  fs.writeFileSync(file, original);
-  const c = new Conversations(file), [first, selected] = c.list('alice', chat), other = c.current('bob', chat);
-  assert.equal(c.current('alice', chat), selected);
-  assert.equal(selected.id, id); assert.equal(other.id, id);
-  assert.notEqual(first.id, id);
-  assert.equal(new Conversations(file).list('alice', chat)[0].id, first.id);
-  assert.equal(fs.readFileSync(file, 'utf8'), original);
-  c.rename(id, 'bob', chat, 'bob renamed');
-  c.setMode(other, 'local', 'model');
-  c.select(first.id, 'alice', chat);
-  c.close(id, 'alice', chat);
-  assert.equal(fs.readFileSync(c.backupFile, 'utf8'), original);
-  const recovered = new Conversations(file);
-  assert.deepEqual(recovered.current('alice', chat), first);
-  assert.equal(recovered.get(id, 'alice', chat), undefined);
-  assert.equal(recovered.current('bob', chat).name, 'bob renamed');
-  assert.equal(recovered.current('bob', chat).mode, 'local');
-  assert.equal(recovered.current('bob', chat).imagePrompt, undefined);
-  assert.equal(selected.imagePrompt, undefined);
-  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).items.every(item => !Object.hasOwn(item, 'imagePrompt')));
+  let currentDefault = 'lmstudio/初版';
+  const c = new Conversations(path.join(root, 'sessions.json'), { defaultLocalPreset: () => currentDefault });
+  const topic = c.ensure('alice', 'qq:a');
+  assert.equal(c.localPreset(topic), 'lmstudio/初版');
+  currentDefault = 'lmstudio/新版';
+  assert.equal(c.localPreset(topic), 'lmstudio/新版');
+  c.setPreset(topic.id, 'alice', 'qq:a', '自定义');
+  assert.equal(c.localPreset(topic), '自定义');
+  c.setPreset(topic.id, 'alice', 'qq:a', null);
+  assert.equal(c.localPreset(topic), undefined);
 });
 
 test('new topics preserve existing conversations and require explicit closure at the session limit', () => {
@@ -234,29 +221,18 @@ test('preset selection is owned, independent, inherited explicitly and persisted
   assert.equal(next.contexts.local.preset, '角色 B');
 });
 
-test('legacy conversations migrate lazily with exact backup and keep the original local history identity', () => {
+test('unsupported or legacy conversation schema versions are rejected without overwriting disk', () => {
   const file = path.join(temp(), 'sessions.json');
-  const legacy = { items: [
-    { id: 'legacy-a', owner: 'alice', chat: 'qq:a', name: 'old work', createdAt: 1,
-      skill: 'summarize-text', webThreadId: THREAD, reasoningEffort: 'high', imagePrompt: '角色海报' },
-    { id: 'legacy-b', owner: 'bob', chat: 'qq:b', name: 'old local', createdAt: 2,
-      backend: 'lmstudio', lmStudioModel: 'local-model', lmStudioPreset: '角色 A', skill: 'summarize-text', webThreadId: THREAD },
-  ], current: { '["alice","qq:a"]': 'legacy-a', '["bob","qq:b"]': 'legacy-b' } };
-  const original = JSON.stringify(legacy); fs.writeFileSync(file, original);
-  const c = new Conversations(file), a = c.current('alice', 'qq:a'), b = c.current('bob', 'qq:b');
-  assert.equal(fs.readFileSync(file, 'utf8'), original);
-  assert.equal(fs.existsSync(c.backupFile), false, 'a read must not write or migrate on disk');
-  assert.equal(a.mode, 'work'); assert.equal(b.mode, 'local');
-  assert.equal(a.contexts.work.webThreadId, THREAD); assert.equal(a.contexts.chat.webThreadId, undefined);
-  assert.deepEqual(b.contexts.local, { model: 'local-model', preset: '角色 A', skill: 'summarize-text' });
-  assert.equal(b.id, 'legacy-b'); assert.equal(a.contexts.chat.reasoningEffort, 'high');
-  c.setMode(a, 'chat');
-  assert.equal(fs.readFileSync(c.backupFile, 'utf8'), original);
-  const saved = JSON.parse(fs.readFileSync(file)); assert.equal(saved.version, 2);
-  assert.equal(saved.items[0].webThreadId, undefined); assert.equal(saved.items[0].skill, undefined);
-  const restored = new Conversations(file);
-  assert.equal(restored.current('alice', 'qq:a').contexts.work.webThreadId, THREAD);
-  assert.equal(restored.current('bob', 'qq:b').id, 'legacy-b');
+  for (const unsupported of [
+    { items: [], current: {} },
+    { version: 1, items: [], current: {} },
+    { version: 3, items: [], current: {} },
+  ]) {
+    const raw = JSON.stringify(unsupported);
+    fs.writeFileSync(file, raw);
+    assert.throws(() => new Conversations(file), /版本不受支持|更新版本/);
+    assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  }
 });
 
 test('mode switches preserve independent settings and threads; new conversations inherit settings with empty histories', () => {
@@ -287,8 +263,8 @@ test('failed mode persistence and malformed or future data cannot replace an exi
   assert.throws(() => c.setMode(s, 'local', 'model-a'), /disk full/);
   assert.equal(s.mode, 'chat'); assert.equal(s.contexts.local.model, undefined);
   assert.equal(fs.readFileSync(file, 'utf8'), original);
-  for (const bad of [ { version: 3, items: [], current: {} }, { items: [], current: [] },
-    { items: [{ mode: 'unknown' }], current: {} }, { items: [{ contexts: [] }], current: {} } ]) {
+  for (const bad of [ { version: 3, items: [], current: {} }, { version: 2, items: [], current: [] },
+    { version: 2, items: [{ mode: 'unknown', contexts: {} }], current: {} }, { version: 2, items: [{ contexts: [] }], current: {} } ]) {
     fs.writeFileSync(file, JSON.stringify(bad));
     assert.throws(() => new Conversations(file), /更新版本|格式无效|未知/);
     assert.deepEqual(JSON.parse(fs.readFileSync(file)), bad);

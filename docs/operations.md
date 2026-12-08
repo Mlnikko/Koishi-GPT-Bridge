@@ -1,6 +1,6 @@
 # 运维与排障
 
-安装和扩展配对见[安装说明](installation.md)，命令见[速查](commands.md)。本文中的路径均相对实际 `dataDir`，新安装默认为 `<Koishi 实例>/data/codex-image-local/`；旧源码部署可能仍使用项目 `data/`。
+安装和扩展配对见[安装说明](installation.md)，命令见[速查](commands.md)。本文中的路径均相对实际 `dataDir`，默认为 `<Koishi 实例>/data/chatgpt-bridge/`。
 
 ## 更新与重启
 
@@ -9,7 +9,7 @@
 3. 核对安装向导、扩展弹窗和 doctor 显示的版本与连接。手动连接只启用一份扩展；使用当前源码的自动后备时，两种浏览器都需加载当前扩展，由插件选择一个执行任务。
 
 Koishi Desktop 使用实例管理界面重启；应用内部 CLI 路径因安装方式而异。独立服务按自己的进程管理方式重启。
-令牌保存在 `web-bridge-token`，重启复用，无需重新配对。升级时保留原 `dataDir`，从旧源码链接切换到 npm 前按[迁移步骤](installation.md#旧版源码链接部署升级)完整备份。
+令牌保存在 `web-bridge-token`，重启复用，无需重新配对。升级或迁移时保留原 `dataDir`，详见[数据目录与迁移](installation.md#数据目录与迁移)。
 仅修改技能或预设文件时，下次读取即生效，无需重启。
 
 ## 只读诊断
@@ -17,8 +17,8 @@ Koishi Desktop 使用实例管理界面重启；应用内部 CLI 路径因安装
 在实例目录运行，或将最后一个参数换成实际数据目录的绝对路径：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.0 koishi-gpt-bridge-doctor
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.0 koishi-gpt-bridge-doctor "/实际路径/dataDir"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.1 koishi-gpt-bridge-doctor
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.1 koishi-gpt-bridge-doctor "/实际路径/dataDir"
 ```
 
 源码仓库可用 `npm run doctor -- "/实际路径/dataDir"`。doctor 的参数为数据目录，不支持 setup 的 `--instance-dir` 或 `--data-dir` 选项。

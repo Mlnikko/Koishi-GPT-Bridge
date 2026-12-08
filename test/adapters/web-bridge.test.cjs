@@ -255,8 +255,8 @@ test('a same-character-length non-ASCII token is rejected without crashing', asy
 function png(width=8,height=8,size=256){const bytes=Buffer.alloc(size);Buffer.from('89504e470d0a1a0a','hex').copy(bytes,0);bytes.writeUInt32BE(13,8);Buffer.from('IHDR','latin1').copy(bytes,12);bytes.writeUInt32BE(width,16);bytes.writeUInt32BE(height,20);return bytes;}
 async function setup(t){
  const root=temp(),b=new WebBridge({root,port:0});await b.ready;t.after(()=>b.close());
- const call=async(route,body,token=b.token)=>fetch(`http://127.0.0.1:${b.port}${route}`,{method:body?'POST':'GET',headers:{'x-bridge-token':token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
- const asset=(route,bytes,token=b.token)=>fetch(`http://127.0.0.1:${b.port}${route}`,{method:'POST',headers:{'x-bridge-token':token,'Content-Type':'image/png'},body:bytes});
+ const call=async(route,body,token=b.token)=>fetch(`http://127.0.0.1:${b.port}${route}`,{method:body?'POST':'GET',headers:{'x-bridge-token':token,'Content-Type':'application/json'},body:body?JSON.stringify(Object.hasOwn(body,'provider')?body:{provider:'chatgpt',...body}):undefined});
+ const asset=(route,bytes,token=b.token,provider='chatgpt')=>fetch(`http://127.0.0.1:${b.port}${route}`,{method:'POST',headers:{'x-bridge-token':token,'Content-Type':'image/png',...(provider?{'x-bridge-provider':provider}:{})},body:bytes});
  return {b,root,call,asset,job:{id:'abcdef123456',input:[{type:'text',text:'a blue circle'}],dir:root}};
 }
 
@@ -284,7 +284,7 @@ test('automatic browser selection keeps standby heartbeats and old extensions fr
  assert.equal((await fetch(`http://127.0.0.1:${b.port}/result-asset?id=${job.id}&i=0`,{method:'POST',
   headers:{'x-bridge-token':b.token,'x-bridge-browser':'chrome','Content-Type':'image/png'},body:png()})).status,409);
  assert.equal(b.pending.assets.size,0);
- assert.equal((await request('edge','/result',{id:job.id,threadId:id,segments:[{type:'text',text:'selected browser reply'}]})).status,200);
+ assert.equal((await request('edge','/result',{id:job.id,provider:'chatgpt',threadId:id,segments:[{type:'text',text:'selected browser reply'}]})).status,200);
  assert.deepEqual(await task,[{type:'text',text:'selected browser reply'}]);
 });
 
@@ -608,7 +608,7 @@ test('Gemini transport gates old workers and rejects cross-provider result callb
  await cap();const result=b.run(job);await new Promise(setImmediate);
  assert.equal(b.requestInfo().provider,'gemini');
  const payload={id:job.id,threadId:'0123456789abcdef',segments:[{type:'text',text:'Gemini response'}]};
- assert.equal((await call('/result',payload)).status,409);
+ assert.equal((await call('/result',{...payload,provider:undefined})).status,409);
  assert.equal((await call('/result',{...payload,provider:'chatgpt'})).status,409);
  assert.ok(b.pending);assert.equal((await call('/result',{...payload,provider:'gemini'})).status,200);
  assert.equal((await result)[0].text,'Gemini response');
@@ -624,13 +624,14 @@ test('Gemini reports an offline browser before missing worker capabilities',asyn
  }
 });
 
-test('explicit foreign-provider image uploads cannot contaminate ChatGPT, while legacy uploads still work',async t=>{
+test('explicit foreign-provider or missing-provider image uploads cannot contaminate ChatGPT',async t=>{
  const {b,job,call,asset}=await setup(t);await call('/state');
  const result=b.run(job).catch(err=>err);await new Promise(setImmediate);
  const response=await fetch(`http://127.0.0.1:${b.port}/result-asset?id=${job.id}&i=0`,{
   method:'POST',headers:{'x-bridge-token':b.token,'Content-Type':'image/png','x-bridge-provider':'gemini'},body:png(),
  });
  assert.equal(response.status,409);
+ assert.equal((await asset(`/result-asset?id=${job.id}&i=0`,png(),b.token,null)).status,409);
  assert.equal(b.pending.assets.size,0);
  assert.equal(fs.existsSync(path.join(job.dir,'result-0.png')),false);
  assert.equal((await asset(`/result-asset?id=${job.id}&i=0`,png())).status,200);
@@ -661,7 +662,7 @@ test('DeepSeek transport gates old workers and rejects cross-provider result cal
  await cap();const result=b.run(job);await new Promise(setImmediate);
  assert.equal(b.requestInfo().provider,'deepseek');
  const payload={id:job.id,threadId:'ca37877b-db66-4a69-a97a-337f3d15387d',segments:[{type:'text',text:'DeepSeek response'}]};
- assert.equal((await call('/result',payload)).status,409);
+ assert.equal((await call('/result',{...payload,provider:undefined})).status,409);
  assert.equal((await call('/result',{...payload,provider:'chatgpt'})).status,409);
  assert.ok(b.pending);assert.equal((await call('/result',{...payload,provider:'deepseek'})).status,200);
  assert.equal((await result)[0].text,'DeepSeek response');

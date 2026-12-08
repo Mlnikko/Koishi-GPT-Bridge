@@ -145,3 +145,24 @@ test('admin on/off and provider choices persist independently from shared messag
   restored.configure('group', { enabled: true });
   assert.equal(restored.get('group').messages[0].text, 'one');
 });
+
+test('non-mention bursts coalesce disk writes when flushDelayMs is configured and flush synchronously on close', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'group-memory-coalesce-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const config = normalizeConfig({ allowedUsers: ['*'] }, root);
+  let time = 1800000000000;
+  const memory = new GroupMemory(root, config, { now: () => time, flushDelayMs: 60000 });
+  const writes = t.mock.method(fs, 'renameSync');
+  for (let i = 0; i < 8; i++) {
+    assert.equal(memory.append('group', message('msg-' + i, time + i), { nonMention: true }), true);
+  }
+  // Leading write persists the first message immediately; subsequent rapid appends coalesce.
+  assert.equal(writes.mock.callCount(), 1);
+  assert.equal(memory.append('group', message('msg-3', time + 9), { nonMention: true }), false);
+  // Closing flushes the buffered trailing updates synchronously.
+  memory.close();
+  assert.equal(writes.mock.callCount(), 2);
+  const restored = new GroupMemory(root, config, { now: () => time });
+  assert.equal(restored.get('group').messages.length, 8);
+  assert.equal(restored.append('group', message('msg-7', time + 10)), false);
+});

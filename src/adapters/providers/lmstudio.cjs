@@ -32,10 +32,10 @@ function readJobInput(job, maxImageBytes) {
   });
 }
 
-async function runWithChatClient(client, job, { signal, timeoutMs, onProgress = () => {}, desktopPresets, maxImageBytes }) {
+async function runWithChatClient(client, job, { signal, timeoutMs, onProgress = () => {}, maxImageBytes }) {
   if (!job.sessionId || !job.model) throw fail('lmstudio_session', '本地会话或模型未设置，请先选择本地模式和模型');
   if (signal?.aborted) throw fail('cancelled', '本地模型任务已停止');
-  const preset = job.preset === undefined ? undefined : validatePresetSnapshot(job.preset, desktopPresets?.());
+  const preset = job.preset === undefined ? undefined : validatePresetSnapshot(job.preset);
   const input = readJobInput(job, maxImageBytes);
   onProgress(`本地模型 ${job.model} 正在生成回复`);
   const reply = await client.chat({
@@ -58,7 +58,7 @@ async function runWithChatClient(client, job, { signal, timeoutMs, onProgress = 
   return output;
 }
 
-function createLMStudioProvider({ getLocal, version, desktopPresets, maxImageBytes = 10 * 1024 * 1024 }) {
+function createLMStudioProvider({ getLocal, version, maxImageBytes = 10 * 1024 * 1024 }) {
   return {
     id: 'lmstudio', label: 'LM Studio', modes: ['local'],
     capabilities: { images: true, localSkills: true, presets: true },
@@ -66,9 +66,7 @@ function createLMStudioProvider({ getLocal, version, desktopPresets, maxImageByt
       if (contextOf(chat).model !== job.model) throw Error('本地会话配置已变化，任务未提交');
       const client = getLocal();
       const timeoutMs = remaining();
-      return typeof client.run === 'function'
-        ? client.run(job, { signal, timeoutMs, onProgress })
-        : runWithChatClient(client, job, { signal, timeoutMs, onProgress, desktopPresets, maxImageBytes });
+      return runWithChatClient(client, job, { signal, timeoutMs, onProgress, maxImageBytes });
     },
     resolveModel: model => getLocal().resolveModel(model),
     models: () => getLocal().models(),

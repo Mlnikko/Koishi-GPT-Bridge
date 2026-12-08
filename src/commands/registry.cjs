@@ -25,16 +25,17 @@ class CommandRegistry {
     return Boolean(this.routes.find(route => route.pattern.test(text) && (!route.accepts || route.accepts(session))));
   }
   command(definition, description) {
-    const name = definition.split(' ')[0];
+    const argStart = definition.indexOf('[');
+    const name = (argStart < 0 ? definition : definition.slice(0, argStart)).trim();
+    const suffix = argStart < 0 ? '' : ' ' + definition.slice(argStart).trim();
     if (!Object.hasOwn(COMMAND_ROLES, name)) throw Error('未声明命令权限：' + name);
     if (this.items.has(name)) throw Error('重复命令：' + name);
     return { action: handler => {
-      const metadata = COMMAND_CATALOG[name], suffix = definition.slice(name.length);
+      const metadata = COMMAND_CATALOG[name];
       const item = { name, ...metadata, definition: metadata.path + suffix, description, handler };
       this.items.set(name, item);
       const routes = [item, ...(metadata.routes || []).map(route => ({ ...item, helpDefinition: undefined,
         ...route, definition: route.path + (route.noValue ? '' : suffix) }))];
-      if (metadata.path !== name) routes.push({ ...item, path: name, hidden: true });
       for (const route of routes) {
         route.pattern = new RegExp('^' + route.path.split(' ').map(escapePattern).join('\\s+') + '(?:\\s+([\\s\\S]*))?$', 'i');
         this.routes.push(route);
@@ -127,8 +128,6 @@ class CommandRegistry {
     const segments = this.readCommand(session.elements);
     if (segments.some(segment => segment.type === 'image')) return next();
     const text = shortcut ?? (session.stripped?.content ?? submissionText(segments)).trim();
-    if (/^桥接(?:帮助|连接|日志|状态|取消|重发|新建会话|会话列表|切换会话|重命名会话|关闭会话|记录|重开会话)(?:\s|$)/.test(text))
-      return '命令已精简，请发送 /help 查看。';
     const match = /^(\/[a-z]+)(?=\s|$)/i.exec(text);
     if (!match) return next();
     const command = this.routes.find(route => route.pattern.test(text) && (!route.accepts || route.accepts(session)));

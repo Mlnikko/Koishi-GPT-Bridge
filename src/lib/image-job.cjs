@@ -1,14 +1,7 @@
 'use strict';
 const MAX_IMAGE_JOB_CHARS = 8000;
-const isImageJob = job => !!job?.imageCaption;
-const isCoserJob = job => !!(job?.imageCaption && job.messageId?.startsWith('daily-coser:'));
+const isImageJob = job => Boolean(job?.imageCaption);
+const shouldPublishImageJob = job => !isImageJob(job) || job.publishToGallery === true;
+const imageJobCaption = job => job?.imageCaption;
 
-function imageJobCaption(job) {
-  if (!isCoserJob(job)) return job.imageCaption;
-  return job.imageCaption.replace(
-    /^(?:Coser 盲盒|每日 Coser) · (.+)\n角色出处：(《.+》)(?:\nAI 生成的 Cosplay 图)?$/u,
-    '$1 · $2',
-  );
-}
-
-module.exports = { MAX_IMAGE_JOB_CHARS, isImageJob, isCoserJob, imageJobCaption };
+module.exports = { MAX_IMAGE_JOB_CHARS, isImageJob, shouldPublishImageJob, imageJobCaption };

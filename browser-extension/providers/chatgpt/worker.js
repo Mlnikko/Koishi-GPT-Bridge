@@ -17,6 +17,7 @@ async function page(tabId,op,job){
  if(results[0].result.error)throw Object.assign(Error(results[0].result.error),{probe:results[0].result.probe});
  return results[0].result;
 }
+const post=(route,body)=>api(route,{...body,provider:'chatgpt'});
 const store=storeCurrent;
 const turnWindow=createTaskFocus('ChatGPT');
 function timings(current){
@@ -95,7 +96,7 @@ async function returnReply(current){
  await restoreResourceFocus(current);
  timing.resultPostedAt=Date.now();timing.waitReason='result-post';
  await store(current,'正在将完整回复交给 Koishi');
- await api('/result',{id:current.id,threadId:reply.threadId,segments:reply.segments,probe:{...reply.probe,timing}});
+ await post('/result',{id:current.id,threadId:reply.threadId,segments:reply.segments,probe:{...reply.probe,timing}});
  await store(null,'回复已交给 Koishi 回传 QQ');
  }catch(err){
   if(err.retryable){
@@ -107,7 +108,7 @@ async function returnReply(current){
  await chrome.tabs.remove(current.tabId).catch(()=>{});
 }
 async function returnFailure(current){
- await api('/failure',{id:current.id,...current.failure});
+ await post('/failure',{id:current.id,...current.failure});
  await store(null,'任务失败：'+current.failure.message);
 }
 function validReasoningFallback(current,fallback){
@@ -258,6 +259,7 @@ async function step(remote){
    await restoreTaskFocus(current);
    // A completed/orphaned task is never resubmitted, even after service restarts.
    if(current?.tabId&&current.sentAt)await page(current.tabId,'stop',current).catch(()=>{});
+   if(current?.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
    const idleStatus='已连接本机 Koishi，等待任务';
    if(current||stored.status!==idleStatus)await store(null,idleStatus);
    else inputs.clear();
@@ -268,23 +270,29 @@ async function step(remote){
   const requestedMode=task.mode||(task.skill?'work':'chat');
   if(!['chat','work'].includes(requestedMode)||requestedMode==='chat'&&task.skill)throw Error('网页任务模式无效；本次未提交');
   if(task.cancelled && (!current || current.id!==task.id)){
-   await api('/failure',{id:task.id,message:'任务已取消，未提交网页'});return;
+   await post('/failure',{id:task.id,message:'任务已取消，未提交网页'});return;
   }
   if(!current || current.id!==task.id){
    await restoreTaskFocus(current);
    if(current?.tabId&&current.sentAt)await page(current.tabId,'stop',current).catch(()=>{});
+   if(current?.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
    const tab=await chrome.tabs.create({url:task.threadId?'https://chatgpt.com/c/'+task.threadId:'https://chatgpt.com/',active:false});
    current={...task,mode:requestedMode,tabId:tab.id,phase:'opening',openedAt:Date.now(),hasImages:!!(task.images&&task.images.length),
     sentText:task.text||'',draft:stored.draft||null,
     drafts:(stored.drafts||[]).filter(entry=>entry.threadId===(task.threadId||'')).map(entry=>entry.text),padded:false};
-   await store(current,'正在打开 ChatGPT 标签页');await api('/progress',{id:task.id,phase:'opening'});return;
+   await store(current,'正在打开 ChatGPT 标签页');await post('/progress',{id:task.id,phase:'opening'});return;
   }
   current.mode=current.mode||requestedMode;
   if(current.mode!==requestedMode)throw Error('网页任务模式已变化；本次未提交');
   if(current.phase==='failing'){await returnFailure(current);return;}
   if(task.cancelled){
    await restoreTaskFocus(current);
-   if(!current.sentAt){await api('/failure',{id:task.id,message:'任务已取消，未提交网页'});await store(null,'任务已取消');return;}
+   if(!current.sentAt){
+    await post('/failure',{id:task.id,message:'任务已取消，未提交网页'});
+    await store(null,'任务已取消');
+    if(current.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
+    return;
+   }
    const {stopped,pendingOwnership}=await page(current.tabId,'stop',current);
    if(pendingOwnership){
     current.cancelWaitAt=current.cancelWaitAt||Date.now();
@@ -296,7 +304,9 @@ async function step(remote){
     if(info.stopping&&info.submitted){await store(current,'等待网页确认停止');return;}
    }
    const message=pendingOwnership?'任务已取消，未能确认网页生成已停止':'任务已取消';
-   await api('/failure',{id:task.id,message});await store(null,message);return;
+   await post('/failure',{id:task.id,message});await store(null,message);
+   if(current.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
+   return;
   }
   if(current.phase==='returning'){await returnReply(current);return;}
   // A modal model menu may aria-hide the composer. Finish and close our menu
@@ -360,7 +370,7 @@ async function step(remote){
    }
    if(current.mode==='work'?info.needsWork:info.needsChat){
     current.modeWaitAt=current.modeWaitAt||Date.now();
-    if(Date.now()-current.modeWaitAt>30000)throw Error('当前网页会话无法确认'+(current.mode==='work'?'工作':'聊天')+'模式，请先 /new；本次未提交');
+    if(Date.now()-current.modeWaitAt>30000)throw Error('当前网页会话无法确认'+(current.mode==='work'?'工作':'聊天')+'模式，请先 /chat new；本次未提交');
     await page(current.tabId,current.mode,current);
     await store(current,'正在等待网页'+(current.mode==='work'?'工作':'聊天')+'模式准备');return;
    }
@@ -462,7 +472,10 @@ async function step(remote){
   if(current.phase==='sending'){
    current.phase='waiting';await store(current,'ChatGPT 正在生成回复');
   }
-  await saveDraft(null);
+  if(!current.draftCleared||stored.draft!=null){
+   await saveDraft(null);
+   current.draftCleared=true;
+  }
   if(!current.submittedConfirmed){
    current.submittedConfirmed=true;current.submittedUserId=info.userId||'';current.submittedUserText=info.userText;
    await store(current,'本轮消息已确认，正在等待回复');
@@ -478,9 +491,14 @@ async function step(remote){
   if(!info.pendingMedia&&!current.turnFocusAt)await restoreResourceFocus(current);
   if(!ownsReply||info.stopping)current.stableAt=Date.now();
   observeReply(current,info,{ownsReply,busy,empty,pendingImage,expired});
-  await store(current,info.stopping||busy||empty||pendingImage?'ChatGPT 正在生成回复':'正在等待网页回复结束');
-  if(info.threadId){
-   await api('/progress',{id:task.id,threadId:info.threadId,phase:'submitted',evidence:{
+  const waitStatus=info.stopping||busy||empty||pendingImage?'ChatGPT 正在生成回复':'正在等待网页回复结束';
+  const progressKey=[info.threadId||'',current.timing.waitReason,info.replyLength||0,info.images||0,!!info.stopping].join('|');
+  const progressDue=!current.progressSentAt||current.lastProgressKey!==progressKey||Date.now()-current.progressSentAt>=10000;
+  if(progressDue||stored.status!==waitStatus)await store(current,waitStatus);
+  if(info.threadId&&(progressDue||!current.threadId)){
+   current.lastProgressKey=progressKey;
+   current.progressSentAt=Date.now();
+   await post('/progress',{id:task.id,threadId:info.threadId,phase:'submitted',evidence:{
     workerVersion:chrome.runtime.getManifest?.().version||'development',userId:info.userId||'',
     requestedMode:current.mode,observedMode:info.workMode?'work':'chat',
     userText:info.userText||'',textMatched:!!info.textMatched,
@@ -526,7 +544,7 @@ async function step(remote){
   if(Date.now()-current.stableAt<3000)return;
   current.timing.waitReason='reading';current.timing.readStartedAt=Date.now();
   await store(current,'正在读取网页完整回复');
-  await api('/progress',{id:task.id,threadId:info.threadId,phase:'reading',timing:current.timing});
+  await post('/progress',{id:task.id,threadId:info.threadId,phase:'reading',timing:current.timing});
   const reply=await page(current.tabId,'read',current);
   if(reply.pending){current.stableAt=Date.now();current.timing.waitReason='resource-loading';await store(current,'正在等待回复文件加载');return;}
   current.timing.readFinishedAt=Date.now();

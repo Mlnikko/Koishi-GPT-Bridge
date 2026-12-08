@@ -1,8 +1,6 @@
 'use strict';
-const { normalizeWebProvider } = require('./web-providers.cjs');
-const { presetSelectionName } = require('./presets.cjs');
-const os = require('node:os');
 const path = require('node:path');
+const { normalizeWebProvider } = require('./web-providers.cjs');
 
 // Validate the whole configuration before opening files, sockets or timers.
 function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
@@ -16,7 +14,7 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
       throw Error(`${key} 必须是 ${min}–${max} 范围内的整数`);
     return value;
   };
-  for (const key of ['groupChat', 'groupChatShared', 'commandPermissions', 'notifyProgress', 'autoLaunchBrowser']) {
+  for (const key of ['groupChat', 'groupChatShared', 'commandPermissions', 'notifyProgress', 'helpBanner', 'autoLaunchBrowser']) {
     if (config[key] != null && typeof config[key] !== 'boolean') throw Error(`${key} 必须是布尔值`);
   }
   if (config.dataDir != null && (typeof config.dataDir !== 'string' || !config.dataDir.trim() || /\x00/.test(config.dataDir)))
@@ -43,21 +41,6 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
   const browserFallbacks = fallbacks.map(value => browserTarget(value, '后备浏览器', null));
   if (browserFallbacks.some(target => target.browserType === primaryBrowser.browserType))
     throw Error('后备浏览器不能与首选浏览器重复');
-  let lmStudioUrl;
-  try { lmStudioUrl = new URL(config.lmStudioBaseUrl ?? 'http://127.0.0.1:1234/v1'); }
-  catch { throw Error('lmStudioBaseUrl 必须是本机 LM Studio 的 HTTP 地址'); }
-  if (lmStudioUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(lmStudioUrl.hostname)
-    || lmStudioUrl.username || lmStudioUrl.password || lmStudioUrl.search || lmStudioUrl.hash
-    || lmStudioUrl.pathname.replace(/\/$/, '') !== '/v1')
-    throw Error('lmStudioBaseUrl 必须使用本机回环地址和 /v1 路径，例如 http://127.0.0.1:1234/v1');
-  for (const key of ['lmStudioModel', 'lmStudioApiKey', 'lmStudioDefaultPreset']) {
-    if (config[key] != null && (typeof config[key] !== 'string' || /[\r\n]/.test(config[key])))
-      throw Error(`${key} 必须是单行字符串`);
-  }
-  if (config.lmStudioPresetsDir != null && (typeof config.lmStudioPresetsDir !== 'string' || /[\x00\r\n]/.test(config.lmStudioPresetsDir)))
-    throw Error('lmStudioPresetsDir 必须是单行路径');
-  const presetsDir = config.lmStudioPresetsDir?.trim();
-  const defaultPreset = config.lmStudioDefaultPreset?.trim();
   const maxInputImages = integer('maxInputImages', 2, 1, 10);
   const maxInputBytes = integer('maxInputBytes', 10 * 1024 * 1024);
   const sendTimeoutMs = integer('sendTimeoutMs', 20000, 1, 2147483647);
@@ -77,6 +60,7 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
     allowedUsers: [...new Set(config.allowedUsers.map(user => user.trim()))],
     groupChatShared: config.groupChatShared ?? false,
     notifyProgress: config.notifyProgress ?? false,
+    helpBanner: config.helpBanner ?? true,
     commandPermissions: config.commandPermissions ?? true,
     adminUsers: ids('adminUsers'),
     groupFriendGroups: ids('groupFriendGroups'),
@@ -96,18 +80,6 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
     browserFallbacks,
     browserLaunchTimeoutMs: integer('browserLaunchTimeoutMs', 30000, 1000, 60000),
     webBridgePort: integer('webBridgePort', 5141, 0, 65535),
-    lmStudioBaseUrl: lmStudioUrl.href.replace(/\/$/, ''),
-    lmStudioModel: config.lmStudioModel?.trim() || '',
-    lmStudioApiKey: config.lmStudioApiKey?.trim() || '',
-    lmStudioDefaultPreset: defaultPreset ? presetSelectionName(defaultPreset) : undefined,
-    lmStudioPresetsDir: presetsDir
-      ? /^~[\\/]/.test(presetsDir) ? path.resolve(os.homedir(), presetsDir.slice(2)) : path.resolve(baseDir, presetsDir)
-      : undefined,
-    lmStudioMaxTokens: integer('lmStudioMaxTokens', 2048, 1, 32768),
-    lmStudioHistoryTurns: integer('lmStudioHistoryTurns', 20, 1, 100),
-    lmStudioHistoryChars: integer('lmStudioHistoryChars', 12000, 1500, 256000),
-    lmStudioHistoryImages: integer('lmStudioHistoryImages', Math.max(4, maxInputImages), maxInputImages, 100),
-    lmStudioHistoryImageBytes: integer('lmStudioHistoryImageBytes', Math.max(20 * 1024 * 1024, maxInputBytes * maxInputImages), maxInputBytes * maxInputImages),
     maxTextChars: integer('maxTextChars', 1500, 16),
     maxReplyChars: integer('maxReplyChars', 6000),
     maxInputImages,

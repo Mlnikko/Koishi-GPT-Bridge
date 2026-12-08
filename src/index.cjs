@@ -6,7 +6,6 @@ const { DATA_NAME, resolveDataDir } = require('./core/data-paths.cjs');
 const { Conversations } = require('./core/conversations.cjs');
 const { Preferences } = require('./core/preferences.cjs');
 const { Presets } = require('./core/presets.cjs');
-const { createDesktopPresets } = require('./core/desktop-presets.cjs');
 const { Skills } = require('./core/skills.cjs');
 const { WebBridge } = require('./adapters/transports/web-bridge.cjs');
 const { createBot } = require('./app/bot.cjs');
@@ -32,7 +31,7 @@ const { publishGeneratedImages } = require('./app/generated-images.cjs');
 const { createCommands } = require('./commands/index.cjs');
 const { version } = require('../package.json');
 
-exports.name = 'codex-image-local';
+exports.name = 'chatgpt-bridge';
 exports.Config = Config;
 exports.inject = { optional: ['console', 'lmstudio'] };
 exports.apply = (ctx, rawConfig) => {
@@ -41,31 +40,34 @@ exports.apply = (ctx, rawConfig) => {
   const storage = resolveDataDir({ dataDir: rawConfig.dataDir, baseDir });
   config.dataDir = storage.dataDir;
   const root = config.dataDir;
+  const localConfig = () => ctx.lmstudio?.config || {};
   const chats = new Conversations(path.join(root, 'conversations.json'), {
-    defaultWebProvider: config.defaultWebProvider, defaultLocalPreset: config.lmStudioDefaultPreset,
+    defaultWebProvider: config.defaultWebProvider,
+    defaultLocalPreset: () => localConfig().defaultPreset || undefined,
   });
-  const desktop = createDesktopPresets();
-  const presets = new Presets(path.join(root, 'presets'), config.lmStudioPresetsDir, () => ctx.lmstudio && (ctx.lmstudio.desktopPresets || desktop));
+  const presets = new Presets(path.join(root, 'presets'), () => ctx.lmstudio?.presets);
   const skills = new Skills(config.skillsDir || path.join(root, 'skills'),
     config.skillsDir ? undefined : path.join(__dirname, '..', 'examples', 'skills'));
   const preferences = new Preferences(path.join(root, 'preferences.json'), config.notifyProgress);
   const web = new WebBridge({ root, port: config.webBridgePort, timeoutMs: config.replyTimeoutMs, pluginVersion: version });
   registerOnboarding(ctx, { web, version, baseDir });
+  let localService;
+  let localClient;
   function getLocal() {
     if (!ctx.lmstudio) throw Error('本地模型需要安装并启用 koishi-plugin-lmstudio。');
-    // Published koishi-plugin-lmstudio@0.1.1+ exposes chat() (persisting under <root>/history)
-    // without desktopPresets, whereas legacy fixtures expose run() (under <root>/lmstudio).
-    const chatOnly = typeof ctx.lmstudio.chat === 'function' && !ctx.lmstudio.desktopPresets;
-    return ctx.lmstudio.createClient({ root: chatOnly ? path.join(root, 'lmstudio') : root,
-      baseUrl: config.lmStudioBaseUrl, apiKey: config.lmStudioApiKey,
-      model: config.lmStudioModel, maxTokens: config.lmStudioMaxTokens, historyTurns: config.lmStudioHistoryTurns,
-      historyChars: config.lmStudioHistoryChars, historyImages: config.lmStudioHistoryImages,
-      historyImageBytes: config.lmStudioHistoryImageBytes, maxImageBytes: config.maxInputBytes, timeoutMs: config.replyTimeoutMs });
+    if (ctx.lmstudio !== localService) {
+      localService = ctx.lmstudio;
+      localClient = ctx.lmstudio.createClient({
+        root: path.join(root, 'lmstudio'),
+        maxImageBytes: config.maxInputBytes,
+        timeoutMs: config.replyTimeoutMs,
+      });
+    }
+    return localClient;
   }
   const logger = Object.fromEntries(['info', 'warn'].map(level => [level, message => {
-    try { ctx.logger('codex-image-local')[level](message); } catch {}
+    try { ctx.logger('chatgpt-bridge')[level](message); } catch {}
   }]));
-  if (storage.legacy) logger.warn('沿用旧版数据目录：' + root + '。迁移前请停止实例并完整复制数据，再显式配置 dataDir。');
   const targets = [{ browserType: config.browserType, browserProfileDirectory: config.browserProfileDirectory,
     browserExecutablePath: config.browserExecutablePath }, ...config.browserFallbacks];
   if (config.autoLaunchBrowser && targets.length > 1) web.selectBrowser(config.browserType);
@@ -80,10 +82,11 @@ exports.apply = (ctx, rawConfig) => {
   const providers = new Providers([
     ...Object.keys(WEB_PROVIDERS).map(id => createWebProvider(id, { web, chats,
       ensureBrowser: options => browser.ensureConnected(options) })),
-    createLMStudioProvider({ getLocal, version, desktopPresets: () => presets.desktop?.(), maxImageBytes: config.maxInputBytes }),
+    createLMStudioProvider({ getLocal, version, maxImageBytes: config.maxInputBytes }),
   ], { onClose: () => { browser.close(); web.close(); } });
-  const groupMemory = new GroupMemory(path.join(root, 'group-memory'), config);
+  const groupMemory = new GroupMemory(path.join(root, 'group-memory'), config, { flushDelayMs: 1500 });
   const groupFriend = new GroupFriend(config, { memory: groupMemory, platforms, logger,
+    localHistoryChars: () => localConfig().historyChars || 12000,
     async submit(session, request, text, provider) {
       if (provider !== 'lmstudio' && request.trigger === 'mention') {
         const reply = await natural.handle(session, provider, () => groupFriend.current(request));
@@ -92,6 +95,7 @@ exports.apply = (ctx, rawConfig) => {
       return bot.forwardGroup(session, request, text, provider);
     }, cancel: key => bot.cancelGroup(key) });
   const bot = createBot(config, { chats, presets, skills, preferences, providers, platforms, logger, groupFriend,
+    localConfig,
     onGeneratedImages: (job, session) => publishGeneratedImages(ctx, job, session) });
   const commands = createCommands({ bot, chats, skills, presets, config, readCommand: toSegments,
     sendMenu: (session, menu) => platforms.forSession(session).sendHelpMenu?.(session, menu),
@@ -99,10 +103,10 @@ exports.apply = (ctx, rawConfig) => {
   const natural = new NaturalCommands({ commands, qq, providers, config });
   async function forwardChat(session) {
     const chat = bot.currentChat(session);
-    if (modeOf(chat) === 'chat') {
+    if (modeOf(chat) === 'chat' && (!chat || !bot.busy(chat))) {
       const provider = chat ? providerOf(chat) : config.defaultWebProvider;
       const current = () => bot.currentChat(session) === chat && modeOf(chat) === 'chat'
-        && (!chat || providerOf(chat) === provider) && authorized(session);
+        && (!chat || (!bot.busy(chat) && providerOf(chat) === provider)) && authorized(session);
       const reply = await natural.handle(session, provider, current, providerContextOf(chat, 'chat', provider));
       if (reply != null) return reply;
     }
@@ -126,14 +130,8 @@ exports.apply = (ctx, rawConfig) => {
   const messageText = session => (session.stripped?.content ?? submissionText(toSegments(session.elements))).trim();
   const externalCommand = (session, text = messageText(session)) =>
     !commands.owns(session, text) && isRegisteredKoishiCommand(ctx, session, text);
-  const standaloneLocal = session => !ctx.lmstudio && /^\/lm(?:[.\s]|$)/i.test(messageText(session));
   scope.middleware((session, next) => {
     if (externalCommand(session)) return next();
-    if (standaloneLocal(session)) {
-      const info = qq.groupMessageInfo(session);
-      if (info.isBot || (!session.isDirect && !info.mentioned)) return next();
-      return '请安装并启用 koishi-plugin-lmstudio。';
-    }
     const shortcut = qq.isBareGroupMention(session) ? '/help' : undefined;
     const dispatch = fallback => commands.dispatch(session, fallback, shortcut);
     return groupFriend.accepts(session)
@@ -141,7 +139,7 @@ exports.apply = (ctx, rawConfig) => {
       : dispatch(next);
   }, true);
   scope.middleware((session, next) =>
-    externalCommand(session) || standaloneLocal(session) || groupFriend.accepts(session)
+    externalCommand(session) || groupFriend.accepts(session)
       ? next()
       : next(() => forwardChat(session)));
   if (config.retentionDays > 0) {
@@ -157,5 +155,5 @@ exports.apply = (ctx, rawConfig) => {
     ctx.setInterval(() => studio.tick(), 5000);
     void studio.tick();
   }
-  ctx.on('dispose', () => { natural.close(); studio.close(); bot.close(); });
+  ctx.on('dispose', () => { natural.close(); studio.close(); groupMemory.close(); bot.close(); });
 };

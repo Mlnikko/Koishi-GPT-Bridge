@@ -19,7 +19,7 @@ function webSettingsPageStep(op, job) {
    if(!['on','off'].includes(job.reasoningEffort))throw Error('DeepSeek 推理程度参数无效；本次未提交');
    const editors=all('textarea').filter(visible);
    if(editors.length!==1)throw Error('DeepSeek 输入框未就绪，无法切换推理程度');
-   const composer=editors[0].closest('[class~="_77cefa5"]')||editors[0].parentElement?.parentElement?.parentElement;
+   const composer=editors[0].closest('[class~="_77cefa5"],form,[role="region"]')||editors[0].parentElement?.parentElement?.parentElement;
    if(!composer)throw Error('DeepSeek 输入区域未就绪');
    const controls=all('[aria-pressed]',composer).filter(e=>visible(e)&&/^(深度思考(?:\s*\([^)]*\))?|DeepThink(?:\s*\([^)]*\))?)$/i.test(text(e)));
    if(controls.length!==1||disabled(controls[0]))throw Error('无法定位可用的 DeepSeek 深度思考开关；本次未提交');

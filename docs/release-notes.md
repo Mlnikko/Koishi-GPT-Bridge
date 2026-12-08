@@ -2,6 +2,29 @@
 
 安装与升级统一见[安装说明](installation.md)，历史条目中的按钮、命令和验收结果以对应版本为准。
 
+## 0.7.1 · 2026-12-08
+
+全面清理历史包袱、收紧跨插件模块边界，并加固 SSRF、内存、性能与浏览器扩展稳定性。
+
+### 模块解耦与架构清理
+- **完全委托 `ctx.lmstudio` 配置与桌面预设**：移除主桥中 10 个重复的 `lmStudio*` 配置项及内置 `desktop-presets.cjs`，本地模式直接复用 `koishi-plugin-lmstudio`（`0.1.2+`）暴露的只读 `ctx.lmstudio.config` 与 `ctx.lmstudio.presets`，并按服务实例缓存客户端。
+- **外部命令路由支持全前缀**：扩展 Koishi 外部指令识别至空前缀及自定义前缀，移除主桥对 `/lm` 的硬编码特判，与 `koishi-plugin-danbooru`、`koishi-plugin-lmstudio` 等插件零耦合共存。[运行机制](runtime.md)
+- **收敛主命令与存储格式**：统一插件导出名与默认数据目录为 `chatgpt-bridge`，移除 `/backend` 及旧单字别名、移除 v1 会话迁移与 `.bak` 备份逻辑，新增 `index.d.ts` 类型声明。
+- **画廊发布契约解耦**：主桥不再硬编码特定子插件前缀或文案，改由外部生图插件在 `submitImage()` 中显式传入 `publishToGallery: true`。
+
+### 安全、性能与稳定性加固
+- **网络与媒体安全**：收紧 IPv6 SSRF 校验（拦截短前缀与特殊用途段及 Zone ID）、修正图片体积单位显示、新增非 base64 `data:` 预检与响应体释放；所有网页回调与资产上传强制校验显式 `provider`，关闭服务时主动释放空闲/活跃连接。
+- **高频路径与资源优化**：`Conversations.commit()` 改为 O(1) 增量索引；群友记忆增加 O(1) `seenIds` 去重与非 `@` 消息写盘合并；会话忙碌时跳过自然语言分类器；新增 `helpBanner` 开关（默认 `true`）与拉图失败负缓存。
+- **浏览器扩展优化**：状态写入与 `/progress` 上报去重节流；任务取消/孤儿/切换时主动关闭专用标签页；ChatGPT 提交前阶段跳过全量回复序列化、生成中延后 SVG 光栅化并修复空 `userId` 判断；DeepSeek 补充语义选择器兜底。
+- **子插件升级**：`group-gallery`（`0.1.1`）支持活跃刷新期间二次入队续传并对永久 4xx 拒绝自动隔离，默认数据目录同步为 `data/chatgpt-bridge`；`qq-image-draw`（`0.5.1`）为 Wiki 名录增加 10 MiB 流式读取上限与非 2xx 响应体取消。
+
+### 升级步骤
+
+1. 等待在途任务结束，将主桥更新至 0.7.1 并重启 Koishi；本地模式需同步将 `koishi-plugin-lmstudio` 更新至 `0.1.2+` 并在 `lmstudio` 插件中配置 `baseUrl`、`model`、`apiKey`、`presetsDir` 等参数。
+2. 从「浏览器扩展安装与连接」重新获取 0.7.1 配对 ZIP，覆盖原扩展文件夹并在 Chrome / Edge 中重新加载（启用后备浏览器时两端都需更新）。
+3. 原数据目录位于 `data/codex-image-local` 的实例可在 `dataDir` 中显式指定该路径，或停机后整体迁移至 `data/chatgpt-bridge`。[数据目录与迁移](installation.md#数据目录与迁移)
+4. 如使用本地子插件 `group-gallery` / `qq-image-draw`，运行 `npm run pack:plugins` 重新安装 `0.1.1` / `0.5.1`。
+
 ## 0.7.0 · 2026-12-08
 
 主桥进一步模块化与解耦：本地模型推理与 Danbooru 抽图拆分为独立插件，同时解耦 Koishi 外部斜杠命令路由，使主桥可与任意独立 Koishi 插件无缝共存。

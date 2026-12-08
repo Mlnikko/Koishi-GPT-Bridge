@@ -11,9 +11,13 @@ const speakerId = id => hash(String(id)).slice(0, 10);
 const clip = (text, max) => String(text || '').slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 
 class GroupMemory {
-  constructor(root, config, { now = Date.now } = {}) {
-    Object.assign(this, { root, config, now });
+  constructor(root, config, { now = Date.now, flushDelayMs = 0 } = {}) {
+    Object.assign(this, { root, config, now, flushDelayMs });
     this.cache = new Map();
+    this.seenIds = new Map();
+    this.dirty = new Set();
+    this.lastFlushed = new Map();
+    this.flushTimer = undefined;
   }
   file(key) { return path.join(this.root, hash(key) + '.json'); }
   get(key) {
@@ -28,6 +32,7 @@ class GroupMemory {
         || (value.provider && !['chatgpt', 'gemini', 'deepseek', 'lmstudio'].includes(value.provider)))
         throw Error('群记忆文件格式无效，请检查数据文件');
       this.cache.set(key, value);
+      this.seenIds.set(key, new Set(value.seen.map(entry => entry.id)));
     }
     return this.cache.get(key);
   }
@@ -43,14 +48,59 @@ class GroupMemory {
     value.randomAt = value.randomAt.filter(time => time > this.now() - 3600000);
     return before !== value.messages.length + value.seen.length + value.randomAt.length;
   }
-  update(key, mutate, eventId, management = false) {
-    const value = structuredClone(this.get(key));
+  flush(targetKey) {
+    if (targetKey !== undefined) {
+      if (!this.dirty.has(targetKey)) return;
+      const value = this.cache.get(targetKey);
+      if (value) {
+        writeJson(this.file(targetKey), value);
+        this.lastFlushed.set(targetKey, this.now());
+      }
+      this.dirty.delete(targetKey);
+      if (!this.dirty.size && this.flushTimer) {
+        clearTimeout(this.flushTimer);
+        this.flushTimer = undefined;
+      }
+      return;
+    }
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = undefined;
+    }
+    for (const key of [...this.dirty]) {
+      const value = this.cache.get(key);
+      if (value) {
+        writeJson(this.file(key), value);
+        this.lastFlushed.set(key, this.now());
+      }
+      this.dirty.delete(key);
+    }
+  }
+  scheduleFlush(key) {
+    this.dirty.add(key);
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = undefined;
+      try { this.flush(); } catch {}
+    }, this.flushDelayMs);
+    this.flushTimer.unref?.();
+  }
+  close() {
+    this.flush();
+  }
+  update(key, mutate, eventId, management = false, { defer = false } = {}) {
+    const current = this.get(key);
+    const seen = this.seenIds.get(key);
+    const now = this.now();
+    const withinCoalesce = defer && this.flushDelayMs > 0
+      && this.lastFlushed.has(key) && now - this.lastFlushed.get(key) < this.flushDelayMs;
+    const value = withinCoalesce ? current : structuredClone(current);
     const trimmed = this.trim(value);
     // Commit the QQ event ID together with its effects, including admin changes.
     let result = false;
-    if (eventId === undefined || !value.seen.some(m => m.id === eventId)) {
+    if (eventId === undefined || !seen.has(eventId)) {
       if (eventId !== undefined) {
-        const record = { id: eventId, time: this.now() };
+        const record = { id: eventId, time: now };
         if (management) record.management = true;
         value.seen.push(record);
       }
@@ -60,8 +110,19 @@ class GroupMemory {
     // A mutator returning false made no changes. Duplicates and idle pruning
     // must not rewrite the same snapshot, but expired records still get saved.
     if (result === false && !trimmed && !trimmedAfter) return result;
+    if (withinCoalesce) {
+      this.cache.set(key, value);
+      if (trimmed || trimmedAfter) this.seenIds.set(key, new Set(value.seen.map(entry => entry.id)));
+      else if (eventId !== undefined) seen.add(eventId);
+      this.scheduleFlush(key);
+      return result;
+    }
     writeJson(this.file(key), value);
+    this.lastFlushed.set(key, now);
+    this.dirty.delete(key);
     this.cache.set(key, value);
+    if (trimmed || trimmedAfter) this.seenIds.set(key, new Set(value.seen.map(entry => entry.id)));
+    else if (eventId !== undefined) seen.add(eventId);
     return result;
   }
   append(key, message, { nonMention = false } = {}) {
@@ -69,7 +130,7 @@ class GroupMemory {
       value.messages.push({ ...message, text: clip(message.text, this.config.maxTextChars) });
       if (nonMention) value.lastNonMentionAt = this.now();
       return true;
-    }, message.id);
+    }, message.id, false, { defer: nonMention });
   }
   clear(key, eventId) {
     // Keep deduplication and rate limits across a change of epoch.

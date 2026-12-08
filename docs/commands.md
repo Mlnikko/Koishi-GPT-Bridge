@@ -60,7 +60,7 @@
 
 开发/管理账号可以用 `/preset create 名称` 或 `/preset edit 名称`，然后换行填写完整正文。用 `/preset delete 名称` 删除公共预设。普通用户可以浏览和使用预设。技能文件由部署方在本机维护。
 
-配置 `lmStudioPresetsDir` 并启用可选 `lmstudio` 插件后，`/preset list` 也会列出 LM Studio 预设。用 `/preset lmstudio/名称` 选择，用 `/preset show lmstudio/名称` 查看系统提示词和可应用的推理参数。桌面预设在 LM Studio 中维护。[配置与参数说明](user-guide.md#使用-lm-studio-桌面预设)
+启用可选 `lmstudio` 插件并在其中配置 `presetsDir` 后，`/preset list` 也会列出 LM Studio 桌面预设。用 `/preset lmstudio/名称` 选择，用 `/preset show lmstudio/名称` 查看系统提示词和可应用的推理参数。桌面预设在 LM Studio 中维护。[配置与参数说明](user-guide.md#使用-lm-studio-桌面预设)
 
 ## 管理与群友
 
@@ -73,24 +73,3 @@
 
 管理账号由 `adminUsers` 配置，分级由 `commandPermissions` 控制，具体见[命令权限表](command-permissions.md)。
 群友模式有独立的群权限：普通成员用 `/groupfriend` 查看状态，群主、群管理员、配置的群友管理员或开发/管理账号可用 on/off/clear/provider 管理本群。详见[群友模式](group-friend.md)。
-
-## 旧命令兼容
-
-旧写法继续可用，帮助和操作提示统一使用新写法。新旧入口调用相同的处理逻辑与权限检查。
-
-| 旧写法 | 推荐写法 |
-| --- | --- |
-| `/new [名称]` | `/chat new [名称]` |
-| `/chat 编号` | `/chat use 编号` |
-| `/rename 名称` | `/chat rename 名称` |
-| `/close [编号]` | `/chat close [编号]` |
-| `/status [编号]` | `/task [编号]` |
-| `/stop [编号]` | `/task stop [编号]` |
-| `/retry [编号]` | `/task retry [编号]` |
-| `/logs [on或off]` | `/notify [on或off]` |
-| `/provider [后台]` | `/admin provider [后台]` |
-| `/model [编号]` | `/admin model [编号]` |
-| `/reasoning [程度]` | `/admin reasoning [程度]` |
-| `/webmodel [名称]` | `/admin webmodel [名称]` |
-
-`/backend` 继续兼容并保留管理权限，日常切换模式用 `/mode`。`/chat list`、`/task status [编号]` 也可使用，帮助中不重复展示。

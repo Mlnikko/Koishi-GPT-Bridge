@@ -4,9 +4,9 @@
 网页模式复用已登录账号，无需模型 API Key，能力与额度以账号为准。DeepSeek 不提供生图、改图或原生技能；相关文字请求仍会照常提交并回传答复。
 
 包名 `koishi-plugin-chatgpt-bridge`，市场搜索名与配置键 `chatgpt-bridge`。项目原名 ChatGPT Bridge，更名不影响已有数据和配对。
-当前发布版本为 **0.7.0**。版本差异见[更新记录](docs/release-notes.md)。
+当前发布版本为 **0.7.1**。版本差异见[更新记录](docs/release-notes.md)。
 
-[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.7.0/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.7.0/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.7.0)
+[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.7.1/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.7.1/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.7.1)
 
 ## 快速安装
 
@@ -25,7 +25,7 @@
 
 ## 可选插件
 
-| Koishi 配置键 | 单独启用 | 搭配 0.7.0 主桥 |
+| Koishi 配置键 | 单独启用 | 搭配 0.7.1 主桥 |
 | --- | --- | --- |
 | `lmstudio` | 使用 `/lm` 与本机模型对话或问图 | 为 `/mode 本地` 和本地群友模式提供推理服务 |
 | `group-gallery` | 连接现有画廊服务，续传本机积压的图片 | 收到指定 QQ 群的 ChatGPT 生成图后自动入队上传 |
@@ -63,7 +63,7 @@
 | `/admin` | 管理账号的网页后台、具体模型与推理设置 |
 | `/groupfriend` | 已配置群的群友状态与管理 |
 
-完整参数与旧命令映射见[命令速查](docs/commands.md)。命令默认分级，公共资源维护和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。外部或可选图片插件也可通过 `chatgptBridge` 注册额外命令、菜单按钮与聊天模式自然语言操作。
+完整参数见[命令速查](docs/commands.md)。命令默认分级，公共资源维护和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。外部或可选图片插件也可通过 `chatgptBridge` 注册额外命令、菜单按钮与聊天模式自然语言操作。
 
 ## 配置与数据
 
@@ -71,7 +71,8 @@
 - `groupChat`：默认关闭，开启后群成员可 @ 调用；`groupChatShared` 默认 `false`，开启后同群共享话题与设置。
 - `groupFriendGroups`：默认空数组，按群启用共享文本记忆和随机接话，独立于普通群聊开关；需要 QQ 全量群消息接入，见[群友模式](docs/group-friend.md)。
 - `defaultWebProvider`：新话题默认网页后台，默认 `chatgpt`，可选 `gemini`、`deepseek`；已有话题由管理员用 `/admin provider` 切换。
-- `dataDir`：默认 `<实例>/data/codex-image-local`；`webBridgePort` 默认 `5141`，向导自动配对实际端口。
+- `dataDir`：默认 `<实例>/data/chatgpt-bridge`；`webBridgePort` 默认 `5141`，向导自动配对实际端口。
+- `helpBanner`：默认 `true`，控制 QQ `/help` 菜单是否拉取并附带顶部横幅图片；设为 `false` 可跳过外网拉图以加快菜单响应。
 
 普通输入默认最多 1500 字、2 张图片、每图 10 MB。消息按所选后台提交，会话、任务及图片保存在部署电脑的数据目录。
 更多配置见 [koishi.example.yml](koishi.example.yml)。

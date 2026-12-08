@@ -34,7 +34,7 @@ test('real Koishi sessions collect unmentioned group text without swallowing oth
     });
   };
   await send('one', '无人 @ 的共同背景');
-  await send('two', '/new 不应该执行');
+  await send('two', '/chat new 不应该执行');
   const memories = () => fs.readdirSync(path.join(root, 'group-memory')).map(name => JSON.parse(fs.readFileSync(path.join(root, 'group-memory', name))));
   assert.match(memories()[0].messages[0].text, /共同背景/);
   assert.deepEqual(observed, ['one', 'two']);

@@ -57,6 +57,31 @@ test('QQ help stops downloading an oversized banner and still sends the keyboard
   assert.equal(message.keyboard.content.rows[0].buttons[0].id, buttonId);
 });
 
+test('QQ help banner respects helpBanner: false and caches fetch failures to avoid repeated stalls', async t => {
+  let fetches = 0, cancelled = false, message;
+  t.mock.method(globalThis, 'fetch', async () => {
+    fetches++;
+    return { ok: false, status: 503, body: { cancel: async () => { cancelled = true; } } };
+  });
+  const bot = {
+    http: { get: async () => ({}), post: assert.fail },
+    internal: { sendMessage: async (_, body) => { message = body; return { id: 'sent' }; } },
+  };
+  const session = { channelId: 'group', messageId: 'incoming', timestamp: Date.now(), bot };
+  const disabled = createQQPlatform({ allowedUsers: ['*'], helpBanner: false });
+  assert.equal(await disabled.sendHelpMenu(session, menu), true);
+  assert.equal(fetches, 0);
+  assert.doesNotMatch(message.markdown.content, /!\[/);
+
+  const enabled = createQQPlatform({ allowedUsers: ['*'], helpBanner: true });
+  assert.equal(await enabled.sendHelpMenu(session, menu), true);
+  assert.equal(fetches, 1);
+  assert.equal(cancelled, true);
+  // Second call within negative-cache cooldown must not refetch Bing.
+  assert.equal(await enabled.sendHelpMenu(session, menu), true);
+  assert.equal(fetches, 1);
+});
+
 function interaction() {
   const events = [];
   const session = {

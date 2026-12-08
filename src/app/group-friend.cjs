@@ -4,8 +4,8 @@ const { textMessage, safeReason } = require('../lib/feedback.cjs');
 const { CommandPermissions } = require('../core/command-permissions.cjs');
 
 class GroupFriend {
-  constructor(config, { memory, platforms, submit, cancel = () => {}, logger, now = Date.now, random = Math.random }) {
-    Object.assign(this, { config, memory, platforms, submit, cancel, logger, now, random });
+  constructor(config, { memory, platforms, submit, cancel = () => {}, logger, now = Date.now, random = Math.random, localHistoryChars = () => 12000 }) {
+    Object.assign(this, { config, memory, platforms, submit, cancel, logger, now, random, localHistoryChars });
     this.groups = new Set(config.groupFriendGroups);
     this.permissions = new CommandPermissions(config);
     this.active = new Map();
@@ -93,7 +93,9 @@ class GroupFriend {
       this.active.set(key, request);
       try {
         if (trigger === 'random') this.memory.reserveRandom(key);
-        const budget = provider === 'lmstudio' ? Math.min(this.config.groupFriendContextChars, this.config.lmStudioHistoryChars) : this.config.groupFriendContextChars;
+        const budget = provider === 'lmstudio'
+          ? Math.min(this.config.groupFriendContextChars, this.localHistoryChars() || 12000)
+          : this.config.groupFriendContextChars;
         const result = await this.submit(session, request, this.memory.snapshot(key, trigger, budget), provider);
         if (!result?.accepted) {
           this.finished(request);

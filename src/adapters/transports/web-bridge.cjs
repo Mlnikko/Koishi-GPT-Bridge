@@ -27,11 +27,10 @@ const PHASES = {
 };
 
 const siteOf = job => webProvider(job?.provider || 'chatgpt');
-// Legacy ChatGPT workers omit provider IDs. An explicit ID must always match,
-// including binary assets, so one backend cannot supply another's images.
+// Every worker callback and asset upload must declare the job's exact provider,
+// so one backend cannot supply another's progress, results, or binary assets.
 function matchesProvider(job, declared) {
-  const expected = siteOf(job).id;
-  return declared === expected || (expected === 'chatgpt' && declared == null);
+  return declared === siteOf(job).id;
 }
 
 function error(code, message) { return Object.assign(new Error(message), { code }); }
@@ -385,6 +384,6 @@ class WebBridge {
       else onProgress('等待 '+site.label+' 网页接收任务');
     });
   }
-  close(){this.closed=true;this.pending?.finish(error('interrupted','网页连接器已关闭，任务未自动重试'));this.server.close();}
+  close(){this.closed=true;this.pending?.finish(error('interrupted','网页连接器已关闭，任务未自动重试'));this.server.closeIdleConnections?.();this.server.closeAllConnections?.();this.server.close();}
 }
 module.exports={WebBridge,webFailure,PROTOCOL_VERSION};

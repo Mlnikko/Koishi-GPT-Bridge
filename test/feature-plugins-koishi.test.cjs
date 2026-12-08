@@ -103,14 +103,14 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   await until(() => fs.existsSync(portFile), 'bridge did not open its test port');
   const port = fs.readFileSync(portFile, 'utf8').trim();
   const token = fs.readFileSync(path.join(storage, 'web-bridge-token'), 'utf8').trim();
-  const web = (route, init) => fetchLocal('http://127.0.0.1:' + port + route, { headers: { 'x-bridge-token': token }, ...init });
+  const web = (route, init) => fetchLocal('http://127.0.0.1:' + port + route, { ...init, headers: { 'x-bridge-token': token, ...init?.headers } });
   const readJob = jobId => JSON.parse(fs.readFileSync(path.join(storage, 'jobs', jobId, 'job.json')));
   async function returnImage() {
     const job = await until(async () => {
       return (await (await web('/state')).json()).job;
     }, 'image job did not reach the bridge');
-    assert.equal((await web('/result-asset?id=' + job.id + '&i=0', { method: 'POST', body: bytes })).status, 200);
-    const body = JSON.stringify({ id: job.id, threadId: '11111111-2222-3333-4444-555555555555', segments: [{ type: 'image', asset: 0 }] });
+    assert.equal((await web('/result-asset?id=' + job.id + '&i=0', { method: 'POST', headers: { 'x-bridge-provider': 'chatgpt' }, body: bytes })).status, 200);
+    const body = JSON.stringify({ id: job.id, provider: 'chatgpt', threadId: '11111111-2222-3333-4444-555555555555', segments: [{ type: 'image', asset: 0 }] });
     assert.equal((await web('/result', { method: 'POST', body })).status, 200);
     await until(() => readJob(job.id).delivery === 'sent', 'QQ did not receive the image');
     return job;
@@ -164,6 +164,6 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   const sentBefore = texts.length;
   await send('alice', '/coser');
   assert.equal(texts.length, sentBefore);
-  assert.equal(fs.existsSync(path.join(root, 'data', 'codex-image-local')), false);
+  assert.equal(fs.existsSync(path.join(root, 'data', 'chatgpt-bridge')), false);
   await draw.dispose();
 });

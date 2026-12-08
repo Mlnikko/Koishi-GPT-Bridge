@@ -14,15 +14,21 @@ if(!configurationError){
  if(!match || Number(match[1])<1 || Number(match[1])>65535 || typeof bridgeConfig?.token!=='string' || !bridgeConfig.token.trim())
   configurationError='config.js 的本机地址或令牌无效。请在 Koishi 控制台打开“浏览器扩展安装与连接”，重新下载配对扩展 ZIP，解压后重新加载扩展。';
 }
-let ticking=false;
+let ticking=false,lastStatus;
+async function setStatus(status){
+ if(status===lastStatus)return;
+ lastStatus=status;
+ await chrome.storage.local.set({status});
+}
 // Polling and dispatch do not assume any site's DOM or workflow phases.
 async function tick(){
  if(ticking)return;ticking=true;
  let remote;
  try{
-  if(configurationError){await chrome.storage.local.set({status:configurationError});return;}
+  if(configurationError){await setStatus(configurationError);return;}
   remote=await api('/state');
-  if(remote.paused){await chrome.storage.local.set({status:remote.status||'后备浏览器待命'});return;}
+  if(remote.paused){await setStatus(remote.status||'后备浏览器待命');return;}
+  lastStatus=undefined;
   const {current}=await chrome.storage.local.get('current');
   const provider=webProvider(remote.job||current);
   if(remote.job&&current&&webProvider(current).id!==provider.id){
@@ -38,7 +44,7 @@ async function tick(){
   if(remote?.job&&(err.code==='provider_unavailable'||err.code==='provider_changed')){
    try{await api('/failure',{id:remote.job.id,provider:remote.job.provider,message:String(err.message)});}catch{}
   }
-  await chrome.storage.local.set({status:(err.retryable?'本机连接暂时中断，保留任务等待恢复：':'等待本机 Koishi 连接：')+String(err.message||err).slice(0,1800)});
+  await setStatus((err.retryable?'本机连接暂时中断，保留任务等待恢复：':'等待本机 Koishi 连接：')+String(err.message||err).slice(0,1800));
  }finally{ticking=false;}
 }
 chrome.alarms.create('poll',{periodInMinutes:0.5});

@@ -5,8 +5,18 @@
 # 完整配置与迁移步骤见 docs/installation.md。
 
 plugins:
-  # 需要本地模式时，安装 koishi-plugin-lmstudio 后启用。
-  # lmstudio: {}
+  # 需要本地模式时，独立安装并配置 koishi-plugin-lmstudio（Bridge 直接复用其模型、预设与预算配置）。
+  # lmstudio:
+  #   baseUrl: http://127.0.0.1:1234/v1
+  #   model: google/gemma-4-31b
+  #   presetsDir: /Users/你的用户名/.lmstudio/config-presets
+  #   defaultPreset: lmstudio/我的预设
+  #   apiKey: ${{ env.LM_STUDIO_API_KEY }}
+  #   maxTokens: 2048
+  #   historyTurns: 20
+  #   historyChars: 12000
+  #   historyImages: 4
+  #   historyImageBytes: 20971520
   chatgpt-bridge:
     # 必需。允许在【私聊】调用本插件的 QQ openid 列表。
     # ["*"] 表示允许所有 QQ 私聊用户。群聊是否可用由下面的 groupChat 单独控制，
@@ -43,9 +53,8 @@ plugins:
     #     browserExecutablePath: ''
     # browserLaunchTimeoutMs: 30000        # 每个浏览器的连接等待上限
 
-    # 新安装默认 <实例>/data/codex-image-local；相对路径从 koishi.yml 所在目录解析。
-    # 旧版源码部署切换 npm 安装前，先显式填入原数据目录绝对路径，避免另建空会话库。
-    # dataDir: /绝对路径/原项目/data
+    # 默认 <实例>/data/chatgpt-bridge；相对路径从 koishi.yml 所在目录解析。
+    # dataDir: /绝对路径/data/chatgpt-bridge
 
     # 群聊支持。默认 false，即群聊完全不响应（保持历史行为）。
     # 设为 true 后，群里任何成员 @ 机器人即可使用，回复直接发到群里，群成员均可见。
@@ -67,7 +76,7 @@ plugins:
     # groupFriendGroups: ['替换为群 openid']
     # 群主/管理员可管理；另可显式指定管理员 openid。不要填 *。
     # groupFriendAdmins: ['替换为管理员 openid']
-    # 默认跟随 defaultWebProvider，也可选择 lmstudio（需启用上方 lmstudio 插件，使用 lmStudioModel）。
+    # 默认跟随 defaultWebProvider，也可选择 lmstudio（需启用上方 lmstudio 插件，沿用其模型与预算配置）。
     # groupFriendProvider: chatgpt
     # groupFriendProbability: 0.02
     # groupFriendCooldownMs: 60000
@@ -81,6 +90,8 @@ plugins:
     # 过程通知默认关闭。设为 true 可发送简短的接收确认，处理超过一分钟时再提醒一次。
     # 用户可用 /notify on|off 覆盖，按用户和聊天位置保存。
     # notifyProgress: false
+    # QQ 帮助菜单顶部横幅图片，默认 true；内网或受限环境可设为 false 关闭。
+    # helpBanner: true
 
     # 技能库。默认 dataDir/skills；首次创建默认目录时安装文本整理与人像技能示例。
     # QQ 用 /skill 选择，聊天中选择会进入工作模式；本地技能选择独立保存。
@@ -88,28 +99,6 @@ plugins:
     # 目录结构：技能库/skill-name/SKILL.md，name 与目录名一致。
     # 仅加载技能文本，不执行附带脚本、CLI 或 MCP 工具。
     # skillsDir: /绝对路径/skills
-
-    # 本机 LM Studio（需安装并启用上方 lmstudio 插件）。在 QQ 发 /mode 本地 启用，/mode 聊天 或 /mode 工作 切回。
-    # /admin model 查看可用模型，/admin model 编号 选择。
-    # 默认地址如下，仅接受本机回环地址。一个聊天模型时可不指定模型编号。
-    # lmStudioBaseUrl: http://127.0.0.1:1234/v1
-    # lmStudioModel: google/gemma-4-31b
-    # 可选。目录中的 LM Studio 预设可在 QQ 查看和使用。
-    # Koishi Desktop 使用实例自己的主目录，请填写 LM Studio 预设目录的绝对路径。
-    # lmStudioPresetsDir: /Users/你的用户名/.lmstudio/config-presets
-    # 未手动选择或关闭预设的普通本地会话使用此预设。
-    # lmStudioDefaultPreset: lmstudio/我的预设
-    # 服务启用认证时配置；建议通过 Koishi 的环境变量引用提供令牌。
-    # lmStudioApiKey: ${{ env.LM_STUDIO_API_KEY }}
-    # 每次最大生成 token 数；与模型自身上下文窗口共同约束请求。
-    # lmStudioMaxTokens: 2048
-    # 保存最近多少轮和总字符数，超出时按完整问答对移除最早历史。
-    # lmStudioHistoryTurns: 20
-    # lmStudioHistoryChars: 12000
-    # 视觉模型的会话图片上限；超限时移除最早完整问答和不再引用的原图。
-    # 原图随会话独立保存，清理任务后仍可续聊。上限须容纳一次允许的最大输入。
-    # lmStudioHistoryImages: 4
-    # lmStudioHistoryImageBytes: 20971520
 
     # 本机桥接端口，需与 browser-extension/config.js 中的地址保持一致。
     # 默认 5141。改动后在实例目录重跑：npx --no-install koishi-gpt-bridge-setup --port <端口>
@@ -143,10 +132,10 @@ plugins:
 
   # 可选插件，分别安装并按需取消注释。以下配置键与 chatgpt-bridge 同级。
   # group-gallery:
-  #   dataDir: data/codex-image-local  # 已有 gallery-upload.json 和 gallery-outbox/ 的父目录
+  #   dataDir: data/chatgpt-bridge  # 已有 gallery-upload.json 和 gallery-outbox/ 的父目录
   #   # 新安装可在插件表单填写 url、groupId、key，已有文件可直接复用。
   # qq-image-draw:
-  #   dataDir: data/codex-image-local  # Coser Wiki 角色名录缓存的父目录，默认跟随主桥
+  #   dataDir: data/chatgpt-bridge  # Coser Wiki 角色名录缓存的父目录，默认跟随主桥
   #   enableCoser: true               # 与主桥一起启用时开放「Coser 盲盒」和 /coser
   #   coserWorks:                    # 留空使用全部内置作品
   #     - work: 间谍过家家            # 内置作品的角色可留空

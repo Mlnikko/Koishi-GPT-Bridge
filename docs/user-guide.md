@@ -1,6 +1,6 @@
 # 使用手册
 
-首次部署见[安装说明](installation.md)，完整命令及旧写法见[命令速查](commands.md)。本文重点说明日常使用和资源配置。
+首次部署见[安装说明](installation.md)，完整命令见[命令速查](commands.md)。本文重点说明日常使用和资源配置。
 默认开启命令分级：普通用户使用现有服务与资源；后台、具体模型、推理档位、公共预设维护由 `adminUsers` 管理，详见[权限表](command-permissions.md)。
 
 ## 对话、话题与模式
@@ -70,7 +70,7 @@ description: 翻译文本，保留术语、数值与格式。
 ## 本地模型与角色预设
 
 使用本地模式需先在 Koishi 实例安装并启用可选插件 `koishi-plugin-lmstudio`（见[安装说明](installation.md#安装本地模型插件)），再启动本机 LM Studio 服务并准备聊天模型，然后发送 `/mode 本地`。默认地址 `http://127.0.0.1:1234/v1`，仅允许本机 HTTP 回环地址和 `/v1` 路径。
-只有一个聊天模型时自动选择；多个模型由管理员通过 `/admin model` 查看、`/admin model 模型编号` 选择。可用 `lmStudioModel` 指定默认模型，服务启用认证时填写 `lmStudioApiKey`（若 `lmstudio` 插件自身显式配置了 `baseUrl` 或 `apiKey`，对集成客户端同样优先）。
+只有一个聊天模型时自动选择；多个模型由管理员通过 `/admin model` 查看、`/admin model 模型编号` 选择。服务地址（`baseUrl`）、默认模型（`model`）、认证密钥（`apiKey`）、历史预算（`historyChars`）与最大生成 token（`maxTokens`）均在 `koishi-plugin-lmstudio` 插件中统一配置，主桥直接复用。
 
 图片输入及保留图片的续聊要求 LM Studio 原生模型接口报告视觉能力。支持纯图片、图文及引用图片，返回文字；模型和视觉投影文件需可用。
 历史按服务地址、用户、聊天、话题和模型隔离并持久化。默认保留最近 20 轮、12000 字、4 张图片和 20 MB 原图；超限按完整问答对移除最早历史。
@@ -95,11 +95,11 @@ description: 翻译文本，保留术语、数值与格式。
 `/preset`、`list [页码]`、`show [名称]`、`show --page 2 [名称]`、`off` 与技能用法相同。
 `edit 名称` 后换行填写完整新正文，`delete 名称` 删除资源。预设位于 `<dataDir>/presets/`；可将 `examples/presets/角色扮演.md` 复制进去。
 正文非空、最多 8000 字，名称最多 64 字，不可含路径字符或保留名称，只读取普通 UTF-8 `.md` 文件。
-技能、预设和本次输入合计占用 `lmStudioHistoryChars`，超过预算会在提交前报错；该字符预算与模型 token 窗口分别受限。
+技能、预设和本次输入合计占用 `lmstudio` 插件配置的 `historyChars` 字符预算，超过预算会在提交前报错；该字符预算与模型 token 窗口分别受限。
 
 ### 使用 LM Studio 桌面预设
 
-在 Koishi 的桥接插件配置中填写 `lmStudioPresetsDir`（需启用 `koishi-plugin-lmstudio`，且该插件自身的 `presetsDir` 优先）。在 macOS 的 Koishi Desktop 中，请填写 LM Studio 预设目录的绝对路径，例如 `/Users/你的用户名/.lmstudio/config-presets`。Koishi Desktop 会为实例设置独立的主目录。也可填写只存放需要共享的 `.preset.json` 文件的目录。保存并重载插件后，获准使用机器人的 QQ 用户可在 `/preset list` 看到这些预设，也可以查看正文。桌面预设请在本机维护。
+在 `koishi-plugin-lmstudio` 插件配置中填写 `presetsDir`。在 macOS 的 Koishi Desktop 中，请填写 LM Studio 预设目录的绝对路径，例如 `/Users/你的用户名/.lmstudio/config-presets`。Koishi Desktop 会为实例设置独立的主目录。也可填写只存放需要共享的 `.preset.json` 文件的目录。保存并重载插件后，获准使用机器人的 QQ 用户可在 `/preset list` 看到这些预设，也可以查看正文。桌面预设请在本机维护。
 
 ```text
 /mode 本地
@@ -108,9 +108,9 @@ description: 翻译文本，保留术语、数值与格式。
 /preset show
 ```
 
-支持系统提示词、温度、Top K、Top P、重复惩罚、存在惩罚、频率惩罚、最大生成 token 数、停止词和种子。`lmStudioMaxTokens` 仍限制单次生成上限。Min P、模型专属思考开关、加载参数和桌面下拉框状态不随 QQ 会话切换。用 `/preset off` 取消选择。
+支持系统提示词、温度、Top K、Top P、重复惩罚、存在惩罚、频率惩罚、最大生成 token 数、停止词和种子。`lmstudio` 插件的 `maxTokens` 仍限制单次生成上限。Min P、模型专属思考开关、加载参数和桌面下拉框状态不随 QQ 会话切换。用 `/preset off` 取消选择。
 
-可以用 `lmStudioDefaultPreset: lmstudio/我的预设` 为普通本地会话设置默认预设。手动选择预设或发送 `/preset off` 后，当前会话的设置优先，`/chat new` 也会沿用。用 `/preset show` 查看当前生效的预设。
+可以在 `lmstudio` 插件中配置 `defaultPreset: lmstudio/我的预设` 为普通本地会话设置默认预设。手动选择预设或发送 `/preset off` 后，当前会话的设置优先，`/chat new` 也会沿用。用 `/preset show` 查看当前生效的预设。
 
 ## 资源更新与共享规则
 

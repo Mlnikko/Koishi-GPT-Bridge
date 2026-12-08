@@ -71,7 +71,7 @@ test('standalone Koishi plugin drains the legacy outbox, accepts new events and 
 
   const url = 'https://gallery.example/api/koishi/publish', groupId = 'group-a';
   const dest = createHash('sha256').update(JSON.stringify([url, groupId])).digest('hex');
-  const spool = path.join(root, 'data', 'codex-image-local', 'gallery-outbox', dest);
+  const spool = path.join(root, 'data', 'chatgpt-bridge', 'gallery-outbox', dest);
   fs.mkdirSync(spool, { recursive: true });
   fs.writeFileSync(path.join(spool, 'abcd00000001-result-0.jpg'), 'offline');
   const sent = [];
@@ -97,4 +97,44 @@ test('standalone Koishi plugin drains the legacy outbox, accepts new events and 
   await settle();
   assert.deepEqual(sent, ['offline', 'new']);
   assert.deepEqual(fs.readdirSync(spool), []);
+});
+
+test('enqueuing during an active flush schedules an immediate follow-up and 401/403 rejections are quarantined', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'koishi-gallery-q-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const groupId = 'group-a', key = 'koishi_' + 'b'.repeat(64);
+  const origin = 'https://gallery.example', url = origin + '/api/koishi/publish';
+  const dir = path.join(root, 'job');
+  fs.mkdirSync(dir);
+  const f1 = path.join(dir, 'result-0.png'), f2 = path.join(dir, 'result-1.png'), f3 = path.join(dir, 'result-2.png');
+  fs.writeFileSync(f1, 'one'); fs.writeFileSync(f2, 'two'); fs.writeFileSync(f3, 'bad');
+  let releaseFirst;
+  const holdFirst = new Promise(resolve => { releaseFirst = resolve; });
+  const uploaded = [];
+  let calls = 0;
+  const request = async (_target, { body }) => {
+    calls++;
+    const text = body.toString();
+    if (text === 'one') await holdFirst;
+    if (text === 'bad') return new Response(null, { status: 403 });
+    uploaded.push(text);
+    return Response.json({ url: origin + '/images/' + 'c'.repeat(64) }, { status: 201 });
+  };
+  const gallery = new GalleryUpload(root, { info() {}, warn() {} }, { request, config: { url, groupId, key } });
+  const base = { provider: 'chatgpt', conversation: 'qq:' + groupId, isDirect: false, platform: 'qq', channelId: groupId };
+  gallery.enqueue({ ...base, jobId: 'aaaaaaaaaaaa', files: [f1] });
+  await settle();
+  // Enqueue second image while first upload is still running.
+  gallery.enqueue({ ...base, jobId: 'bbbbbbbbbbbb', files: [f2] });
+  releaseFirst();
+  for (let i = 0; i < 20 && uploaded.length < 2; i++) await settle();
+  assert.deepEqual(uploaded.sort(), ['one', 'two']);
+
+  // Permanent 403 rejection is quarantined and not retried on subsequent flush().
+  gallery.enqueue({ ...base, jobId: 'cccccccccccc', files: [f3] });
+  for (let i = 0; i < 10 && gallery.quarantined.size === 0; i++) await settle();
+  const after403 = calls;
+  await gallery.flush();
+  assert.equal(calls, after403, 'quarantined 403 file must not be retried');
+  gallery.close();
 });

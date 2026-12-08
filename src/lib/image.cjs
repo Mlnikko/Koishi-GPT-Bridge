@@ -21,7 +21,16 @@ const TYPES = [
 ];
 
 function imageError(code, message) { return Object.assign(new Error(message), { code }); }
-function limitText(maxBytes) { return `${Math.round(maxBytes / 1024 / 1024)} MB`; }
+function limitText(maxBytes) {
+  if (maxBytes >= 1024 * 1024) return `${+(maxBytes / 1024 / 1024).toFixed(2)} MB`;
+  if (maxBytes >= 1024) return `${Math.max(1, Math.round(maxBytes / 1024))} KB`;
+  return `${Math.max(0, maxBytes)} B`;
+}
+
+async function discardBody(response) {
+  try { response?.body?.destroy?.(); } catch {}
+  try { await response?.body?.cancel?.(); } catch {}
+}
 
 function sniffImage(bytes) {
   if (!Buffer.isBuffer(bytes) || bytes.length < 32) throw imageError('image_invalid', '图片数据为空或过小，未下载');
@@ -59,14 +68,18 @@ function isPrivateAddress(address) {
     return false;
   }
   if (net.isIPv6(value)) {
-    const normalized = new URL(`http://[${value}]/`).hostname.slice(1, -1);
+    if (value.includes('%')) return true;
+    let normalized;
+    try { normalized = new URL(`http://[${value}]/`).hostname.slice(1, -1); }
+    catch { return true; }
     const mapped = /^::ffff:([a-f0-9]+):([a-f0-9]+)$/.exec(normalized);
     if (mapped) {
       const n = parseInt(mapped[1], 16), m = parseInt(mapped[2], 16);
       return isPrivateAddress(`${n >> 8}.${n & 255}.${m >> 8}.${m & 255}`);
     }
-    // Only global unicast; exclude documentation and transition mechanisms.
-    return !/^[23]/.test(normalized) || /^2001:(?:db8|0):|^2001::|^2002:/.test(normalized);
+    // Only global unicast (2000::/3); exclude reserved, documentation and transition ranges.
+    return !/^[23][0-9a-f]{3}:/.test(normalized)
+      || /^2001:(?:0?:|2:|1[0-9a-f]:|2[0-9a-f]:|3[0-9a-f]:|db8:)|^2002:/.test(normalized);
   }
   return true;
 }
@@ -85,8 +98,7 @@ function decodeDataUrl(value) {
 async function readCapped(response, maxBytes) {
   const declared = Number(response.headers.get('content-length') || 0);
   if (declared > maxBytes) {
-    response.body?.destroy?.();
-    await response.body?.cancel?.();
+    await discardBody(response);
     throw imageError('image_too_large', `图片超过 ${limitText(maxBytes)} 上限，未下载`);
   }
   if (!response.body) {
@@ -97,7 +109,10 @@ async function readCapped(response, maxBytes) {
   const chunks = []; let total = 0;
   for await (const chunk of response.body) {
     const buffer = Buffer.from(chunk); total += buffer.length;
-    if (total > maxBytes) throw imageError('image_too_large', `图片超过 ${limitText(maxBytes)} 上限，未下载`);
+    if (total > maxBytes) {
+      await discardBody(response);
+      throw imageError('image_too_large', `图片超过 ${limitText(maxBytes)} 上限，未下载`);
+    }
     chunks.push(buffer);
   }
   return Buffer.concat(chunks);
@@ -173,7 +188,7 @@ async function fetchRemoteImage(value, options = {}) {
     }
     catch { throw imageError('image_download', '图片下载失败，请稍后重试'); }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
-      response.body?.destroy?.();
+      await discardBody(response);
       if (hop >= redirects) throw imageError('image_download', '图片重定向次数过多，未下载');
       const location = response.headers.get('location');
       if (!location) throw imageError('image_download', '图片重定向地址缺失，未下载');
@@ -181,7 +196,7 @@ async function fetchRemoteImage(value, options = {}) {
       if (url.protocol !== 'http:' && url.protocol !== 'https:') throw imageError('image_invalid', '图片重定向到不支持的协议，未下载');
       continue;
     }
-    if (!response.ok) { response.body?.destroy?.(); throw imageError('image_download', `图片下载失败（HTTP ${response.status}）`); }
+    if (!response.ok) { await discardBody(response); throw imageError('image_download', `图片下载失败（HTTP ${response.status}）`); }
     try { const bytes = await readCapped(response, maxBytes); remaining(); return bytes; }
     catch (err) {
       if (err.code?.startsWith('image_')) throw err;
@@ -200,6 +215,8 @@ async function downloadImage(source, dir, options = {}) {
   let bytes;
   // Reject oversized inline payloads before allocating their decoded buffer.
   if (/^(?:data:[^,]*;base64,|base64:\/\/)/i.test(value) && value.length > maxBytes * 4 / 3 + 1024)
+    throw imageError('image_too_large', `图片超过 ${limitText(maxBytes)} 上限，未下载`);
+  if (/^data:/i.test(value) && value.length > maxBytes * 3 + 1024)
     throw imageError('image_too_large', `图片超过 ${limitText(maxBytes)} 上限，未下载`);
   if (/^data:/i.test(value)) bytes = decodeDataUrl(value);
   else if (/^base64:\/\//i.test(value)) bytes = Buffer.from(value.slice('base64://'.length), 'base64');

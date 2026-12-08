@@ -94,7 +94,7 @@ async function drawCoser(bridge, session, works = [], roll = randomInt, loadRost
     '画面只出现一位 Coser，造型完整，保留 Cosplay 特征。使用真人摄影质感，画面不要加文字、标志、水印或卡片边框。',
   ].join('\n');
   const caption = `${role} · 《${work}》`;
-  const id = bridge.submitImage(session, { key, prompt, caption });
+  const id = bridge.submitImage(session, { key, prompt, caption, publishToGallery: true });
   return `已提交Coser 盲盒（任务 ${id}）。`;
 }
 

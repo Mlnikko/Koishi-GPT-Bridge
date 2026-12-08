@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-qq-image-draw",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "QQ Coser 盲盒，连接 ChatGPT Bridge 生成角色写实 Cosplay 插画。",
   "main": "index.cjs",
   "files": ["index.cjs", "coser.cjs", "qq-request.cjs", "wiki-rosters.cjs", "state.cjs"],

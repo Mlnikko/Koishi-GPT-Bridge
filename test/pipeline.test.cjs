@@ -44,9 +44,9 @@ async function chain(t, elements) {
 
   const call = (route, body, token = bridge.token) => fetch(`http://127.0.0.1:${bridge.port}${route}`,
     { method: body ? 'POST' : 'GET', headers: { 'x-bridge-token': token, 'Content-Type': 'application/json' },
-      body: body ? JSON.stringify(body) : undefined });
+      body: body ? JSON.stringify({ provider: 'chatgpt', ...body }) : undefined });
   const asset = (route, bytes, token = bridge.token) => fetch(`http://127.0.0.1:${bridge.port}${route}`,
-    { method: 'POST', headers: { 'x-bridge-token': token, 'Content-Type': 'image/png' }, body: bytes });
+    { method: 'POST', headers: { 'x-bridge-token': token, 'x-bridge-provider': 'chatgpt', 'Content-Type': 'image/png' }, body: bytes });
   await call('/state'); // the extension announces itself before the job starts
   const running = queue.pump();
   await new Promise(setImmediate);

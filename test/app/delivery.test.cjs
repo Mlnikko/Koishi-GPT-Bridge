@@ -65,19 +65,18 @@ test('a persistence failure after QQ acknowledges the full reply does not resend
  assert.equal(current.deliveryCursor,2);
 });
 
-test('replaying an old Coser reply updates its saved description and preserves the confirmed cursor', async () => {
+test('replaying a partially delivered image reply resumes from the confirmed cursor and full replay sends both parts', async () => {
  const delivery = setup(), sent = [];
  delivery.platforms = { forSession: () => ({
   render: item => item, assertFresh() {}, async send(_, item) { sent.push(item); },
  }) };
  const caption = '博丽灵梦 · 《东方 Project》';
- const oldCaption = 'Coser 盲盒 · 博丽灵梦\n角色出处：《东方 Project》';
- const messageId = 'daily-coser:' + '0'.repeat(64);
- assert.equal(imageJobCaption({ messageId, imageCaption: '每日 Coser · 博丽灵梦\n角色出处：《东方 Project》\nAI 生成的 Cosplay 图' }), caption);
+ const messageId = 'draw:' + '0'.repeat(64);
+ assert.equal(imageJobCaption({ messageId, imageCaption: caption }), caption);
  const image = { type: 'image', asset: 0, imageReply: true };
  const description = { type: 'text', text: caption, imageReply: true };
- const current = { ...job('coser'), messageId, imageCaption: oldCaption,
-  delivery: 'failed', deliveryCursor: 1, deliveryPlan: [image, { ...description, text: oldCaption }] };
+ const current = { ...job('coser'), messageId, imageCaption: caption,
+  delivery: 'failed', deliveryCursor: 1, deliveryPlan: [image, description] };
  const options = { imageCaption: imageJobCaption(current) };
  await delivery.deliver(current, {}, options);
  assert.deepEqual(sent, [description]);

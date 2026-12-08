@@ -19,9 +19,8 @@ async function validate({ baseUrl = 'http://127.0.0.1:1234/v1', model = '', apiK
       setInterval: () => {}, on: (event, fn) => { if (event === 'dispose') disposes.push(fn); },
       logger: () => ({ info: () => {}, warn: () => {} }),
     };
-    require('koishi-plugin-lmstudio').apply(ctx, {});
-    plugin.apply(ctx, { allowedUsers: ['live-validation', 'preset-reader'], adminUsers: ['live-validation'], dataDir: root, webBridgePort: 0, notifyProgress: false,
-      lmStudioBaseUrl: baseUrl, lmStudioModel: model, lmStudioApiKey: apiKey, lmStudioMaxTokens: 512 });
+    require('koishi-plugin-lmstudio').apply(ctx, { baseUrl, model, apiKey, maxTokens: 512, enableCommands: false });
+    plugin.apply(ctx, { allowedUsers: ['live-validation', 'preset-reader'], adminUsers: ['live-validation'], dataDir: root, webBridgePort: 0, notifyProgress: false });
     return {
       close: () => disposes.forEach(fn => fn()),
       dispatch: async (s, text) => {
@@ -81,7 +80,7 @@ async function validate({ baseUrl = 'http://127.0.0.1:1234/v1', model = '', apiK
       assert.equal(first.sessionId, second.sessionId); assert.notEqual(first.preset.revision, second.preset.revision);
       const original = JSON.parse(fs.readFileSync(path.join(root, 'jobs', first.jobId, 'job.json')));
       assert.match(original.preset.prompt, /预设甲8427/);
-      assert.match(await app.dispatch(session(), '/new 新剧情测试'), /沿用本地预设：测试角色/);
+      assert.match(await app.dispatch(session(), '/chat new 新剧情测试'), /沿用本地预设：测试角色/);
       const third = await turn('开始新的故事。'); assert.match(third.reply, /预设乙9316/);
       assert.notEqual(third.sessionId, second.sessionId);
       assert.match(await app.dispatch(session(undefined, 'preset-reader'), '/preset delete 测试角色'), /需要开发 \/ 管理权限/);
@@ -106,7 +105,7 @@ async function validate({ baseUrl = 'http://127.0.0.1:1234/v1', model = '', apiK
       const asset = path.join(root, 'lmstudio', historyFile.replace(/\.json$/, '-images'), reference.asset);
       assert.deepEqual(fs.readFileSync(asset), image);
       evidence.preservedImage = asset;
-      console.log(await app.dispatch(session(), '/new 空白图片上下文测试'));
+      console.log(await app.dispatch(session(), '/chat new 空白图片上下文测试'));
       const third = await turn('本次对话之前发过的图片左边是什么颜色？如果本次对话没有图片，只回复“不知道”。');
       assert.notEqual(third.sessionId, first.sessionId); assert.match(third.reply, /不知道/);
       evidence.passed = true;
@@ -117,7 +116,7 @@ async function validate({ baseUrl = 'http://127.0.0.1:1234/v1', model = '', apiK
     app.close(); app = boot();
     const second = await turn('本次对话的暗号是什么？只回复暗号。');
     assert.equal(first.sessionId, second.sessionId); assert.match(second.reply, /青松8427/);
-    console.log(await app.dispatch(session(), '/new 空白上下文测试'));
+    console.log(await app.dispatch(session(), '/chat new 空白上下文测试'));
     const third = await turn('本次对话的暗号是什么？如果没有告诉过你，只回复“不知道”。');
     assert.notEqual(third.sessionId, first.sessionId); assert.doesNotMatch(third.reply, /青松8427/);
     evidence.passed = true;

@@ -22,7 +22,7 @@ groupFriendContextChars: 10000
 
 `groupFriendGroups` 默认是空数组，表示关闭；不支持 `*`。它独立于普通群聊开关 `groupChat`：只配置群友名单即可启用这些群，其余群继续遵循原有权限。`allowedUsers` 仍只控制私聊。
 
-后台支持 `chatgpt`、`gemini`、`deepseek`、`lmstudio`（使用 `lmstudio` 需安装并启用可选插件 `koishi-plugin-lmstudio`）。未配置 `groupFriendProvider` 时使用 `defaultWebProvider`。本地后台使用 `lmStudioModel`；留空且服务只有一个聊天模型时会自动选择。
+后台支持 `chatgpt`、`gemini`、`deepseek`、`lmstudio`（使用 `lmstudio` 需安装并启用可选插件 `koishi-plugin-lmstudio`）。未配置 `groupFriendProvider` 时使用 `defaultWebProvider`。本地后台使用 `lmstudio` 插件中配置的模型；留空且服务只有一个聊天模型时会自动选择。
 
 ## 群内命令
 
@@ -47,7 +47,7 @@ groupFriendContextChars: 10000
 - 保存最近 100 条、最近 24 小时内的消息，任一限制达到即移除较早消息；两项均可配置。包含群成员的文本和普通命令，以及机器人确认发送成功的群友回答。管理群友模式的命令不写入记忆。
 - 每条记录带时间、昵称和稳定的匿名成员标识，区分重名成员；模型提示词不额外传入真实 openid。群与私聊记忆互不混用。
 - 单条记录最多保留 `maxTextChars` 字，超长内容截断。图片、语音、视频等仅记录占位信息，不能凭这些占位内容回答媒体细节；直接引用的可用文字会纳入记录。
-- 每次回复使用独立的、总长度不超过 `groupFriendContextChars` 的快照，优先保留最近消息。本地后台同时受 `lmStudioHistoryChars` 限制。该预算独立于普通消息默认 1500 字的输入上限。
+- 每次回复使用独立的、总长度不超过 `groupFriendContextChars` 的快照，优先保留最近消息。本地后台同时受 `lmstudio` 插件配置的 `historyChars` 限制。该预算独立于普通消息默认 1500 字的输入上限。
 - 网页后台每次新建会话，本地后台不叠加个人历史，防止重复累积快照。群记忆由本地存储维护，切换后台不丢失。第一版不做长期摘要，超过保留范围的内容不再进入后续回答。
 - 群消息会在触发生成时发送给选定的模型后台。消息文件位于 `dataDir/group-memory/`，采用原子写入和文件权限 `0600`，启动后的重复推送也会去重。
 

@@ -41,6 +41,7 @@ const deepseekWorker=(()=>{
    if(!remote.job){
     await restoreFocus(current);
     if(current?.sentAt)await page(current,'stop').catch(()=>{});
+    if(current?.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
     if(current||stored.status!=='已连接本机 Koishi，等待任务')await store(null,'已连接本机 Koishi，等待任务');return;
    }
    const task=remote.job;
@@ -50,6 +51,7 @@ const deepseekWorker=(()=>{
    if(!current||current.id!==task.id){
     await restoreFocus(current);
     if(current?.sentAt)await page(current,'stop').catch(()=>{});
+    if(current?.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
     const tab=await chrome.tabs.create({url:'https://chat.deepseek.com/'+(task.threadId?'a/chat/s/'+task.threadId:''),active:false});
     current={...task,provider:'deepseek',tabId:tab.id,phase:'opening',openedAt:Date.now()};
     await store(current,'正在打开 DeepSeek 网页');await activateTask(current);await post('/progress',{id:task.id,phase:'opening',timing:{workerRevision:WORKFLOW_REVISION,stage:'opening'}});return;
@@ -58,7 +60,9 @@ const deepseekWorker=(()=>{
    if(task.cancelled){
     await restoreFocus(current);
     if(current.sentAt)await page(current,'stop');
-    await post('/failure',{id:current.id,message:'任务已取消'});await store(null,'任务已取消');return;
+    await post('/failure',{id:current.id,message:'任务已取消'});await store(null,'任务已取消');
+    if(current.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
+    return;
    }
    if(current.phase==='returning'){await returnReply(current);return;}
    if(current.phase==='settings'){
@@ -122,9 +126,13 @@ const deepseekWorker=(()=>{
     if(info.responseId)current.responseId=info.responseId;
     if(!current.threadId){if(!info.threadId)return;current.threadId=info.threadId;}
     current.phase='waiting';
-    await post('/progress',{id:current.id,phase:'submitted',threadId:current.threadId,
-     evidence:{provider:'deepseek',workerRevision:WORKFLOW_REVISION,turnId:current.turnId,responseId:current.responseId,baseline:current.baseline,...(current.settingsSelection?{settings:current.settingsSelection}:{})},
-     timing:{workerRevision:WORKFLOW_REVISION,sentAt:current.sentAt,observedAt:now,visibility:info.visibility,tabActive:info.tabActive,windowId:info.windowId,busy:info.busy,replyLength:info.replyLength}});
+    const progressKey=[current.threadId,current.turnId,current.responseId||'',!!info.busy,info.replyLength||0].join('|');
+    if(!current.progressSentAt||current.lastProgressKey!==progressKey||now-current.progressSentAt>=10000){
+     current.lastProgressKey=progressKey;current.progressSentAt=now;
+     await post('/progress',{id:current.id,phase:'submitted',threadId:current.threadId,
+      evidence:{provider:'deepseek',workerRevision:WORKFLOW_REVISION,turnId:current.turnId,responseId:current.responseId,baseline:current.baseline,...(current.settingsSelection?{settings:current.settingsSelection}:{})},
+      timing:{workerRevision:WORKFLOW_REVISION,sentAt:current.sentAt,observedAt:now,visibility:info.visibility,tabActive:info.tabActive,windowId:info.windowId,busy:info.busy,replyLength:info.replyLength}});
+    }
     if(info.busy||!info.completed||info.loading||!info.replyLength&&!info.images){
      current.stableAt=now;current.signature='';
      checkReplyWait(current,now,'DeepSeek');

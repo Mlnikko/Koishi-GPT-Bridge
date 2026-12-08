@@ -48,21 +48,27 @@ function saveExtensionArchive({ outputDir, outputFile, ...options }) {
   return { outputFile };
 }
 
-// Desktop WebViews may not save Blob URLs. Export on the Koishi machine so
-// The browser can load the folder directly, using the running bridge's identity.
-function exportExtension({ outputDir, ...options }) {
-  const files = extensionFiles(options);
-  let exists = false;
+function checkExportTarget(outputDir) {
   try {
     const stat = fs.lstatSync(outputDir);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw Error('扩展输出路径必须是普通目录。');
-    exists = true;
     if (fs.readdirSync(outputDir).length) {
       let marker;
       try { marker = JSON.parse(fs.readFileSync(path.join(outputDir, MARKER), 'utf8')); } catch {}
       if (marker?.name !== name) throw Error('扩展输出目录已有其他文件，不会覆盖；请改用 Chrome / Edge 下载 ZIP 并解压到其他文件夹。');
     }
-  } catch (err) { if (err.code !== 'ENOENT') throw err; }
+    return true;
+  } catch (err) {
+    if (err.code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
+// Desktop WebViews may not save Blob URLs. Export on the Koishi machine so
+// The browser can load the folder directly, using the running bridge's identity.
+function exportExtension({ outputDir, ...options }) {
+  const files = extensionFiles(options);
+  const exists = checkExportTarget(outputDir);
   const parent = path.dirname(outputDir);
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
   const stage = fs.mkdtempSync(path.join(parent, '.bridge-extension-'));
@@ -84,4 +90,4 @@ function exportExtension({ outputDir, ...options }) {
   }
 }
 
-module.exports = { extensionPackage, saveExtensionArchive, exportExtension };
+module.exports = { extensionPackage, saveExtensionArchive, exportExtension, checkExportTarget };

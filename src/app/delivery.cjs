@@ -36,15 +36,8 @@ class Delivery {
           { type: 'image', asset, ...(mime ? { mime } : {}), imageReply: true },
           { type: 'text', text: imageCaption, imageReply: true },
         ];
-        // Old jobs acknowledged one Markdown message. Explicit replay sends both native parts.
         job.deliveryCursor = 0;
       }
-      const [image, description] = messages;
-      if (imageCaption && description?.imageReply && description.text !== imageCaption) {
-        messages = [image, { ...description, text: imageCaption }];
-      }
-      // A legacy cursor can cover an entire plan rebuilt with today's limits.
-      // Explicit replay must still send the reply in that case.
       if (job.delivery === 'sent' || job.deliveryCursor >= messages.length) job.deliveryCursor = 0;
       job.deliveryPlan = messages; job.delivery = 'sending'; this.save(job);
       await previous;

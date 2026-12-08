@@ -30,7 +30,6 @@ QQ 的 `JobQueue` 串行生成。结果落盘后先释放生成位置，再由�
 | mode | `chat` / `work` / `local` | 用户的操作方式及独立上下文 |
 | provider | `chatgpt` / `gemini` / `deepseek` / `lmstudio` | 任务执行、能力声明、远端上下文 |
 | platform | `qq` | 授权、用户身份、消息转换、发送与回复期限 |
-| legacy backend | `web` / `lmstudio` | 旧配置与记录兼容字段，不用于新增供应商编号 |
 
 `chat` 默认使用 `chatgpt`，可用 `/admin provider gemini`、`/admin provider deepseek` 或 `defaultWebProvider` 选择其他网页；`work` 固定使用 `chatgpt`，`local` 默认使用 `lmstudio`。
 注册表按明确的 provider ID 路由；缺少字段的旧记录才推断默认值。未知 ID 或不支持的模式直接失败。
@@ -115,16 +114,17 @@ test/                          契约、行为回归、跨模块集成
 | --- | --- |
 | 接入主桥 | 图片插件通过 `ctx.chatgptBridge` 接入：`registerImageCommand()` 注册命令、QQ 按钮及可选 `natural` 自然语言操作；`sendCommandImage()` 发送图片并返回 QQ 消息 ID；Coser 用 `findImageJob(key)` 与 `submitImage()` 提交任务。 |
 | Coser 盲盒 | `packages/qq-image-draw/coser.cjs` 先从配置或内置作品池里抽作品，再抽角色和构图并提交个人生图任务。作品出处和角色名随图注写入任务，重发时一起取回。它按 QQ 消息或交互编号去重。每次新操作独立抽取。 |
-| 选图与恢复 | `core/queue.cjs` 的 `jobOutput()` 在 Coser 任务正常完成或重启恢复时取第一张图。纯文字结果按生图失败处理。 |
+| 选图与恢复 | `core/queue.cjs` 的 `jobOutput()` 在带 `imageReply` 标记的任务完成或重启恢复时取第一张图。纯文字结果按生图失败处理。 |
+| 群画廊解耦 | 外部生图插件在调用 `submitImage()` 时可显式传入 `publishToGallery: true`（如 `qq-image-draw/coser.cjs`），主桥不再硬编码特定插件前缀或文案规则。 |
 | 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送 Coser 图片，再发送作品出处。两段分别记录回执，`/task retry` 从未确认的片段继续发。 |
 
 ## 兼容边界
 
-- 配置键 `chatgpt-bridge` 对应 npm 包 `koishi-plugin-chatgpt-bridge`，插件导出名与默认数据目录仍沿用 `codex-image-local`。网页扩展和服务端使用桥接协议 v2。
-- 新入队任务保存 `provider`，防止排队期间切换供应商后执行到另一个后台；旧记录只读推断。
-- `contexts.chat/work/local`、ChatGPT `webThreadId`、本地历史、QQ owner 和配对令牌沿用原格式。
+- 配置键 `chatgpt-bridge` 对应 npm 包 `koishi-plugin-chatgpt-bridge`，插件导出名与默认数据目录统一为 `chatgpt-bridge`。网页扩展和服务端使用桥接协议 v2。
+- 新入队任务保存 `provider`，防止排队期间切换供应商后执行到另一个后台。
+- `contexts.chat/work/local`、ChatGPT `webThreadId`、本地历史、QQ owner 和配对令牌使用统一 v2 结构。
 - Gemini / DeepSeek 会话号保存在 `contexts.chat.providers.<provider>.threadId`；ChatGPT 的 `webThreadId` 原位保留。`providerContextOf()` 隔离设置，`/chat new` 清除各后台远端编号但继承选择与设置。
-- 浏览器旧任务缺少 provider 时仍按 ChatGPT 恢复；明确的未知供应商失败，不回退到 ChatGPT。
+- 网页回调与图片上传必须显式携带匹配的 `provider`；未知或不匹配的供应商直接拒绝。
 - ZIP、控制台导出、CLI 安装共用 `lib/extension-files.cjs` 白名单，包含嵌套供应商脚本，不包含开发机器配置。
 - 重构后的扩展需要重新导出并重载，不能只复制根目录的几个脚本。
 

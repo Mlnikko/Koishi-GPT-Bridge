@@ -9,6 +9,7 @@ const MAX_PRESET_CHARS = 8000;
 const OWNER_PREFIX = '<!-- koishi-preset ';
 const validOwner = value => typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\x00-\x1f\x7f]/.test(value);
 const revisionOf = prompt => createHash('sha256').update(prompt).digest('hex');
+const desktopRevisionOf = (prompt, request) => createHash('sha256').update(JSON.stringify({ prompt, request })).digest('hex');
 function presetName(value) {
   if (typeof value !== 'string' || !value.trim() || value !== value.trim() || value.length > 64
     || /[<>:"/\\|?*\x00-\x1f\x7f]/.test(value) || /^[.]/.test(value) || /[. ]$/.test(value)
@@ -31,12 +32,24 @@ function presetSelectionName(value) {
   }
   return presetName(value);
 }
-function validatePresetSnapshot(value, desktop) {
+function validatePresetSnapshot(value) {
   const name = presetSelectionName(value?.name);
   const prompt = value?.prompt;
   if (name.startsWith(LM_STUDIO_PRESET_PREFIX)) {
-    if (!desktop) throw Error('使用桌面预设需要安装并启用 koishi-plugin-lmstudio。');
-    return desktop.validate(value);
+    if (typeof prompt !== 'string' || prompt.length > MAX_PRESET_CHARS || /\x00/.test(prompt)) {
+      throw Error(`LM Studio 预设的系统提示词最多 ${MAX_PRESET_CHARS} 字`);
+    }
+    const request = value.request;
+    if (!request || typeof request !== 'object' || Array.isArray(request)) {
+      throw Error('LM Studio 预设参数格式无效');
+    }
+    const trimmed = prompt.trim();
+    if (!trimmed && !Object.keys(request).length) {
+      throw Error('LM Studio 预设没有可用的系统提示词或推理参数');
+    }
+    const revision = desktopRevisionOf(trimmed, request);
+    if (value.revision !== revision) throw Error('预设任务快照校验失败，请重新发送消息');
+    return { name, prompt: trimmed, request, revision };
   }
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PRESET_CHARS || /\x00/.test(prompt))
     throw Error(`预设正文必须是非空文本，最多 ${MAX_PRESET_CHARS} 字`);
@@ -48,9 +61,8 @@ function validatePresetSnapshot(value, desktop) {
 // Presets are read anew for each message. Only the name belongs to the
 // conversation; a complete immutable-by-convention snapshot belongs to the job.
 class Presets {
-  constructor(dir, lmStudioDir, desktop = () => undefined) {
+  constructor(dir, desktop = () => undefined) {
     this.dir = dir;
-    this.lmStudioDir = lmStudioDir;
     this.desktop = desktop;
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
@@ -65,7 +77,9 @@ class Presets {
       const name = entry.name.slice(0, -3);
       try { return [presetName(name)]; } catch { return []; }
     });
-    return [...new Set([...markdown, ...(this.desktop()?.list(this.lmStudioDir) || [])])]
+    const desktop = this.desktop?.();
+    const desktopNames = desktop?.listDesktop?.() || [];
+    return [...new Set([...markdown, ...desktopNames])]
       .sort((a, b) => a.localeCompare(b, 'zh-CN'));
   }
   readFile(name) {
@@ -99,9 +113,14 @@ class Presets {
   read(name) {
     name = presetSelectionName(name);
     if (name.startsWith(LM_STUDIO_PRESET_PREFIX)) {
-      const desktop = this.desktop();
-      if (!desktop) throw Error('使用桌面预设需要安装并启用 koishi-plugin-lmstudio。');
-      return desktop.read(name, this.lmStudioDir);
+      const desktop = this.desktop?.();
+      if (!desktop || typeof desktop.readDesktop !== 'function') {
+        throw Error('使用桌面预设需要安装并启用 koishi-plugin-lmstudio。');
+      }
+      const loaded = desktop.readDesktop(name);
+      const prompt = typeof loaded?.prompt === 'string' ? loaded.prompt.trim() : '';
+      const request = loaded?.request && typeof loaded.request === 'object' && !Array.isArray(loaded.request) ? loaded.request : {};
+      return validatePresetSnapshot({ name, prompt, request, revision: desktopRevisionOf(prompt, request) });
     }
     const { prompt, owner } = this.readFile(name);
     return { ...validatePresetSnapshot({ name, prompt, revision: revisionOf(prompt) }), ...(owner ? { owner } : {}) };

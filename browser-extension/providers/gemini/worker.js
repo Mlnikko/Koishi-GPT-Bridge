@@ -49,6 +49,7 @@ const geminiWorker=(()=>{
    if(!remote.job){
     await restoreFocus(current);
     if(current?.sentAt)await page(current,'stop').catch(()=>{});
+    if(current?.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
     if(current||stored.status!=='已连接本机 Koishi，等待任务')await store(null,'已连接本机 Koishi，等待任务');return;
    }
    const task=remote.job;
@@ -58,6 +59,7 @@ const geminiWorker=(()=>{
    if(!current||current.id!==task.id){
     await restoreFocus(current);
     if(current?.sentAt)await page(current,'stop').catch(()=>{});
+    if(current?.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
     const tab=await chrome.tabs.create({url:'https://gemini.google.com/app'+(task.threadId?'/'+task.threadId:''),active:false});
     current={...task,provider:'gemini',tabId:tab.id,phase:'opening',openedAt:Date.now()};
     await store(current,'正在打开 Gemini 网页');await activateTask(current);await post('/progress',{id:task.id,phase:'opening',timing:{workerRevision:WORKFLOW_REVISION,stage:'opening'}});return;
@@ -66,7 +68,9 @@ const geminiWorker=(()=>{
    if(task.cancelled){
     await restoreFocus(current);
     if(current.sentAt)await page(current,'stop');
-    await post('/failure',{id:current.id,message:'任务已取消'});await store(null,'任务已取消');return;
+    await post('/failure',{id:current.id,message:'任务已取消'});await store(null,'任务已取消');
+    if(current.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
+    return;
    }
    if(current.phase==='returning'){await returnReply(current);return;}
    if(current.phase==='settings'){
@@ -125,9 +129,13 @@ const geminiWorker=(()=>{
     current.turnId=info.turnId;
     if(!current.threadId){if(!info.threadId)return;current.threadId=info.threadId;}
     current.phase='waiting';
-    await post('/progress',{id:current.id,phase:'submitted',threadId:current.threadId,
-     evidence:{provider:'gemini',workerRevision:WORKFLOW_REVISION,turnId:current.turnId,baseline:current.baseline,...(current.settingsSelection?{settings:current.settingsSelection}:{})},
-     timing:{workerRevision:WORKFLOW_REVISION,sentAt:current.sentAt,observedAt:now,visibility:info.visibility,tabActive:info.tabActive,windowId:info.windowId,busy:info.busy,images:info.images,replyLength:info.replyLength}});
+    const progressKey=[current.threadId,current.turnId,!!info.busy,info.images||0,info.replyLength||0].join('|');
+    if(!current.progressSentAt||current.lastProgressKey!==progressKey||now-current.progressSentAt>=10000){
+     current.lastProgressKey=progressKey;current.progressSentAt=now;
+     await post('/progress',{id:current.id,phase:'submitted',threadId:current.threadId,
+      evidence:{provider:'gemini',workerRevision:WORKFLOW_REVISION,turnId:current.turnId,baseline:current.baseline,...(current.settingsSelection?{settings:current.settingsSelection}:{})},
+      timing:{workerRevision:WORKFLOW_REVISION,sentAt:current.sentAt,observedAt:now,visibility:info.visibility,tabActive:info.tabActive,windowId:info.windowId,busy:info.busy,images:info.images,replyLength:info.replyLength}});
+    }
     if(info.busy||!info.completed||info.loading||!info.replyLength&&!info.images){
      current.stableAt=now;current.signature='';
      checkReplyWait(current,now,'Gemini');

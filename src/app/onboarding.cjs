@@ -9,12 +9,10 @@ const MAX_SAVE_RESULTS = 16;
 function consoleEntry(packageRoot, baseDir) {
   // Keep a node_modules path for Console's static-file policy when a developer
   // linked this checkout into an instance; normal market installs use __dirname.
-  for (const name of ['koishi-plugin-chatgpt-bridge', 'koishi-plugin-codex-image-local']) {
-    const installed = path.join(baseDir, 'node_modules', name);
-    try {
-      if (fs.realpathSync(installed) === fs.realpathSync(packageRoot)) return path.join(installed, 'client');
-    } catch (err) { if (err.code !== 'ENOENT') throw err; }
-  }
+  const installed = path.join(baseDir, 'node_modules', 'koishi-plugin-chatgpt-bridge');
+  try {
+    if (fs.realpathSync(installed) === fs.realpathSync(packageRoot)) return path.join(installed, 'client');
+  } catch (err) { if (err.code !== 'ENOENT') throw err; }
   return path.join(packageRoot, 'client');
 }
 

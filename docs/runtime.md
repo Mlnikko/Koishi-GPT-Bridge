@@ -1,7 +1,7 @@
 # 运行机制与兼容性
 
 本文说明当前源码的数据、协议和恢复约束。模块职责见[架构](architecture.md)，适配器接入见[扩展开发](extending.md)，操作排障见[运维](operations.md)。
-路径均相对实际 `dataDir`，默认 `<实例>/data/codex-image-local/`。
+路径均相对实际 `dataDir`，默认 `<实例>/data/chatgpt-bridge/`。
 
 当前源码启用自动后备浏览器时，桥接通过 `x-bridge-browser` 区分 Chrome / Edge，只向当前选中的浏览器返回任务；其他浏览器的 `/state` 返回待命，其进度、图片和结果回调被拒绝且不改变任务。切换浏览器会清除旧心跳，任务执行期间禁止切换。未配置后备时沿用单扩展兼容行为。该能力仍使用协议 v2，需重新导出加载当前扩展。
 
@@ -38,15 +38,14 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 ```
 
 过程通知默认关闭。开启后，接收确认与生成并行。最终回复或失败提示会等接收确认结束或超时后再发送。
-命令先处理；主桥只接管自身注册的路由，其他 Koishi 插件通过标准指令注册的斜杠命令（如 `/danbooru`、`/anime`、`/lm` 等）会自动放行给 Koishi 指令管线，不会误报未知命令或被转发为聊天内容。聊天模式下已注册的 `natural` 图片插件可通过本地规则或独立的网页意图分类请求执行，其余授权普通内容通过 Koishi `next(fallback)` 转发；未安装 `koishi-plugin-lmstudio` 时 `/lm` 仍保留安装提示。
-命令目录 `commands/catalog.cjs` 共用路由与帮助，新旧入口使用相同操作 ID 和权限；未注册的未知斜杠命令返回帮助，图片和引用中的非外部命令仍按内容处理。
+命令先处理；主桥只接管自身注册的路由，其他 Koishi 插件通过标准指令注册的命令（含斜杠、空前缀及自定义前缀，如 `/danbooru`、`danbooru`、`/lm` 等）会自动放行给 Koishi 指令管线，不会误报未知命令或被转发为聊天内容。聊天模式下已注册的 `natural` 图片插件可通过本地规则或独立的网页意图分类请求执行，其余授权普通内容通过 Koishi `next(fallback)` 转发。
+命令目录 `commands/catalog.cjs` 共用路由与帮助；未注册的未知斜杠命令返回帮助，图片和引用中的非外部命令仍按内容处理。
 
 ## 状态落盘
 
 | 路径 | 内容 |
 | --- | --- |
 | `conversations.json` | v2 话题归属、名称、选择、mode、各上下文设置与远端编号 |
-| `conversations.json.v1-<摘要>.bak`、`conversations.json.v2-<摘要>.bak` | 首次保存格式迁移或同范围重复话题编号修复前的原文件 |
 | `preferences.json` | 用户在各聊天中的通知偏好 |
 | `skills/<name>/SKILL.md` | 默认技能正文；外部 `skillsDir` 只读 |
 | `presets/<名称>.md` | 公共角色预设及可选作者注释 |
@@ -65,7 +64,7 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 | `jobs/<id>/timing.json` | 最近等待原因与时间采样，覆盖更新而非追加轮询日志 |
 | `web-bridge-token`、`web-bridge-port` | 随机配对令牌与实际监听端口 |
 
-群画廊和 QQ 趣味抽图分别在各自的 `dataDir` 保存待传队列和 Coser 名录缓存。群画廊默认使用实例的 `data/codex-image-local`。Coser 名录缓存默认跟随主桥的数据目录。自定义数据目录可在对应插件中设置。独立运行的 `koishi-plugin-lmstudio`（`/lm`）默认使用实例的 `data/lmstudio-plugin`；通过主桥 `/mode 本地` 运行的对话仍保存在主桥 `dataDir/lmstudio/`。
+群画廊和 QQ 趣味抽图分别在各自的 `dataDir` 保存待传队列和 Coser 名录缓存。群画廊默认使用实例的 `data/chatgpt-bridge`。Coser 名录缓存默认跟随主桥的数据目录。自定义数据目录可在对应插件中设置。独立运行的 `koishi-plugin-lmstudio`（`/lm`）默认使用实例的 `data/lmstudio-plugin`；通过主桥 `/mode 本地` 运行的对话仍保存在主桥 `dataDir/lmstudio/`。
 
 `job.json` 是任务依据，摘要通过文件指纹与自身校验和验证；缺失、损坏或过期时重建，摘要写入失败不影响已提交任务。
 启动时优先读取摘要，终态正文按授权查询或重发需要加载，最近历史正文最多缓存 32 条，活动任务单独保留。
@@ -74,7 +73,7 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 群记忆仅在内容、设置、限频或过期记录变化时写盘，重复消息及无变化清理不重写。
 
 任务与消息文件按私密权限保存（POSIX 文件 0600、目录 0700），运行数据被 Git 忽略。
-早期生图任务没有版本字段，载入时跳过且不删除；v1 会话迁移与回退见[三种模式](three-modes.md#数据兼容与回退)。
+会话存储采用严格的 v2 格式，详见[三种模式](three-modes.md#存储与协议版本)。
 
 ## 授权、会话与群
 
@@ -104,7 +103,7 @@ ChatGPT 沿用 `webThreadId`；Gemini、DeepSeek 编号在 `contexts.chat.provid
 | `POST /result` | 提交有序片段，验证类型、总量、图片上限及资产已上传 |
 | `POST /failure` | 技术失败和页面诊断 |
 
-图片单独上传，避免 JSON base64 膨胀。JSON 与图片回调均校验 provider；旧 ChatGPT 回调可缺省字段，新后台需要对应扩展能力。
+图片单独上传，避免 JSON base64 膨胀。所有进度、图片与结果回调都要求显式携带并匹配 `provider`，新后台另需声明对应扩展能力。
 工作模式要求 `web-modes`，原生技能另要求 `native-skills`，Gemini/DeepSeek 各有 provider 能力标记，缺少能力时在下发前拒绝。
 网页任务只下发技能名称与用户原文，不传本机技能正文。扩展在原生菜单选择唯一同名项、验证标记后才发送。
 

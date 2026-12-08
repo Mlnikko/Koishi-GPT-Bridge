@@ -8,14 +8,14 @@ const { Conversations } = require('../../src/core/conversations.cjs');
 const { normalizeConfig } = require('../../src/core/config.cjs');
 const tick = () => new Promise(setImmediate);
 
-function fixture(t, overrides = {}, run = async () => [{ type: 'text', text: '模型回复' }], web = { close() {} }) {
+function fixture(t, overrides = {}, chat = async () => ({ text: '模型回复', truncated: false, model: 'local-model' }), web = { close() {} }, localConfig = () => ({})) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-test-'));
   const config = normalizeConfig({ allowedUsers: ['alice'], ...overrides }, root);
   const chats = new Conversations(path.join(root, 'conversations.json'));
   chats.setMode(chats.ensure('alice', 'qq:alice'), 'local', 'local-model');
-  const local = { run, resolveModel: async model => model };
+  const local = { chat, resolveModel: async model => model };
   const bot = createBot(config, { chats, presets: {}, skills: {}, preferences: { enabled: () => true },
-    ...adapters({ chats, config, local, web }), logger: { info() {}, warn() {} },
+    ...adapters({ chats, config, local, web }), logger: { info() {}, warn() {} }, localConfig,
     imageLoader: () => assert.fail('over-budget inputs must fail before downloading') });
   t.after(() => { bot.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const session = { platform: 'qq', channelId: 'alice', userId: 'alice', messageId: 'm1', timestamp: Date.now(),
@@ -137,7 +137,7 @@ test('text-only messages can be delivered when the attachment staging directory 
 
 test('slow QQ acceptance never delays generation, while the final reply stays after acceptance', async t => {
   const events = [];
-  const { bot, session } = fixture(t, {}, async () => { events.push('generate'); return [{ type: 'text', text: '模型回复' }]; });
+  const { bot, session } = fixture(t, {}, async () => { events.push('generate'); return { text: '模型回复', truncated: false, model: 'local-model' }; });
   let release; const held = new Promise(resolve => { release = resolve; });
   session.send = async content => {
     if (content.startsWith('已接收')) { events.push('accept-start'); await held; events.push('accept-end'); }
@@ -166,8 +166,8 @@ test('a failed acceptance notification does not prevent the final reply', async 
 
 test('a later accepted job in the same channel cannot overtake a reply awaiting acceptance', async t => {
   const generated = [], replies = [];
-  const { bot, chats, session } = fixture(t, {}, async job => {
-    const text = job.input[0].text; generated.push(text); return [{ type: 'text', text }];
+  const { bot, chats, session } = fixture(t, {}, async req => {
+    const text = req.input[0].text; generated.push(text); return { text, truncated: false, model: req.model };
   });
   let release; const held = new Promise(resolve => { release = resolve; });
   session.elements = [{ type: 'text', attrs: { content: 'first' } }];
@@ -186,7 +186,7 @@ test('a later accepted job in the same channel cannot overtake a reply awaiting 
 
 test('local plain text overflow is rejected before enqueueing or downloading images', async t => {
   let runs = 0;
-  const { bot, session, root } = fixture(t, { maxTextChars: 2000, lmStudioHistoryChars: 1500 }, async () => { runs++; });
+  const { bot, session, root } = fixture(t, { maxTextChars: 2000 }, async () => { runs++; return { text: 'ok', truncated: false, model: 'local-model' }; }, { close() {} }, () => ({ historyChars: 1500 }));
   session.elements = [{ type: 'text', attrs: { content: 'x'.repeat(1800) } }, { type: 'img', attrs: { src: 'https://example.com/image.png' } }];
   assert.match(await bot.forward(session), /上下文字数/);
   assert.equal(runs, 0);

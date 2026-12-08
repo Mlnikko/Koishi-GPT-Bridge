@@ -58,3 +58,33 @@ test('shares cold loads, persists a roster, and keeps it during a failed refresh
   assert.equal(calls, 2);
   assert.equal(warnings.length, 1);
 });
+
+test('rejects oversized wiki HTML responses and cancels response streams cleanly', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-coser-limit-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  let cancelledOversize = false, cancelledHttp = false, pulledChunks = 0;
+  const warnings = [];
+  const logger = { warn: msg => warnings.push(msg) };
+  const oversized = createWikiRoster(root, logger, {
+    request: async () => new Response(new ReadableStream({
+      pull(controller) {
+        if (++pulledChunks > 14) controller.close();
+        else controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+      cancel() { cancelledOversize = true; },
+    })),
+  });
+  await assert.rejects(oversized('明日方舟'), /暂时不可用/);
+  assert.equal(cancelledOversize, true);
+  assert.ok(pulledChunks <= 12, `expected early abort, pulled ${pulledChunks} MiB chunks`);
+
+  const nonOk = createWikiRoster(root, logger, {
+    request: async () => ({
+      ok: false, status: 502,
+      body: { cancel: async () => { cancelledHttp = true; } },
+    }),
+  });
+  await assert.rejects(nonOk('明日方舟'), /暂时不可用/);
+  assert.equal(cancelledHttp, true);
+  assert.equal(warnings.length, 2);
+});
