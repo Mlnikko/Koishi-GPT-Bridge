@@ -8,7 +8,7 @@
 在 Koishi 插件市场搜索 `chatgpt-bridge`。独立 npm 实例也可在实例目录安装：
 
 ```bash
-npm install koishi-plugin-chatgpt-bridge@0.6.0 --registry=https://registry.npmjs.org
+npm install koishi-plugin-chatgpt-bridge@0.7.0 --registry=https://registry.npmjs.org
 ```
 
 Koishi Desktop 的依赖由插件市场管理。启用前填写：
@@ -27,7 +27,7 @@ Koishi Desktop 的依赖由插件市场管理。启用前填写：
 
 ## 安装本地模型插件
 
-使用本地模式时，从独立仓库的 Actions 构建产物或 Release 取得 LM Studio 插件安装包。在 Koishi 实例目录安装并启用 `lmstudio`，然后发送 `/mode 本地`。[LM Studio 插件和独立使用说明](https://github.com/Mlnikko/Koishi-LMStudio)
+使用本地模式时，在 Koishi 插件市场搜索安装 `lmstudio`（或通过 npm 安装 `koishi-plugin-lmstudio`）并启用，然后发送 `/mode 本地`。[LM Studio 插件和独立使用说明](https://github.com/Mlnikko/Koishi-LMStudio)
 
 迁移已有 Bridge 实例时，请沿用原数据目录、服务地址和模型编号。Bridge 的 `lmStudio*` 配置继续生效，通过 Bridge 进行的对话会读取原有历史、预设和技能。插件的独立 `/lm` 命令使用自己的白名单和数据目录；Bridge 会将 `/lm` 及 `/lm.*` 交给 `lmstudio` 处理，未启用 `lmstudio` 时仅在私聊或群内 `@` 提示安装。
 
@@ -40,7 +40,7 @@ npm install "/仓库路径/dist/plugins/koishi-plugin-group-gallery-0.1.0.tgz"
 npm install "/仓库路径/dist/plugins/koishi-plugin-qq-image-draw-0.5.0.tgz"
 ```
 
-要接收主桥生成的新图或使用 QQ 趣味抽图生图，需启用提供 `chatgptBridge` 服务的主桥。按[上文步骤](#安装插件)安装主桥 0.6.0。使用源码链接部署的实例可以直接加载更新后的主桥。
+要接收主桥生成的新图或使用 QQ 趣味抽图生图，需启用提供 `chatgptBridge` 服务的主桥。按[上文步骤](#安装插件)安装主桥 0.7.0。使用源码链接部署的实例可以直接加载更新后的主桥。
 
 在 `koishi.yml` 的 `plugins` 下按需启用：
 
@@ -105,7 +105,7 @@ macOS 和 Windows 会查找常见安装位置。非标准安装可分别填写�
 先启动插件，再在 **Koishi 实例目录（`koishi.yml` 所在目录）**运行：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.6.0 koishi-gpt-bridge-setup
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.0 koishi-gpt-bridge-setup
 ```
 
 默认导出到 `<实例>/data/codex-image-local/browser-extension/`，在扩展管理页加载该目录。
@@ -113,8 +113,8 @@ npx --yes --package=koishi-plugin-chatgpt-bridge@0.6.0 koishi-gpt-bridge-setup
 从其他位置运行或使用自定义配置时，显式指定实例与相同的数据目录：
 
 ```bash
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.6.0 koishi-gpt-bridge-setup --instance-dir "/实际路径/Koishi 实例" --data-dir "data/my-gpt" --port 5142
-npx --yes --package=koishi-plugin-chatgpt-bridge@0.6.0 koishi-gpt-bridge-doctor "/实际路径/Koishi 实例/data/my-gpt"
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.0 koishi-gpt-bridge-setup --instance-dir "/实际路径/Koishi 实例" --data-dir "data/my-gpt" --port 5142
+npx --yes --package=koishi-plugin-chatgpt-bridge@0.7.0 koishi-gpt-bridge-doctor "/实际路径/Koishi 实例/data/my-gpt"
 ```
 
 相对 `dataDir`、`skillsDir` 从实例目录解析。`--output` 可指定其他空目录或工具已管理的目录，不能导出到 npm 插件包内。

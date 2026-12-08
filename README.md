@@ -4,9 +4,9 @@
 网页模式复用已登录账号，无需模型 API Key，能力与额度以账号为准。DeepSeek 不提供生图、改图或原生技能；相关文字请求仍会照常提交并回传答复。
 
 包名 `koishi-plugin-chatgpt-bridge`，市场搜索名与配置键 `chatgpt-bridge`。项目原名 ChatGPT Bridge，更名不影响已有数据和配对。
-当前发布版本为 **0.6.0**。版本差异见[更新记录](docs/release-notes.md)。
+当前发布版本为 **0.7.0**。版本差异见[更新记录](docs/release-notes.md)。
 
-[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.6.0/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.6.0/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.6.0)
+[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.7.0/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.7.0/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.7.0)
 
 ## 快速安装
 
@@ -25,7 +25,7 @@
 
 ## 可选插件
 
-| Koishi 配置键 | 单独启用 | 搭配 0.6.0 主桥 |
+| Koishi 配置键 | 单独启用 | 搭配 0.7.0 主桥 |
 | --- | --- | --- |
 | `lmstudio` | 使用 `/lm` 与本机模型对话或问图 | 为 `/mode 本地` 和本地群友模式提供推理服务 |
 | `group-gallery` | 连接现有画廊服务，续传本机积压的图片 | 收到指定 QQ 群的 ChatGPT 生成图后自动入队上传 |
