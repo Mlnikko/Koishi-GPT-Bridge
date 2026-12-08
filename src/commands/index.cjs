@@ -8,9 +8,9 @@ const { conversation, defaultChatName } = require('../app/session-scope.cjs');
 const { textMessage } = require('../lib/feedback.cjs');
 const { CommandPermissions } = require('../core/command-permissions.cjs');
 
-function createCommands({ bot, chats, skills, presets, config, readCommand, sendMenu }) {
+function createCommands({ bot, chats, skills, presets, config, readCommand, sendMenu, isExternalCommand }) {
   const permissions = new CommandPermissions(config);
-  const registry = new CommandRegistry({ readCommand, permissions, groupFriendGroups: config.groupFriendGroups });
+  const registry = new CommandRegistry({ readCommand, permissions, groupFriendGroups: config.groupFriendGroups, isExternalCommand });
   const command = (definition, description) => registry.command(definition, description);
   const manage = fn => ({ session }, value) => textMessage(fn(bot.owner(session), conversation(session), value,
     defaultChatName(session, config), bot.userOwner(session), session));

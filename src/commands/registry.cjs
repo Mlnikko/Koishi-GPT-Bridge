@@ -16,9 +16,13 @@ const pathOrder = Object.values(COMMAND_CATALOG).flatMap(item => [item.path, ...
 const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 class CommandRegistry {
-  constructor({ readCommand, permissions = new CommandPermissions({}), groupFriendGroups = [] }) {
+  constructor({ readCommand, permissions = new CommandPermissions({}), groupFriendGroups = [], isExternalCommand = () => false }) {
     this.items = new Map(); this.routes = []; this.readCommand = readCommand; this.permissions = permissions;
     this.groupFriendGroups = new Set(groupFriendGroups);
+    this.isExternalCommand = isExternalCommand;
+  }
+  owns(session, text) {
+    return Boolean(this.routes.find(route => route.pattern.test(text) && (!route.accepts || route.accepts(session))));
   }
   command(definition, description) {
     const name = definition.split(' ')[0];
@@ -128,7 +132,10 @@ class CommandRegistry {
     const match = /^(\/[a-z]+)(?=\s|$)/i.exec(text);
     if (!match) return next();
     const command = this.routes.find(route => route.pattern.test(text) && (!route.accepts || route.accepts(session)));
-    if (!command) return '没有这个命令：' + match[1] + '。/help 查看常用命令。';
+    if (!command) {
+      if (this.isExternalCommand(session, text)) return next();
+      return '没有这个命令：' + match[1] + '。/help 查看常用命令。';
+    }
     const value = command.pattern.exec(text)[1]?.trim();
     const denied = this.permissions.denial(session, command.name, value, command.role);
     if (denied) return denied;

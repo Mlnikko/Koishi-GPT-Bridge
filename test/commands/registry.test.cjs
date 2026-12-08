@@ -57,3 +57,25 @@ test('canonical and compatibility routes authorize the same actions before execu
   assert.deepEqual(await dispatch('/task retry id', { isDirect: false }), { action: '/retry', value: 'id' });
   assert.deepEqual(await dispatch('/admin provider gemini', { userId: 'manager' }), { action: '/provider', value: 'gemini' });
 });
+
+test('unknown slash commands pass through to Koishi when registered by another plugin while Bridge keeps owned routes', async () => {
+  const external = new Set(['/danbooru', '/anime', '/status']);
+  const registry = new CommandRegistry({
+    readCommand: () => [],
+    permissions: new CommandPermissions({ commandPermissions: false }),
+    isExternalCommand: (_session, text) => external.has(text.split(/\s+/, 1)[0].toLowerCase()),
+  });
+  registry.command('/status [编号:string]', '/status').action((_context, value) => ({ action: '/status', value }));
+
+  let passed = 0;
+  const run = text => registry.dispatch(
+    { platform: 'qq', userId: 'user', isDirect: true, stripped: { content: text } },
+    () => { passed++; return 'koishi-next'; },
+  );
+
+  assert.deepEqual(await run('/status'), { action: '/status', value: undefined });
+  assert.equal(await run('/danbooru --help'), 'koishi-next');
+  assert.equal(await run('/ANIME hatsune_miku'), 'koishi-next');
+  assert.equal(passed, 2);
+  assert.match(await run('/unknowncmd'), /没有这个命令：\/unknowncmd/);
+});

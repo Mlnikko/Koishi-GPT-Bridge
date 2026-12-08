@@ -22,6 +22,7 @@ const { WEB_PROVIDERS } = require('./core/web-providers.cjs');
 const { createLMStudioProvider } = require('./adapters/providers/lmstudio.cjs');
 const { createQQPlatform } = require('./adapters/platforms/qq.cjs');
 const { toSegments } = require('./adapters/koishi/message.cjs');
+const { isRegisteredKoishiCommand } = require('./adapters/koishi/commands.cjs');
 const { submissionText } = require('./core/message.cjs');
 const { registerOnboarding } = require('./app/onboarding.cjs');
 const { accessFilter } = require('./app/session-scope.cjs');
@@ -93,7 +94,8 @@ exports.apply = (ctx, rawConfig) => {
   const bot = createBot(config, { chats, presets, skills, preferences, providers, platforms, logger, groupFriend,
     onGeneratedImages: (job, session) => publishGeneratedImages(ctx, job, session) });
   const commands = createCommands({ bot, chats, skills, presets, config, readCommand: toSegments,
-    sendMenu: (session, menu) => platforms.forSession(session).sendHelpMenu?.(session, menu) });
+    sendMenu: (session, menu) => platforms.forSession(session).sendHelpMenu?.(session, menu),
+    isExternalCommand: (session, text) => isRegisteredKoishiCommand(ctx, session, text) });
   const natural = new NaturalCommands({ commands, qq, providers, config });
   async function forwardChat(session) {
     const chat = bot.currentChat(session);
@@ -121,21 +123,27 @@ exports.apply = (ctx, rawConfig) => {
   });
   const authorized = accessFilter(platforms);
   const scope = ctx.intersect(session => authorized(session) || groupFriend.accepts(session));
-  const standaloneLocal = session => /^\/lm(?:[.\s]|$)/i.test(
-    (session.stripped?.content ?? submissionText(toSegments(session.elements))).trim());
+  const messageText = session => (session.stripped?.content ?? submissionText(toSegments(session.elements))).trim();
+  const externalCommand = (session, text = messageText(session)) =>
+    !commands.owns(session, text) && isRegisteredKoishiCommand(ctx, session, text);
+  const standaloneLocal = session => !ctx.lmstudio && /^\/lm(?:[.\s]|$)/i.test(messageText(session));
   scope.middleware((session, next) => {
+    if (externalCommand(session)) return next();
     if (standaloneLocal(session)) {
       const info = qq.groupMessageInfo(session);
-      if (ctx.lmstudio || info.isBot || (!session.isDirect && !info.mentioned)) return next();
+      if (info.isBot || (!session.isDirect && !info.mentioned)) return next();
       return '请安装并启用 koishi-plugin-lmstudio。';
     }
     const shortcut = qq.isBareGroupMention(session) ? '/help' : undefined;
     const dispatch = fallback => commands.dispatch(session, fallback, shortcut);
     return groupFriend.accepts(session)
-      ? groupFriend.handle(session, dispatch, () => forwardChat(session), next, shortcut)
+      ? groupFriend.handle(session, dispatch, () => next(() => forwardChat(session)), next, shortcut)
       : dispatch(next);
   }, true);
-  scope.middleware((session, next) => standaloneLocal(session) || groupFriend.accepts(session) ? next() : next(() => forwardChat(session)));
+  scope.middleware((session, next) =>
+    externalCommand(session) || standaloneLocal(session) || groupFriend.accepts(session)
+      ? next()
+      : next(() => forwardChat(session)));
   if (config.retentionDays > 0) {
     bot.prune();
     ctx.setInterval(() => bot.prune(), 6 * 60 * 60 * 1000);
