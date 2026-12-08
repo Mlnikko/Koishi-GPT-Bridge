@@ -74,3 +74,89 @@ test('Koishi connects a late-loaded LM Studio plugin, keeps old local history an
   assert.equal(requests.length, 3);
   assert.equal(fs.readdirSync(path.join(root, 'bridge-state/jobs')).length, 2);
 });
+
+test('Koishi connects published chat()-only lmstudio plugins without desktopPresets and preserves desktop preset selection', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-lm011-'));
+  const presetsDir = path.join(root, 'lm-presets');
+  fs.mkdirSync(presetsDir, { recursive: true });
+  fs.writeFileSync(path.join(presetsDir, 'koko.preset.json'), JSON.stringify({
+    name: '可可 · 测试',
+    operation: { fields: [
+      { key: 'llm.prediction.systemPrompt', value: '你是测试猫娘' },
+      { key: 'llm.prediction.temperature', value: 0.6 },
+    ] },
+  }));
+  const stages = [], disposes = [], sent = [], chatCalls = [], roots = [];
+  const ctx = {
+    set(name, value) { this[name] = value; },
+    intersect: filter => ({ middleware: fn => stages.push({ filter, fn }) }),
+    setInterval: () => {},
+    on: (event, fn) => { if (event === 'dispose') disposes.push(fn); },
+    logger: () => ({ info: () => {}, warn: () => {} }),
+  };
+  t.after(() => { for (const fn of disposes) fn(); fs.rmSync(root, { recursive: true, force: true }); });
+  bridge.apply(ctx, {
+    allowedUsers: ['*'],
+    commandPermissions: false,
+    dataDir: path.join(root, 'bridge-state'),
+    webBridgePort: 0,
+    notifyProgress: false,
+    lmStudioPresetsDir: presetsDir,
+    lmStudioDefaultPreset: 'lmstudio/可可 · 测试',
+  });
+
+  const dispatch = async (s, text) => {
+    s.stripped = { content: text };
+    const run = async index => {
+      if (index === stages.length) return;
+      const stage = stages[index];
+      if (!stage.filter(s)) return run(index + 1);
+      return stage.fn(s, async fallback => {
+        const result = await run(index + 1);
+        return result === undefined && typeof fallback === 'function' ? fallback() : result;
+      });
+    };
+    return run(0);
+  };
+  const makeSession = (text, id) => ({
+    platform: 'qq', userId: 'alice', channelId: 'alice', isDirect: true, messageId: id, timestamp: Date.now(),
+    elements: text ? [{ type: 'text', attrs: { content: text } }] : [],
+    send: async content => { sent.push(String(content)); return ['ack']; },
+  });
+
+  // Still fails when koishi-plugin-lmstudio is absent.
+  assert.match(await dispatch(makeSession('', 'm0'), '/preset show lmstudio/可可 · 测试'), /安装并启用 koishi-plugin-lmstudio/);
+
+  // Simulate koishi-plugin-lmstudio@0.1.1 service surface (no .run(), no .desktopPresets).
+  ctx.set('lmstudio', {
+    models: async () => ['gemma-local'],
+    resolveModel: async selected => selected || 'gemma-local',
+    clearHistory: () => {},
+    chat: async req => ({ text: req.id, truncated: false, model: 'gemma-local' }),
+    createClient(options) {
+      roots.push(options.root);
+      return {
+        models: async () => ['gemma-local'],
+        resolveModel: async selected => selected || 'gemma-local',
+        clearHistory: () => {},
+        chat: async req => {
+          chatCalls.push(req);
+          return { text: '猫娘回复：' + req.preset?.prompt, truncated: false, model: req.model };
+        },
+      };
+    },
+  });
+
+  const modeReply = await dispatch(makeSession('', 'm1'), '/mode 本地');
+  assert.match(modeReply, /gemma-local/);
+  const listReply = await dispatch(makeSession('', 'm2'), '/preset list');
+  assert.match(listReply, /lmstudio\/可可 · 测试 \[LM Studio\]/);
+  const reply = await dispatch(makeSession('你好呀', 'm3'), '你好呀');
+  assert.equal(reply, undefined);
+  for (let i = 0; i < 100 && !sent.some(text => text.includes('猫娘回复：你是测试猫娘')); i++) await delay(10);
+  assert.ok(sent.some(text => text.includes('猫娘回复：你是测试猫娘')));
+  assert.equal(chatCalls.length, 1);
+  assert.equal(chatCalls[0].preset.name, 'lmstudio/可可 · 测试');
+  assert.equal(chatCalls[0].preset.request.temperature, 0.6);
+  assert.ok(roots.every(entry => entry.endsWith(path.join('bridge-state', 'lmstudio'))));
+});

@@ -45,3 +45,81 @@ test('queue recovers an LM Studio receipt after restart without re-generating', 
   assert.equal(restored.model, 'local-chat');
   assert.equal(requests.length, 1);
 });
+
+test('createLMStudioProvider adapts chat()-only clients with image input, stateless groupFriend, desktop presets, and receipt recovery', async t => {
+  const { createLMStudioProvider } = require('../../src/adapters/providers/lmstudio.cjs');
+  const { createDesktopPresets } = require('../../src/core/desktop-presets.cjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lmstudio-chat-adapter-'));
+  const presetDir = path.join(root, 'desktop-presets');
+  fs.mkdirSync(presetDir, { recursive: true });
+  fs.writeFileSync(path.join(presetDir, 'role.preset.json'), JSON.stringify({
+    name: '故事助手',
+    operation: { fields: [
+      { key: 'llm.prediction.systemPrompt', value: '保持角色口吻' },
+      { key: 'llm.prediction.temperature', value: 0.35 },
+    ] },
+  }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const calls = [], progress = [];
+  const chatClient = {
+    models: async () => ['local-vision'],
+    resolveModel: async selected => selected || 'local-vision',
+    chat: async request => {
+      calls.push(request);
+      return { text: '已收到 ' + request.input.map(s => s.type).join('+'), truncated: false, model: request.model };
+    },
+  };
+  const desktopPresets = createDesktopPresets();
+  const provider = createLMStudioProvider({
+    getLocal: () => chatClient,
+    version: '0.6.0',
+    desktopPresets: () => desktopPresets,
+    maxImageBytes: 1024,
+  });
+
+  const jobDir = path.join(root, 'jobs');
+  const queue = new JobQueue(jobDir, (j, signal) => provider.run(j, {
+    chat: { backend: 'lmstudio', contexts: { local: { model: 'local-vision' } } },
+    signal,
+    remaining: () => 5000,
+    onProgress: text => progress.push(text),
+  }), async () => {}, { desktopPresets: () => desktopPresets });
+
+  const img = path.join(root, 'sample.png');
+  fs.writeFileSync(img, Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
+  const preset = desktopPresets.read('lmstudio/故事助手', presetDir);
+  const { job } = queue.enqueue({
+    owner: 'alice', conversation: 'qq:alice', sessionId: 'sess-1', backend: 'lmstudio', model: 'local-vision',
+    preset, segments: [{ type: 'text', text: '看看这张图' }, { type: 'image', file: img, ext: 'png', mime: 'image/png', size: 16 }],
+  });
+  await queue.pump();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].conversation, ['alice', 'qq:alice', 'sess-1']);
+  assert.equal(calls[0].preset.name, 'lmstudio/故事助手');
+  assert.equal(calls[0].preset.request.temperature, 0.35);
+  assert.equal(calls[0].input[0].text, '看看这张图');
+  assert.ok(Buffer.isBuffer(calls[0].input[1].bytes));
+  assert.deepEqual(progress, ['本地模型 local-vision 正在生成回复']);
+  assert.equal(fs.readFileSync(path.join(job.dir, 'reply.md'), 'utf8'), '已收到 text+image');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(job.dir, 'result.json'), 'utf8')), {
+    id: job.id,
+    segments: [{ type: 'text', text: '已收到 text+image' }],
+  });
+
+  job.status = 'running';
+  queue.save(job);
+  const rebooted = new JobQueue(jobDir, () => { throw Error('must recover from result.json'); }, async () => {}, {
+    desktopPresets: () => desktopPresets,
+  });
+  assert.equal(rebooted.jobs[0].status, 'ready');
+  assert.deepEqual(rebooted.find(job.id, job.owner, job.conversation).output, [{ type: 'text', text: '已收到 text+image' }]);
+
+  const { job: friendJob } = rebooted.enqueue({
+    owner: 'room-1', conversation: 'qq:room-1', sessionId: 'gf-1', backend: 'lmstudio', model: 'local-vision',
+    groupFriend: { key: 'room-1', epoch: 'e1', trigger: 'mention' },
+    segments: [{ type: 'text', text: '群里打个招呼' }],
+  });
+  await provider.run(friendJob, { chat: { backend: 'lmstudio', contexts: { local: { model: 'local-vision' } } }, remaining: () => 5000 });
+  assert.equal(calls[1].conversation, undefined);
+});

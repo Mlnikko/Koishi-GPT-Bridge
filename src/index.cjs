@@ -6,6 +6,7 @@ const { DATA_NAME, resolveDataDir } = require('./core/data-paths.cjs');
 const { Conversations } = require('./core/conversations.cjs');
 const { Preferences } = require('./core/preferences.cjs');
 const { Presets } = require('./core/presets.cjs');
+const { createDesktopPresets } = require('./core/desktop-presets.cjs');
 const { Skills } = require('./core/skills.cjs');
 const { WebBridge } = require('./adapters/transports/web-bridge.cjs');
 const { createBot } = require('./app/bot.cjs');
@@ -42,7 +43,8 @@ exports.apply = (ctx, rawConfig) => {
   const chats = new Conversations(path.join(root, 'conversations.json'), {
     defaultWebProvider: config.defaultWebProvider, defaultLocalPreset: config.lmStudioDefaultPreset,
   });
-  const presets = new Presets(path.join(root, 'presets'), config.lmStudioPresetsDir, () => ctx.lmstudio?.desktopPresets);
+  const desktop = createDesktopPresets();
+  const presets = new Presets(path.join(root, 'presets'), config.lmStudioPresetsDir, () => ctx.lmstudio && (ctx.lmstudio.desktopPresets || desktop));
   const skills = new Skills(config.skillsDir || path.join(root, 'skills'),
     config.skillsDir ? undefined : path.join(__dirname, '..', 'examples', 'skills'));
   const preferences = new Preferences(path.join(root, 'preferences.json'), config.notifyProgress);
@@ -50,7 +52,11 @@ exports.apply = (ctx, rawConfig) => {
   registerOnboarding(ctx, { web, version, baseDir });
   function getLocal() {
     if (!ctx.lmstudio) throw Error('本地模型需要安装并启用 koishi-plugin-lmstudio。');
-    return ctx.lmstudio.createClient({ root, baseUrl: config.lmStudioBaseUrl, apiKey: config.lmStudioApiKey,
+    // Published koishi-plugin-lmstudio@0.1.1+ exposes chat() (persisting under <root>/history)
+    // without desktopPresets, whereas legacy fixtures expose run() (under <root>/lmstudio).
+    const chatOnly = typeof ctx.lmstudio.chat === 'function' && !ctx.lmstudio.desktopPresets;
+    return ctx.lmstudio.createClient({ root: chatOnly ? path.join(root, 'lmstudio') : root,
+      baseUrl: config.lmStudioBaseUrl, apiKey: config.lmStudioApiKey,
       model: config.lmStudioModel, maxTokens: config.lmStudioMaxTokens, historyTurns: config.lmStudioHistoryTurns,
       historyChars: config.lmStudioHistoryChars, historyImages: config.lmStudioHistoryImages,
       historyImageBytes: config.lmStudioHistoryImageBytes, maxImageBytes: config.maxInputBytes, timeoutMs: config.replyTimeoutMs });
@@ -73,7 +79,7 @@ exports.apply = (ctx, rawConfig) => {
   const providers = new Providers([
     ...Object.keys(WEB_PROVIDERS).map(id => createWebProvider(id, { web, chats,
       ensureBrowser: options => browser.ensureConnected(options) })),
-    createLMStudioProvider({ getLocal, version }),
+    createLMStudioProvider({ getLocal, version, desktopPresets: () => presets.desktop?.(), maxImageBytes: config.maxInputBytes }),
   ], { onClose: () => { browser.close(); web.close(); } });
   const groupMemory = new GroupMemory(path.join(root, 'group-memory'), config);
   const groupFriend = new GroupFriend(config, { memory: groupMemory, platforms, logger,
