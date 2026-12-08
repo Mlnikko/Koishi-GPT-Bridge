@@ -342,7 +342,7 @@ class WebBridge {
     // Platform jobs share the runner's original budget across browser startup,
     // the FIFO and thread recovery. Studio supplies its own execution timeout.
     const deadlineAt=Date.now()+(remaining ? remaining() : timeoutMs);
-    if(modeOf(job)==='local')throw error('mode_mismatch','本地模型任务不能提交到网页');
+    if(job?.mode==='local'||job?.backend==='lmstudio')throw error('mode_mismatch','本地模型任务不能提交到网页');
     if(!site.modes.includes(modeOf(job)))throw error('mode_mismatch',site.label+' 不支持当前模式');
     if(modeOf(job)==='chat'&&job.skill)throw error('mode_mismatch','聊天模式不调用技能');
     if(!this.health().online)throw error('browser_offline',site.label+' 网页连接器未在线。请打开安装扩展的 Chrome 或 Edge 并启用扩展，等待连接后重试');

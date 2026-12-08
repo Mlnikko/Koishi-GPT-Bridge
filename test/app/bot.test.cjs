@@ -8,19 +8,25 @@ const { Conversations } = require('../../src/core/conversations.cjs');
 const { normalizeConfig } = require('../../src/core/config.cjs');
 const tick = () => new Promise(setImmediate);
 
-function fixture(t, overrides = {}, chat = async () => ({ text: '模型回复', truncated: false, model: 'local-model' }), web = { close() {} }, localConfig = () => ({})) {
+function fixture(t, overrides = {}, web = { close() {}, run: async () => [{ type: 'text', text: '网页回复' }] }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-test-'));
   const config = normalizeConfig({ allowedUsers: ['alice'], ...overrides }, root);
   const chats = new Conversations(path.join(root, 'conversations.json'));
-  chats.setMode(chats.ensure('alice', 'qq:alice'), 'local', 'local-model');
-  const local = { chat, resolveModel: async model => model };
-  const bot = createBot(config, { chats, presets: {}, skills: {}, preferences: { enabled: () => true },
-    ...adapters({ chats, config, local, web }), logger: { info() {}, warn() {} }, localConfig,
-    imageLoader: () => assert.fail('over-budget inputs must fail before downloading') });
+  chats.ensure('alice', 'qq:alice');
+  const bot = createBot(config, {
+    chats,
+    skills: {},
+    preferences: { enabled: () => true },
+    ...adapters({ chats, config, web }),
+    logger: { info() {}, warn() {} },
+    imageLoader: () => assert.fail('over-budget inputs must fail before downloading'),
+  });
   t.after(() => { bot.close(); fs.rmSync(root, { recursive: true, force: true }); });
-  const session = { platform: 'qq', channelId: 'alice', userId: 'alice', messageId: 'm1', timestamp: Date.now(),
-    elements: [{ type: 'text', attrs: { content: '你好' } }], send: async () => ['ok'] };
-  return { bot, root, session, chats, local };
+  const session = {
+    platform: 'qq', channelId: 'alice', userId: 'alice', messageId: 'm1', timestamp: Date.now(),
+    elements: [{ type: 'text', attrs: { content: '你好' } }], send: async () => ['ok'],
+  };
+  return { bot, root, session, chats };
 }
 
 test('Coser enqueues one standalone image and keeps it scoped to its requester in a shared group', async t => {
@@ -34,7 +40,7 @@ test('Coser enqueues one standalone image and keeps it scoped to its requester i
     fs.writeFileSync(path.join(job.dir, 'result-0.gif'), require('../helpers/media.cjs').animatedGif());
     return [{ type: 'text', text: '生成好了' }, { type: 'image', asset: 0, mime: 'image/gif' }];
   } };
-  const { bot, session, chats, root } = fixture(t, { groupChatShared: true, maxTextChars: 16 }, undefined, web);
+  const { bot, session, chats, root } = fixture(t, { groupChatShared: true, maxTextChars: 16 }, web);
   const sent = [], textReplies = [];
   const origin = { ...session, isDirect: false, channelId: 'one', send: async s => { textReplies.push(s); return ['ok']; },
     bot: { internal: {
@@ -89,7 +95,7 @@ test('Coser enqueues one standalone image and keeps it scoped to its requester i
 
 test('Coser reports text-only model output as a failed generation', async t => {
   const web = { close() {}, async run() { return [{ type: 'text', text: '请稍后再试' }]; } };
-  const { bot, session } = fixture(t, {}, undefined, web);
+  const { bot, session } = fixture(t, {}, web);
   const sent = [];
   session.send = async content => { sent.push(content); return ['ok']; };
   const id = bot.submitImage(session, { key: 'daily-coser:' + 'b'.repeat(64),
@@ -99,32 +105,6 @@ test('Coser reports text-only model output as a failed generation', async t => {
   assert.equal(sent.length, 1);
   assert.match(sent[0], /博丽灵梦 · 《东方 Project》/);
   assert.match(sent[0], /生图没有返回图片/);
-});
-
-test('a superseded mode request cannot clear the newer pending selection', async t => {
-  const { bot, session, local } = fixture(t);
-  const pending = new Map();
-  t.mock.method(local, 'resolveModel', model => new Promise(resolve => pending.set(model, () => resolve(model))));
-  const older = bot.switchMode(session, 'local', 'older');
-  const newer = bot.switchMode(session, 'local', 'newer');
-  const rejected = assert.rejects(older, /状态已变化/);
-  pending.get('older')(); await rejected;
-  pending.get('newer')(); await newer;
-  assert.equal(bot.currentChat(session).contexts.local.model, 'newer');
-});
-
-test('completed newer selections invalidate a delayed request even after restoring identical settings', async t => {
-  const { bot, session, local } = fixture(t);
-  let release, calls = 0;
-  t.mock.method(local, 'resolveModel', model => ++calls === 1
-    ? new Promise(resolve => { release = () => resolve(model); }) : Promise.resolve(model));
-  const older = bot.switchMode(session, 'local', 'local-model');
-  const rejected = assert.rejects(older, /状态已变化/);
-  await bot.switchMode(session, 'chat');
-  await bot.switchMode(session, 'local', 'local-model');
-  release(); await rejected;
-  assert.equal(bot.currentChat(session).mode, 'local');
-  assert.equal(bot.currentChat(session).contexts.local.model, 'local-model');
 });
 
 test('text-only messages can be delivered when the attachment staging directory is unavailable', async t => {
@@ -137,7 +117,10 @@ test('text-only messages can be delivered when the attachment staging directory 
 
 test('slow QQ acceptance never delays generation, while the final reply stays after acceptance', async t => {
   const events = [];
-  const { bot, session } = fixture(t, {}, async () => { events.push('generate'); return { text: '模型回复', truncated: false, model: 'local-model' }; });
+  const { bot, session } = fixture(t, {}, {
+    close() {},
+    async run() { events.push('generate'); return [{ type: 'text', text: '网页回复' }]; },
+  });
   let release; const held = new Promise(resolve => { release = resolve; });
   session.send = async content => {
     if (content.startsWith('已接收')) { events.push('accept-start'); await held; events.push('accept-end'); }
@@ -160,14 +143,19 @@ test('a failed acceptance notification does not prevent the final reply', async 
   session.send = async content => { sent.push(content); if (content.startsWith('已接收')) throw Error('QQ rejected acceptance'); return ['ok']; };
   await bot.forward(session);
   for (let i = 0; i < 5 && sent.length < 2; i++) await tick();
-  assert.equal(sent.at(-1), '模型回复');
+  assert.equal(sent.at(-1), '网页回复');
   assert.equal(bot.currentJob(session).delivery, 'sent');
 });
 
 test('a later accepted job in the same channel cannot overtake a reply awaiting acceptance', async t => {
   const generated = [], replies = [];
-  const { bot, chats, session } = fixture(t, {}, async req => {
-    const text = req.input[0].text; generated.push(text); return { text, truncated: false, model: req.model };
+  const { bot, chats, session } = fixture(t, {}, {
+    close() {},
+    async run(job) {
+      const text = job.input[0].text;
+      generated.push(text);
+      return [{ type: 'text', text }];
+    },
   });
   let release; const held = new Promise(resolve => { release = resolve; });
   session.elements = [{ type: 'text', attrs: { content: 'first' } }];
@@ -184,11 +172,14 @@ test('a later accepted job in the same channel cannot overtake a reply awaiting 
   assert.deepEqual(replies, ['first', 'second']);
 });
 
-test('local plain text overflow is rejected before enqueueing or downloading images', async t => {
+test('text overflow is rejected before enqueueing or downloading images', async t => {
   let runs = 0;
-  const { bot, session, root } = fixture(t, { maxTextChars: 2000 }, async () => { runs++; return { text: 'ok', truncated: false, model: 'local-model' }; }, { close() {} }, () => ({ historyChars: 1500 }));
-  session.elements = [{ type: 'text', attrs: { content: 'x'.repeat(1800) } }, { type: 'img', attrs: { src: 'https://example.com/image.png' } }];
-  assert.match(await bot.forward(session), /上下文字数/);
+  const { bot, session, root } = fixture(t, { maxTextChars: 100 }, {
+    close() {},
+    async run() { runs++; return [{ type: 'text', text: 'ok' }]; },
+  });
+  session.elements = [{ type: 'text', attrs: { content: 'x'.repeat(120) } }, { type: 'img', attrs: { src: 'https://example.com/image.png' } }];
+  assert.match(await bot.forward(session), /文字最多 100 字/);
   assert.equal(runs, 0);
   assert.deepEqual(fs.readdirSync(path.join(root, 'jobs')), []);
 });

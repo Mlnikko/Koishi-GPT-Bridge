@@ -1,12 +1,11 @@
 'use strict';
 const { splitText } = require('../lib/reply.cjs');
-const { modeOf, contextOf, modeLabel } = require('../core/modes.cjs');
+const { contextOf, modeLabel } = require('../core/modes.cjs');
 function registerSkills({ command, manage, chats, skills, busy, maxTextChars, permissions }) {
-  command('/skill [名称:text]', '技能库；list/show 查看，名称选择，off 关闭').action(manage((owner, chat, value, defaultName, _author, session) => {
+  command('/skill [名称:text]', '工作模式原生技能；list/show 查看，名称选择，off 关闭').action(manage((owner, chat, value, defaultName, _author, session) => {
     const current = chats.current(owner, chat);
-    const skillMode = modeOf(current) === 'local' ? 'local' : 'work';
-    const selected = contextOf(current, skillMode).skill;
-    const label = `当前技能：${selected || '未启用'}（${skillMode === 'local' ? '本地文字规则' : '工作模式原生技能'}）。`;
+    const selected = contextOf(current, 'work').skill;
+    const label = `当前技能：${selected || '未启用'}（工作模式原生技能）。`;
     if (value && /[\r\n]/.test(value)) throw Error('用法：/skill [名称|list 页码|show 名称|off]');
     const parsed = /^(list|show|off)(?:[ \t]+(.*))?$/.exec(value || '');
     const action = parsed?.[1], argument = parsed?.[2]?.trim();
@@ -47,7 +46,7 @@ function registerSkills({ command, manage, chats, skills, busy, maxTextChars, pe
     const skill = skills.read(value.replace(/^@/, '').replace(/[ \t]+/g, '-'));
     const s = current || chats.ensure(owner, chat, defaultName);
     chats.setSkill(s.id, owner, chat, skill.name);
-    return `已选择技能：${skill.name}。下一条消息起生效；/skill off 关闭。\n当前模式：${modeLabel(s)}。工作模式调用网页已安装的原生 @技能；本地模型使用本机 SKILL.md。`;
+    return `已选择技能：${skill.name}。下一条消息起生效；/skill off 关闭。\n当前模式：${modeLabel(s)}。工作模式调用网页已安装的原生 @技能。`;
   }));
 }
 module.exports = { registerSkills };

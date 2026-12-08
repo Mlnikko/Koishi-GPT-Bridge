@@ -27,20 +27,19 @@ Koishi Desktop 的依赖由插件市场管理。启用前填写：
 
 ## 安装本地模型插件
 
-使用本地模式时，在 Koishi 插件市场搜索安装 `lmstudio`（或通过 npm 安装 `koishi-plugin-lmstudio`）并启用，然后在 `lmstudio` 插件配置中设置 `baseUrl`、`apiKey`、`model`、`presetsDir`、`defaultPreset`、`historyChars` 等参数，最后在 QQ 发送 `/mode 本地`。[LM Studio 插件和独立使用说明](https://github.com/Mlnikko/Koishi-LMStudio)
+在 Koishi 插件市场搜索安装 `lmstudio`（或通过 npm 安装 `koishi-plugin-lmstudio`）并启用。按需在该插件中设置 `baseUrl`、`apiKey`、`model` 和预设等参数，然后在 QQ 发送 `/lm 消息` 开始本机对话。[LM Studio 插件和独立使用说明](https://github.com/Mlnikko/Koishi-LMStudio)
 
-`chatgpt-bridge` 不再重复维护任何 `lmStudio*` 配置项，本地模式直接复用 `ctx.lmstudio` 服务及其配置与桌面预设。通过主桥 `/mode 本地` 进行的对话历史仍保存在主桥 `dataDir/lmstudio/`，与 `lmstudio` 独立 `/lm` 命令使用的数据目录和白名单互不干扰；主桥会自动放行其他 Koishi 插件注册的标准命令（含 `/lm`、`/danbooru` 等）。
+升级后，主桥会从话题列表中停用旧版本地话题。原先选中这类话题时，普通消息会收到提示。发送 `/lm 消息` 可开始新的本机对话，发送 `/chat new` 或 `/chat use 编号` 可明确切换到网页对话。旧本地记录保留在原数据目录作为归档。
 
-## 安装群画廊和 QQ 趣味抽图
+## 安装群画廊与独立扩展插件
 
-群画廊和 QQ 趣味抽图各自是一个可选 Koishi 插件。当前从源码安装。在仓库根目录运行 `npm run pack:plugins`，再在使用 npm 管理依赖的 Koishi 实例目录执行所需的那一行，将路径替换为本机仓库路径。
+群画廊（`koishi-plugin-group-gallery`）是一个可选 Koishi 插件，当前从本仓库源码构建安装。在仓库根目录运行 `npm run pack:plugins`，再在使用 npm 管理依赖的 Koishi 实例目录执行：
 
 ```bash
 npm install "/仓库路径/dist/plugins/koishi-plugin-group-gallery-0.1.1.tgz"
-npm install "/仓库路径/dist/plugins/koishi-plugin-qq-image-draw-0.5.1.tgz"
 ```
 
-要接收主桥生成的新图或使用 QQ 趣味抽图生图，需启用提供 `chatgptBridge` 服务的主桥。按[上文步骤](#安装插件)安装主桥 0.7.1。使用源码链接部署的实例可以直接加载更新后的主桥。
+Coser 盲盒（`koishi-plugin-coser`）与 Danbooru 插画（`koishi-plugin-danbooru`）可按需独立安装与启停。启用 QQ 消息按钮菜单后，可把 `/coser`、`/anime` 等指令加到菜单中。
 
 在 `koishi.yml` 的 `plugins` 下按需启用：
 
@@ -48,32 +47,46 @@ npm install "/仓库路径/dist/plugins/koishi-plugin-qq-image-draw-0.5.1.tgz"
 plugins:
   group-gallery:
     dataDir: data/chatgpt-bridge
-  qq-image-draw:
-    enableCoser: true
+  coser:
+    dataDir: data/coser
 ```
 
 - **群画廊**需要现有画廊服务。新安装在插件表单中填写 `url`、`groupId` 和 `key`。上面的最小配置适用于原数据目录中已有 `gallery-upload.json` 的实例。重启后插件会继续处理该目录的 `gallery-outbox/`。收到新图需要同时启用主桥。字段格式见[运维说明](operations.md#可选服务配置)。
-- **QQ 趣味抽图**通过主桥提供 Coser 盲盒。`coserWorks` 可指定作品和角色。[Coser 盲盒用法](commands.md#coser-盲盒)
 - **从内置群画廊升级**时，先等在途任务完成并停止旧实例，保留完整数据目录。在 `group-gallery` 的 `dataDir` 中填写 `gallery-outbox/` 的父目录。画廊沿用原发布地址与群标识即可续传。
+
+### QQ 消息按钮菜单
+
+独立项目 `Koishi-QQ-Button-Menu` 的 npm 包名为 `koishi-plugin-qq-button-menu`。从源码部署时，在该项目目录运行 `npm pack`，再从 Koishi 实例目录安装生成的包。
+
+```bash
+npm install "/源码路径/Koishi-QQ-Button-Menu/koishi-plugin-qq-button-menu-0.1.0.tgz"
+```
+
+在 `koishi.yml` 的 `plugins` 中加入 `qq-button-menu`。在控制台左侧打开 **QQ 消息按钮菜单**，或直接配置 `buttons` 和 `enabledSections`。同时启用主桥后，`/bridge.help` 可以打开带主桥帮助分类的菜单。见[菜单用法](commands.md#qq-消息按钮菜单)和[配置示例](../koishi.example.yml)。
+
+从 `qq-panel` 开发版切换时，将配置移到 `qq-button-menu` 下，并沿用原 `dataDir`。默认保存位置为 `data/qq-panel/panel.json`。
 
 ## 通过控制台安装 Chrome / Edge 扩展
 
 1. 启用插件，打开配置页上方或左侧菜单的 **浏览器扩展安装与连接**。
-2. 选择 Chrome 或 Edge。Koishi Desktop 点击 **保存 Chrome / Edge 扩展 ZIP 到本机**，在系统窗口选择保存位置；独立浏览器点击 **下载 Chrome / Edge 扩展 ZIP**。
-3. 将 ZIP 解压到固定文件夹，确认文件夹内直接包含 `manifest.json`，后续保留此文件夹。
-4. Chrome 打开 `chrome://extensions`，开启「开发者模式」，点击「加载未打包的扩展程序」；Edge 打开 `edge://extensions`，开启「开发人员模式」，点击「加载解压缩的扩展」。选择上一步文件夹。
-5. 在同一浏览器用户配置中登录所需的 ChatGPT、Gemini 或 DeepSeek。回到向导确认 **浏览器已连接**，在 QQ 发送 `/help`。
+2. 选择 Chrome 或 Edge，点击 **生成配对扩展文件夹**。向导会在运行 Koishi 的电脑上将扩展写入 `<dataDir>/browser-extension/`，并显示完整路径。
+3. 点击 **复制路径并打开扩展管理页**。已配置 `browserProfileDirectory` 或自定义浏览器路径时，向导会使用所选浏览器对应的配置。如果无法自动打开，使用向导显示的 `chrome://extensions` 或 `edge://extensions` 地址。
+4. 在 Chrome 开启「开发者模式」并点击「加载未打包的扩展程序」，或在 Edge 开启「开发人员模式」并点击「加载解压缩的扩展」。选择生成的文件夹。Windows 可将路径粘贴到目录选择器的地址栏，macOS 可按 `⌘⇧G` 再粘贴路径。
+5. 在同一浏览器用户配置中登录所需的 ChatGPT、Gemini 或 DeepSeek。回到向导确认 **浏览器已连接**，在 QQ 发送 `/bridge.help`。
 
-ZIP 使用当前实例的实际端口和配对信息，支持自定义 `dataDir` 和动态端口，无需查找 `node_modules`。
+生成的目录使用当前实例的实际端口和配对信息，支持自定义 `dataDir` 和动态端口。请保留此目录，浏览器会继续从这里加载扩展。
 两种浏览器共用同一份扩展。手动切换时先停用原浏览器中的扩展；配置下文的自动后备浏览器时，可在两种浏览器中启用当前扩展，由插件选择一个执行任务。只使用 LM Studio 可跳过。
 看不到入口时确认本插件和 `console` 插件已启用，并使用具有配置管理权限的控制台账号。
 
-Desktop 取消保存不会写入文件，成功后才显示路径；独立浏览器遵循其下载设置。保存失败可重试，或在 Chrome / Edge 中打开同一控制台下载。
+### 使用 ZIP 安装
+
+在向导展开 **通过 ZIP 安装或更新原解压目录**。Koishi Desktop 可以在系统窗口选择 ZIP 保存位置，独立浏览器使用正常下载。将 ZIP 解压到固定位置，再到扩展管理页加载直接包含 `manifest.json` 的文件夹。Desktop 保存失败时，也可用 Chrome 或 Edge 打开同一控制台下载。
+
 扩展目录与 ZIP 含本机配对信息，请勿公开分享。
 
 ### 更新插件与扩展
 
-等待当前任务结束，更新插件并重启实例，再从向导获取新版 ZIP，覆盖原扩展文件夹，在扩展管理页点击「重新加载」。手动加载的扩展不会随插件自动更新。
+等待当前任务结束，更新插件并重启实例。使用向导生成的文件夹时，在向导重新生成扩展，再到扩展管理页点击「重新加载」。使用原 ZIP 解压目录时，获取新版 ZIP 并覆盖原目录，再点击「重新加载」。如果从旧 ZIP 目录迁移到向导生成的目录，先停用原目录加载的扩展，再加载新目录。
 保留原数据目录与配对令牌，核对向导中的连接和两端版本。0.5.2 升级需配置 `adminUsers`；完整变化见[更新记录](release-notes.md)。
 
 ## 自动启动浏览器

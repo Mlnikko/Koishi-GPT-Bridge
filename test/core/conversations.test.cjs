@@ -42,20 +42,6 @@ test('short IDs retry collisions with open and closed topics across all scopes',
   assert.deepEqual(restored.data.items.map(item => item.name), ['closed', 'open', 'changed']);
 });
 
-test('dynamic defaultLocalPreset getter resolves current plugin default unless overridden per topic', t => {
-  const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  let currentDefault = 'lmstudio/初版';
-  const c = new Conversations(path.join(root, 'sessions.json'), { defaultLocalPreset: () => currentDefault });
-  const topic = c.ensure('alice', 'qq:a');
-  assert.equal(c.localPreset(topic), 'lmstudio/初版');
-  currentDefault = 'lmstudio/新版';
-  assert.equal(c.localPreset(topic), 'lmstudio/新版');
-  c.setPreset(topic.id, 'alice', 'qq:a', '自定义');
-  assert.equal(c.localPreset(topic), '自定义');
-  c.setPreset(topic.id, 'alice', 'qq:a', null);
-  assert.equal(c.localPreset(topic), undefined);
-});
-
 test('new topics preserve existing conversations and require explicit closure at the session limit', () => {
   const c = new Conversations(path.join(temp(), 'sessions.json'));
   for (let i = 0; i < 20; i++) c.create('alice', 'qq:a', 'topic');
@@ -200,27 +186,6 @@ test('reasoning settings persist per owned conversation and failed writes do not
   assert.equal(new Conversations(c.file).current('alice', 'qq:a').contexts.chat.reasoningEffort, undefined);
 });
 
-test('preset selection is owned, independent, inherited explicitly and persisted atomically', () => {
-  const c = new Conversations(path.join(temp(), 'sessions.json'));
-  const first = c.create('alice', 'qq:a', 'first');
-  c.setPreset(first.id, 'alice', 'qq:a', '角色 A');
-  const next = c.create('alice', 'qq:a', 'next', { preset: first.contexts.local.preset });
-  c.setPreset(next.id, 'alice', 'qq:a', '角色 B');
-  assert.equal(first.contexts.local.preset, '角色 A');
-  assert.equal(new Conversations(c.file).current('alice', 'qq:a').contexts.local.preset, '角色 B');
-  assert.equal(c.create('bob', 'qq:a', 'other').contexts.local.preset, undefined);
-  for (const [owner, chat] of [['bob', 'qq:a'], ['alice', 'qq:b']])
-    assert.throws(() => c.setPreset(first.id, owner, chat, '角色 B'), /未找到/);
-  assert.throws(() => c.setPreset(first.id, 'alice', 'qq:a', '../secret'), /预设名称/);
-  const save = c.save.bind(c);
-  c.save = () => { throw Error('disk full'); };
-  assert.throws(() => c.setPreset(first.id, 'alice', 'qq:a', undefined), /disk full/);
-  assert.equal(first.contexts.local.preset, '角色 A');
-  c.save = save; c.setPreset(first.id, 'alice', 'qq:a', undefined);
-  assert.equal(new Conversations(c.file).get(first.id, 'alice', 'qq:a').contexts.local.preset, undefined);
-  assert.equal(next.contexts.local.preset, '角色 B');
-});
-
 test('unsupported or legacy conversation schema versions are rejected without overwriting disk', () => {
   const file = path.join(temp(), 'sessions.json');
   for (const unsupported of [
@@ -242,26 +207,53 @@ test('mode switches preserve independent settings and threads; new conversations
   const workThread = '99999999-2222-3333-4444-555555555555';
   assert.throws(() => c.bindWeb(s, THREAD), /不能绑定同一个/);
   c.bindWeb(s, workThread); c.setSkill(s.id, s.owner, s.chat, 'summarize-text');
-  c.setMode(s, 'local', 'model-a'); c.setPreset(s.id, s.owner, s.chat, '角色 A');
-  c.setSkill(s.id, s.owner, s.chat, 'local-rules'); c.setMode(s, 'chat');
+  c.setMode(s, 'chat');
   assert.equal(s.contexts.chat.webThreadId, THREAD); assert.equal(s.contexts.chat.reasoningEffort, 'high');
   assert.equal(s.contexts.chat.skill, undefined);
   assert.deepEqual(s.contexts.work, { webThreadId: workThread, reasoningEffort: 'medium', skill: 'summarize-text' });
-  assert.deepEqual(s.contexts.local, { model: 'model-a', preset: '角色 A', skill: 'local-rules' });
   const next = c.create('alice', 'qq:a', 'new', { from: s });
   assert.equal(next.mode, 'chat'); assert.equal(next.contexts.chat.webThreadId, undefined);
   assert.equal(next.contexts.work.webThreadId, undefined);
-  assert.equal(next.contexts.work.skill, 'summarize-text'); assert.deepEqual(next.contexts.local, s.contexts.local);
-  assert.notEqual(next.id, s.id); assert.notEqual(next.contexts.local, s.contexts.local);
+  assert.equal(next.contexts.work.skill, 'summarize-text');
+  assert.notEqual(next.id, s.id);
   c.unbindWeb(s, 'work'); assert.equal(s.contexts.chat.webThreadId, THREAD);
   assert.equal(new Conversations(c.file).get(s.id, s.owner, s.chat).contexts.work.webThreadId, undefined);
+});
+
+test('retired local topics stay out of the open list and require an explicit web selection', t => {
+  const root = temp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'sessions.json');
+  const local = { id: 'legacy01', owner: 'alice', chat: 'qq:a', name: '旧本地', createdAt: 1,
+    mode: 'local', contexts: { chat: {}, work: {}, local: { model: 'qwen' } } };
+  const legacyBackend = { id: 'legacy02', owner: 'bob', chat: 'qq:b', name: '更早的本地话题',
+    createdAt: 1, backend: 'lmstudio', contexts: { local: { model: 'qwen' } } };
+  const web = { ...local, id: 'web00001', name: '网页话题', mode: 'chat' };
+  const original = JSON.stringify({
+    version: 2,
+    items: [local, legacyBackend, web],
+    current: { '["alice","qq:a"]': local.id, '["bob","qq:b"]': legacyBackend.id },
+  });
+  fs.writeFileSync(file, original);
+  const loaded = new Conversations(file);
+  assert.equal(loaded.current('alice', 'qq:a'), undefined);
+  assert.deepEqual(loaded.list('alice', 'qq:a').map(topic => topic.id), [web.id]);
+  assert.throws(() => loaded.ensure('alice', 'qq:a'), /原本地话题已停用/);
+  assert.throws(() => loaded.select(local.id, 'alice', 'qq:a'), /未找到你的会话/);
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+
+  loaded.select(web.id, 'alice', 'qq:a');
+  const restarted = new Conversations(file);
+  assert.equal(restarted.ensure('alice', 'qq:a').id, web.id);
+  assert.throws(() => restarted.ensure('bob', 'qq:b'), /原本地话题已停用/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).items.slice(0, 2), [local, legacyBackend]);
 });
 
 test('failed mode persistence and malformed or future data cannot replace an existing state', () => {
   const file = path.join(temp(), 'sessions.json'), c = new Conversations(file), s = c.ensure('alice', 'qq:a');
   const original = fs.readFileSync(file, 'utf8'); c.save = () => { throw Error('disk full'); };
-  assert.throws(() => c.setMode(s, 'local', 'model-a'), /disk full/);
-  assert.equal(s.mode, 'chat'); assert.equal(s.contexts.local.model, undefined);
+  assert.throws(() => c.setMode(s, 'work'), /disk full/);
+  assert.equal(s.mode, 'chat');
   assert.equal(fs.readFileSync(file, 'utf8'), original);
   for (const bad of [ { version: 3, items: [], current: {} }, { version: 2, items: [], current: [] },
     { version: 2, items: [{ mode: 'unknown', contexts: {} }], current: {} }, { version: 2, items: [{ contexts: [] }], current: {} } ]) {

@@ -4,16 +4,17 @@ const { normalizeReasoning } = require('./reasoning.cjs');
 const { normalizeWebModel } = require('./web-model.cjs');
 
 // Provider IDs are distinct from product modes and legacy transport names.
-// Old records without an ID retain their original ChatGPT / LM Studio route.
 function providerOf(record) {
-  return record?.provider ?? contextOf(record).provider ?? definitionOf(record).provider;
+  const explicit = record?.provider ?? contextOf(record).provider;
+  if (explicit === 'lmstudio') return definitionOf(record).provider;
+  return explicit ?? definitionOf(record).provider;
 }
 
 // Preserve ChatGPT's existing settings in place; other providers own a
 // separate settings namespace, so switching never forwards an old thread ID.
 function providerContextOf(record, mode = modeOf(record), id = providerOf({ ...record, mode })) {
   const context = contextOf(record, mode);
-  return id === 'chatgpt' || id === 'lmstudio' ? context : context.providers?.[id] || {};
+  return id === 'chatgpt' ? context : context.providers?.[id] || {};
 }
 
 class Providers {
@@ -41,8 +42,7 @@ class Providers {
       [(job.input || []).some(item => item.type === 'image'), 'images', '图片输入'],
       [job.reasoningEffort, 'reasoning', '推理程度选择'],
       [job.webModel, 'webModel', '网页模型选择'],
-      [job.preset, 'presets', '预设'],
-      [job.skill, modeOf(job) === 'local' ? 'localSkills' : 'nativeSkills', '技能'],
+      [job.skill, 'nativeSkills', '技能'],
     ];
     for (const [needed, capability, label] of needs)
       if (needed && capabilities[capability] !== true) throw Error(adapter.label + ' 不支持' + label + '；本次未提交');

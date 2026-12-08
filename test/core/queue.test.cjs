@@ -11,20 +11,18 @@ const fullJob = (queue, index = 0) => {
   return queue.find(entry.id, entry.owner, entry.conversation);
 };
 
-test('web and local skill snapshots survive edits, deduplication and restart without touching user input', () => {
+test('web skill snapshots survive edits, deduplication and restart without touching user input', () => {
   const { parseSkill } = require('../../src/core/skills.cjs');
   const dir = root(), q = new JobQueue(dir, () => assert.fail('must not submit'));
   const skill = parseSkill('---\nname: summarize\ndescription: 整理\n---\n原始技能指令', 'summarize');
   assert.throws(() => q.enqueue({ ...input('bad'), skill: { ...skill, instructions: 'tampered' } }), /快照/);
   const first = q.enqueue({ ...input('web'), skill }).job;
-  const second = q.enqueue({ ...input('local'), backend: 'lmstudio', model: 'local', skill }).job;
   skill.instructions = 'changed';
   assert.equal(first.skill.instructions, '原始技能指令');
-  assert.equal(second.skill.instructions, '原始技能指令');
   assert.equal(q.enqueue({ ...input('web'), skill }).job, first);
   assert.equal(first.input[0].text, 'a cat');
   const restored = new JobQueue(dir, () => assert.fail('must not submit'));
-  assert.equal(restored.jobs.length, 2);
+  assert.equal(restored.jobs.length, 1);
   assert.ok(restored.jobs.every((entry, index) => fullJob(restored, index).skill.instructions === '原始技能指令' && entry.status === 'interrupted'));
   q.close(); restored.close();
 });
@@ -62,21 +60,6 @@ test('an incomplete or ambiguous media receipt remains interrupted: ' + fault, (
   fs.writeFileSync(path.join(j.dir,'result.json'),JSON.stringify({id:j.id,segments:[{type:'image',asset:0}]}));
   const recovered=new JobQueue(dir,()=>assert.fail('must not resubmit'));
   assert.equal(recovered.jobs[0].status,'interrupted');
-});
-test('local preset snapshots survive queueing, deduplication and restart; web tasks reject them', () => {
-  const { Presets } = require('../../src/core/presets.cjs');
-  const dir = root(), presets = new Presets(path.join(dir, 'presets'));
-  fs.writeFileSync(path.join(presets.dir, 'role.md'), 'original');
-  const preset = presets.read('role'), q = new JobQueue(path.join(dir, 'jobs'), () => assert.fail('must not submit'));
-  assert.throws(() => q.enqueue({ ...input('web'), preset }), /只适用于本地/);
-  assert.throws(() => q.enqueue({ ...input('invalid'), backend: 'lmstudio', preset: { ...preset, prompt: 'tampered' } }), /快照/);
-  const first = q.enqueue({ ...input('m1'), backend: 'lmstudio', model: 'local', preset }).job;
-  preset.prompt = 'mutated'; fs.writeFileSync(path.join(presets.dir, 'role.md'), 'edited');
-  assert.equal(first.preset.prompt, 'original');
-  assert.equal(q.enqueue({ ...input('m1'), backend: 'lmstudio', preset: presets.read('role') }).job.preset.prompt, 'original');
-  const restored = new JobQueue(q.root, () => assert.fail('must not submit'));
-  assert.equal(fullJob(restored).preset.prompt, 'original');
-  assert.equal(restored.jobs[0].status, 'interrupted');
 });
 test('queued reasoning is validated and retained across restarts and duplicate messages', () => {
   const dir = root(), q = new JobQueue(dir, async () => {});

@@ -1,15 +1,17 @@
 # 项目架构
 
-仓库包含三个可独立安装和启停的 Koishi 插件。主桥接由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊消费生成图片事件。QQ 趣味抽图通过桥接服务生成 Coser 照片。站点生图工作台（Studio）由主桥接装配。按改动查找源码和测试见[扩展开发](extending.md)。
+主桥由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊（`packages/group-gallery`）消费生成图片事件。QQ 消息按钮菜单由独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过 Koishi 服务向菜单注册帮助分类。Coser 盲盒（`koishi-plugin-coser`）、Danbooru 插画（`koishi-plugin-danbooru`）与本机 LM Studio（`koishi-plugin-lmstudio`）通过标准 Koishi 命令与服务机制协同。站点生图工作台（Studio）由主桥接装配。按改动查找源码和测试见[扩展开发](extending.md)。
 
 ## 运行关系
 
 ```mermaid
 flowchart TD
   QQ["QQ 消息或按钮"] --> A["平台适配器、命令与 bot.cjs"]
+  QQ -->|只 @ 机器人或点按钮| M["独立 QQ 消息按钮菜单"]
+  A -->|无参帮助委托| M
   A -->|生成请求| Q["JobQueue：任务落盘与串行执行"]
-  QQ -->|/coser| P["QQ 趣味抽图"]
-  P -->|chatgptBridge.submitImage| Q
+  M -->|菜单按钮触发外部命令| EXT["独立 Koishi 插件（Danbooru / Coser / LM Studio 等）"]
+  EXT -->|可选 chatgptBridge.submitImage| Q
   Q --> R["执行器与供应商注册表"]
   R -->|本地任务| L["可选 koishi-plugin-lmstudio 服务"]
   R -->|网页任务| W["WebBridge：串行执行网页任务"]
@@ -52,7 +54,6 @@ src/
   lib/                         回复工具、媒体、原子文件、扩展打包
 packages/
   group-gallery/               群画廊插件、上传队列及测试
-  qq-image-draw/               QQ 趣味抽图及玩法测试
 browser-extension/
   background.js                配置、定时轮询、供应商分发
   providers.js                 明确注册已安装的网页工作流
@@ -108,15 +109,16 @@ test/                          契约、行为回归、跨模块集成
 - **群友回复**使用群记忆快照和独立的上下文预算，复用 QQ 队列。发送前会核对记忆版本（epoch），确认送达后才逐段写回。采集范围、随机触发和管理员设置见[群友模式](group-friend.md)。
 - **命令权限**由 `core/command-permissions.cjs` 定义。注册表在执行命令前检查角色及参数，并据此生成可见帮助。共享群会话的变更与群友管理分别检查相应权限，详见[命令权限](command-permissions.md)。
 
-## QQ 趣味抽图与桥接服务
+## QQ 消息按钮菜单与外部插件桥接服务
 
 | 变更点 | 当前实现 |
 | --- | --- |
-| 接入主桥 | 图片插件通过 `ctx.chatgptBridge` 接入：`registerImageCommand()` 注册命令、QQ 按钮及可选 `natural` 自然语言操作；`sendCommandImage()` 发送图片并返回 QQ 消息 ID；Coser 用 `findImageJob(key)` 与 `submitImage()` 提交任务。 |
-| Coser 盲盒 | `packages/qq-image-draw/coser.cjs` 先从配置或内置作品池里抽作品，再抽角色和构图并提交个人生图任务。作品出处和角色名随图注写入任务，重发时一起取回。它按 QQ 消息或交互编号去重。每次新操作独立抽取。 |
+| QQ 消息按钮菜单 | 独立插件 `koishi-plugin-qq-button-menu` 负责指令发现、按钮排布和控制台 `/qq-button-menu` 页面。主桥通过可选服务 `ctx.qqButtonMenu` 注册帮助分类，并委托无参 `/bridge.help` 发送菜单。 |
+| 外部命令回调 | 菜单插件的 `lib/qq.cjs` 对 `INTERACTION_CREATE` 重投去重，并通过 `<passive eventId seq>` 包装 QQ 被动回复。 |
+| 桥接生图服务 | 外部插件通过可选服务 `ctx.chatgptBridge` 接入：`findImageJob(key)`、`submitImage(session, { key, prompt, caption, publishToGallery })` 与 `sendCommandImage()`；同时保留 `registerImageCommand()` 兼容历史扩展与自然语言 `natural` 操作。 |
 | 选图与恢复 | `core/queue.cjs` 的 `jobOutput()` 在带 `imageReply` 标记的任务完成或重启恢复时取第一张图。纯文字结果按生图失败处理。 |
-| 群画廊解耦 | 外部生图插件在调用 `submitImage()` 时可显式传入 `publishToGallery: true`（如 `qq-image-draw/coser.cjs`），主桥不再硬编码特定插件前缀或文案规则。 |
-| 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送 Coser 图片，再发送作品出处。两段分别记录回执，`/task retry` 从未确认的片段继续发。 |
+| 群画廊解耦 | 外部生图插件在调用 `submitImage()` 时可显式传入 `publishToGallery: true`（如独立插件 `koishi-plugin-coser`），主桥不再硬编码特定插件前缀或文案规则。 |
+| 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送原生图片，再发送图文出处。两段分别记录回执，`/task retry` 从未确认的片段继续发。 |
 
 ## 兼容边界
 

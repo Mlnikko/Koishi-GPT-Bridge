@@ -4,6 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { extensionPackage, saveExtensionArchive, exportExtension } = require('../lib/extension-package.cjs');
 const { chooseSaveFile } = require('../lib/save-dialog.cjs');
+const { launchBrowser } = require('../lib/browser-launch.cjs');
 const MAX_SAVE_RESULTS = 16;
 
 function consoleEntry(packageRoot, baseDir) {
@@ -16,7 +17,9 @@ function consoleEntry(packageRoot, baseDir) {
   return path.join(packageRoot, 'client');
 }
 
-function registerOnboarding(ctx, { web, version, baseDir, packageRoot = path.join(__dirname, '..', '..'), chooseFile = chooseSaveFile }) {
+function registerOnboarding(ctx, { web, version, baseDir, browserTargets = [],
+  packageRoot = path.join(__dirname, '..', '..'), chooseFile = chooseSaveFile,
+  openManager = target => launchBrowser(target, { openExtensions: true }) }) {
   // Headless installations keep working; Console can also be enabled later.
   return ctx.inject?.(['console'], scope => {
     let saveJob;
@@ -73,6 +76,12 @@ function registerOnboarding(ctx, { web, version, baseDir, packageRoot = path.joi
       await ready();
       return exportExtension({ packageRoot, version, port: web.port, token: web.token,
         outputDir: path.join(web.root, 'browser-extension') });
+    }, { authority: 4 });
+    scope.console.addListener('chatgpt-bridge/open-extension-manager', async browserType => {
+      await ready();
+      if (browserType !== 'chrome' && browserType !== 'edge') throw Error('请选择 Chrome 或 Edge。');
+      await openManager(browserTargets.find(target => target.browserType === browserType) || { browserType });
+      return true;
     }, { authority: 4 });
   });
 }

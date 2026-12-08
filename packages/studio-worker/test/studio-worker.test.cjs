@@ -5,8 +5,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { setImmediate: settle } = require('node:timers/promises');
-const { StudioWorker } = require('../../src/app/studio-worker.cjs');
+const { setImmediate: settle, setTimeout: delay } = require('node:timers/promises');
+const { App } = require('koishi');
+const { StudioWorker } = require('../studio-worker.cjs');
+const studioPlugin = require('../index.cjs');
 
 test('studio retries interrupted jobs after a transient failure and resumes polling when the lease has expired', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-studio-recovery-'));
@@ -196,4 +198,46 @@ test('studio retains a temporarily unreadable result, polls normally, then retur
   assert.deepEqual(calls, ['poll', 'poll', image, 'poll']);
   assert.equal(fs.existsSync(dir), false);
   worker.close();
+});
+
+test('standalone studio-worker Koishi plugin hot-binds ctx.chatgptBridge.web and accepts inline config', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'koishi-studio-plugin-'));
+  const app = new App();
+  app.baseDir = root;
+  const polls = [];
+  const studioUrl = 'https://studio.invalid/api/studio/worker';
+  const fetchLocal = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (target, init) => {
+    if (target !== studioUrl) return fetchLocal(target, init);
+    polls.push(JSON.parse(init.body));
+    return Promise.resolve(Response.json({ job: null }));
+  });
+  t.after(async () => {
+    await app.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  app.plugin(studioPlugin, {
+    dataDir: path.join(root, 'studio-data'),
+    url: studioUrl,
+    key: 'studio_' + 'a'.repeat(64),
+    pollIntervalMs: 60000,
+  });
+  await app.start();
+  await delay(20);
+  // No polling until chatgptBridge service is provided.
+  assert.equal(polls.length, 0);
+
+  const bridgeFork = app.plugin(ctx => {
+    ctx.set('chatgptBridge', {
+      web: {
+        health: () => ({ online: true, busy: false }),
+        hasPendingWork: () => false,
+        run: async () => [],
+      },
+    });
+  });
+  await app.lifecycle.flush();
+  for (let i = 0; i < 40 && !polls.length; i++) await delay(10);
+  assert.deepEqual(polls, [{ action: 'poll', online: true, busy: false, claim: true }]);
+  await bridgeFork.dispose();
 });

@@ -40,8 +40,6 @@ test('Bridge yields slash commands registered by sibling Koishi plugins across D
     allowedUsers: ['*'],
     commandPermissions: false,
     groupChat: true,
-    groupFriendGroups: ['room-gf'],
-    groupFriendAdmins: ['alice'],
     dataDir,
     webBridgePort: 0,
     notifyProgress: false,
@@ -86,22 +84,14 @@ test('Bridge yields slash commands registered by sibling Koishi plugins across D
   assert.deepEqual(await send('echo bare-dm'), ['echo:bare-dm']);
   assert.deepEqual(await send('danbooru bare-group', { isDirect: false }), ['danbooru:bare-group']);
 
-  // Bridge still owns its own /help even though Koishi also has a 'help' command under '/' prefix.
-  const helpReply = await send('/help');
+  // When Koishi already registers 'help', /help resolves to Koishi's help while /bridge.help resolves to Bridge's help.
+  assert.deepEqual(await send('/help'), ['koishi-help']);
+  const helpReply = await send('/bridge.help');
   assert.match(helpReply.join('\n'), /当前模式：/);
 
   // Blocked user invoking a sibling plugin's command is neither intercepted nor forwarded to Bridge chat.
   assert.deepEqual(await send('/secret hidden', { userId: 'bob' }), []);
   assert.deepEqual(await send('/secret ok', { userId: 'alice' }), ['secret:ok']);
-
-  // Group-friend room (both when disabled and enabled) passes sibling commands without polluting Bridge jobs.
-  assert.match((await send('/groupfriend off', { isDirect: false, group: 'room-gf' })).join('\n'), /已关闭/);
-  assert.deepEqual(await send('danbooru off-mode', { isDirect: false, group: 'room-gf' }), ['danbooru:off-mode']);
-  assert.deepEqual(await send('/danbooru off-slash', { isDirect: false, group: 'room-gf' }), ['danbooru:off-slash']);
-  assert.match((await send('/groupfriend on', { isDirect: false, group: 'room-gf' })).join('\n'), /已开启/);
-  assert.deepEqual(await send('/danbooru on-slash', { isDirect: false, group: 'room-gf' }), ['danbooru:on-slash']);
-  assert.deepEqual(await send('danbooru on-bare', { isDirect: false, group: 'room-gf' }), ['danbooru:on-bare']);
-  assert.deepEqual(await send('/anime on-unmentioned', { isDirect: false, group: 'room-gf', mention: false }), ['danbooru:on-unmentioned']);
 
   // Unregistered slash command still reports Bridge's unknown-command help hint.
   assert.match((await send('/definitelyunknown')).join('\n'), /没有这个命令：\/definitelyunknown/);
@@ -109,6 +99,10 @@ test('Bridge yields slash commands registered by sibling Koishi plugins across D
   // None of the sibling commands leaked into Bridge's chat job queue.
   const jobsDir = path.join(dataDir, 'jobs');
   assert.equal(fs.existsSync(jobsDir) ? fs.readdirSync(jobsDir).length : 0, 0);
+
+  // Bare word without leading '/' yields to Bridge web chat instead of hijacking Koishi commands.
+  assert.deepEqual(await send('chat'), []);
+  assert.equal(fs.readdirSync(jobsDir).length, 1);
 });
 
 test('Bridge yields sibling commands under custom non-slash Koishi prefixes', async t => {

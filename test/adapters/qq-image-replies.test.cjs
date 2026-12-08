@@ -7,87 +7,15 @@ const path = require('node:path');
 const { createQQPlatform } = require('../../src/adapters/platforms/qq.cjs');
 
 const qq = () => createQQPlatform({ allowedUsers: ['*'] });
-const buttonId = 'bridge_daily_coser';
-const label = 'Coser 盲盒';
-const menu = { mode: '聊天', role: '群成员', sections: [],
-  actions: [{ name: '/coser', label, buttonId }] };
 
-test('Coser appears as a button for group callbacks or command input', async () => {
-  const platform = qq();
-  for (const [isDirect, intents, action] of [
-    [false, 1 << 26, { type: 1, data: buttonId }],
-    [false, 0, { type: 2, data: '/coser', enter: false }],
-    [true, 1 << 26, { type: 2, data: '/coser', enter: true }],
-  ]) {
-    let sent;
-    const capture = async (_, body) => { sent = body; return { id: 'reply' }; };
-    const session = { isDirect, channelId: 'target', messageId: 'incoming', timestamp: Date.now(),
-      bot: { config: { intents }, internal: { sendMessage: capture, sendPrivateMessage: capture } } };
-    assert.ok(await platform.sendHelpMenu(session, menu));
-    const content = sent.markdown.content;
-    assert.equal(content.includes(label), false);
-    const [button] = sent.keyboard.content.rows.at(-1).buttons;
-    assert.deepEqual(button, { id: buttonId, render_data: { label, visited_label: label, style: 1 },
-      action: { ...action, permission: { type: 2 } } });
-    await platform.sendHelpMenu(session, { ...menu, actions: [] });
-    assert.equal(sent.markdown.content, content);
-    assert.equal(sent.keyboard.content.rows.length, 0);
-  }
-});
-
-test('QQ help stops downloading an oversized banner and still sends the keyboard', async t => {
-  const chunk = new Uint8Array(1024 * 1024);
-  chunk.set([0xff, 0xd8, 0xff]);
-  let chunks = 0, cancelled = false, message;
-  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
-    pull(controller) {
-      if (++chunks > 14) controller.close();
-      else controller.enqueue(chunk);
-    },
-    cancel() { cancelled = true; },
-  })));
-  const bot = {
-    http: { get: async () => ({ images: [] }), post: assert.fail },
-    internal: { sendMessage: async (_, body) => { message = body; return { id: 'sent' }; } },
-  };
-  const session = { channelId: 'group', messageId: 'incoming', timestamp: Date.now(), bot };
-  assert.equal(await qq().sendHelpMenu(session, menu), true);
-  assert.equal(cancelled, true);
-  assert.doesNotMatch(message.markdown.content, /!\[/);
-  assert.equal(message.keyboard.content.rows[0].buttons[0].id, buttonId);
-});
-
-test('QQ help banner respects helpBanner: false and caches fetch failures to avoid repeated stalls', async t => {
-  let fetches = 0, cancelled = false, message;
-  t.mock.method(globalThis, 'fetch', async () => {
-    fetches++;
-    return { ok: false, status: 503, body: { cancel: async () => { cancelled = true; } } };
-  });
-  const bot = {
-    http: { get: async () => ({}), post: assert.fail },
-    internal: { sendMessage: async (_, body) => { message = body; return { id: 'sent' }; } },
-  };
-  const session = { channelId: 'group', messageId: 'incoming', timestamp: Date.now(), bot };
-  const disabled = createQQPlatform({ allowedUsers: ['*'], helpBanner: false });
-  assert.equal(await disabled.sendHelpMenu(session, menu), true);
-  assert.equal(fetches, 0);
-  assert.doesNotMatch(message.markdown.content, /!\[/);
-
-  const enabled = createQQPlatform({ allowedUsers: ['*'], helpBanner: true });
-  assert.equal(await enabled.sendHelpMenu(session, menu), true);
-  assert.equal(fetches, 1);
-  assert.equal(cancelled, true);
-  // Second call within negative-cache cooldown must not refetch Bing.
-  assert.equal(await enabled.sendHelpMenu(session, menu), true);
-  assert.equal(fetches, 1);
-});
-
-function interaction() {
+function interaction({ button = false } = {}) {
   const events = [];
   const session = {
     platform: 'qq', isDirect: false, userId: 'clicker', channelId: 'group', timestamp: Date.now(),
-    qq: { t: 'INTERACTION_CREATE', id: 'event', d: { id: 'interaction', type: 11, group_member_openid: 'clicker', group_openid: 'group' } },
-    event: { button: { id: buttonId, data: buttonId } },
+    ...(button ? {
+      type: 'interaction/button',
+      qq: { t: 'INTERACTION_CREATE', id: 'event', d: { id: 'interaction', type: 11, group_member_openid: 'clicker', group_openid: 'group' } },
+    } : {}),
     bot: { config: { manualAcknowledge: true }, internal: {
       acknowledgeInteraction: async (...args) => events.push(['ack', ...args]),
       sendMessage: async (...args) => { events.push(['send', ...args]); return { id: 'reply' }; },
@@ -97,37 +25,15 @@ function interaction() {
   return { events, session };
 }
 
-test('group draw silently acknowledges the button and routes a later failure text to the same event', async () => {
+test('interaction callback session routes text send via passive eventId automatically', async () => {
   const platform = qq();
-  const { session, events } = interaction();
-  await platform.handleHelpButton(session, assert.fail, () => async actor => {
-    assert.equal(actor, session);
-    events.push(['draw', actor.userId]);
-  });
-  assert.deepEqual(events, [
-    ['ack', 'interaction', { code: 0 }],
-    ['draw', 'clicker'],
-  ]);
+  const { session, events } = interaction({ button: true });
   await platform.send(session, '图片生成失败', 1000);
-  const [passive, content] = events[2][1];
+  const [passive, content] = events[0][1];
   assert.equal(passive.type, 'passive');
   assert.deepEqual(passive.attrs, { eventId: 'event', seq: 1 });
   assert.equal(content.type, 'text');
   assert.equal(session.messageId, undefined);
-});
-
-test('foreign and stale button events cannot start a daily draw', async () => {
-  const platform = qq();
-  for (const modify of [
-    s => { s.event.button.id = 'unrelated'; }, s => { s.qq.d.group_openid = 'different'; },
-    s => { s.qq.d.group_member_openid = 'other'; }, s => { s.qq.t = 'MESSAGE_CREATE'; },
-    s => { delete s.qq.id; }, s => { s.timestamp -= 600000; }, s => { s.isDirect = true; },
-  ]) {
-    const { session, events } = interaction();
-    modify(session);
-    await platform.handleHelpButton(session, assert.fail, assert.fail);
-    assert.deepEqual(events, []);
-  }
 });
 
 function drawImage(t, platform) {
@@ -142,11 +48,10 @@ test('group callback and commands mention the requester next to the image, while
   const caption = '博丽灵梦 · 《东方 Project》';
   const description = platform.render({ type: 'text', text: caption, imageReply: true });
   for (const source of ['button', 'group', 'private']) {
-    const { session, events } = interaction();
+    const { session, events } = interaction({ button: source === 'button' });
     const api = session.bot.internal;
     session.bot.http = { post: assert.fail, delete: assert.fail };
-    session.messageId = 'incoming';
-    if (source === 'button') await platform.handleHelpButton(session, assert.fail, () => () => undefined);
+    if (source !== 'button') session.messageId = 'incoming';
     if (source === 'private') {
       session.isDirect = true;
       session.channelId = session.userId;

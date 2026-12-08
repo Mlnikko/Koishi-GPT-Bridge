@@ -1,12 +1,13 @@
 {
   "name": "koishi-plugin-chatgpt-bridge",
   "version": "0.7.1",
-  "description": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与可选的本机 LM Studio 插件接入 QQ，支持连续对话、图片问答、网页生图和改图、原生技能及多话题管理。",
+  "description": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页接入 QQ，支持连续对话、图片问答、网页生图改图、原生技能及多话题管理，并暴露 ctx.chatgptBridge 服务供生态插件复用。",
   "main": "src/index.cjs",
   "types": "index.d.ts",
   "workspaces": [
     "packages/group-gallery",
-    "packages/qq-image-draw"
+    "packages/studio-worker",
+    "packages/group-friend"
   ],
   "author": "Mlnikko",
   "homepage": "https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge#readme",
@@ -78,10 +79,10 @@
     "category": "ai",
     "service": {
       "implements": ["chatgptBridge"],
-      "optional": ["lmstudio"]
+      "optional": ["qqButtonMenu"]
     },
     "description": {
-      "zh": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页与可选插件 koishi-plugin-lmstudio 接入 QQ，支持连续对话、图片问答、网页生图和原生技能。网页模式需同机 Chrome / Edge 扩展，本地模式需启用 lmstudio 插件。"
+      "zh": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页接入 QQ，支持连续对话、图片问答、网页生图改图和原生技能，暴露 ctx.chatgptBridge 运行时服务。需同机 Chrome / Edge 扩展。"
     },
     "preview": true
   },
@@ -98,7 +99,6 @@
     "benchmark:queue": "node scripts/benchmark-queue.cjs",
     "benchmark:conversations": "node scripts/benchmark-conversations.cjs",
     "doctor": "node scripts/doctor.cjs",
-    "validate:lmstudio": "node scripts/validate-lmstudio-live.cjs",
     "validate:portrait": "node scripts/validate-portrait-live.cjs",
     "validate:thread-recovery": "node scripts/validate-thread-recovery-live.cjs",
     "setup:bridge": "node scripts/setup-web-bridge.cjs",

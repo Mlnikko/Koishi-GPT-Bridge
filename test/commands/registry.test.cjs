@@ -8,7 +8,7 @@ function fixture(config = { commandPermissions: false }) {
   const registry = new CommandRegistry({ readCommand: () => [], permissions: new CommandPermissions(config) });
   for (const definition of ['/chat [编号:string]', '/chat new [名称:text]', '/chat rename [名称:text]', '/chat close [编号:string]',
     '/task [编号:string]', '/task stop [编号:string]', '/task retry [编号:string]', '/notify [on|off:string]',
-    '/admin', '/admin provider [后台:string]', '/admin model [编号:text]', '/admin webmodel [名称:text]', '/admin reasoning [程度:string]', '/preset [名称:text]']) {
+    '/admin', '/admin provider [后台:string]', '/admin webmodel [名称:text]', '/admin reasoning [程度:string]', '/skill [名称:text]']) {
     const argStart = definition.indexOf('[');
     const action = (argStart < 0 ? definition : definition.slice(0, argStart)).trim();
     registry.command(definition, action).action((_context, value) => ({ action, value }));
@@ -28,11 +28,10 @@ test('subcommands route before roots, normalize path whitespace and preserve the
     ['/task', '/task', undefined],
     ['/task stop abc123', '/task stop', 'abc123'], ['/task retry', '/task retry', undefined],
     ['/notify off', '/notify', 'off'],
-    ['/ADMIN\tPROVIDER gemini', '/admin provider', 'gemini'], ['/admin model local/model', '/admin model', 'local/model'],
+    ['/ADMIN\tPROVIDER gemini', '/admin provider', 'gemini'],
     ['/admin webmodel 4 Hydrogen', '/admin webmodel', '4 Hydrogen'],
+    ['/skill summarize-text', '/skill', 'summarize-text'],
   ]) assert.deepEqual(await dispatch(text), { action, value }, text);
-  const body = 'create 多字 名称\n保留  两个空格\n/chat new /task stop /admin reasoning high\n第三行';
-  assert.deepEqual(await dispatch('/preset ' + body), { action: '/preset', value: body });
 });
 
 test('required arguments, scalar values and unknown legacy aliases reject malformed input locally', async () => {
@@ -49,8 +48,7 @@ test('required arguments, scalar values and unknown legacy aliases reject malfor
 
 test('canonical routes authorize actions before executing handlers', async () => {
   const { dispatch } = fixture({ commandPermissions: true, adminUsers: ['manager'], groupChatShared: true });
-  for (const text of ['/admin provider gemini', '/admin model id',
-    '/admin reasoning high', '/admin webmodel Hydrogen', '/admin']) {
+  for (const text of ['/admin provider gemini', '/admin reasoning high', '/admin webmodel Hydrogen', '/admin']) {
     assert.match(await dispatch(text), /需要开发 \/ 管理权限/, text);
   }
   for (const text of ['/chat new', '/chat id', '/chat use id', '/chat rename 名称',
@@ -61,12 +59,10 @@ test('canonical routes authorize actions before executing handlers', async () =>
   assert.deepEqual(await dispatch('/admin provider gemini', { userId: 'manager' }), { action: '/admin provider', value: 'gemini' });
 });
 
-test('unknown slash commands pass through to Koishi when registered by another plugin while Bridge keeps owned routes', async () => {
-  const external = new Set(['/danbooru', '/anime', '/task']);
+test('dispatch forwards bare text to next(), runs owned routes, and reports unknown slash commands', async () => {
   const registry = new CommandRegistry({
     readCommand: () => [],
     permissions: new CommandPermissions({ commandPermissions: false }),
-    isExternalCommand: (_session, text) => external.has(text.split(/\s+/, 1)[0].toLowerCase()),
   });
   registry.command('/task [编号:string]', '/task').action((_context, value) => ({ action: '/task', value }));
 
@@ -76,9 +72,11 @@ test('unknown slash commands pass through to Koishi when registered by another p
     () => { passed++; return 'koishi-next'; },
   );
 
+  assert.equal(registry.owns({ platform: 'qq', userId: 'user', isDirect: true }, '/task'), true);
+  assert.equal(registry.owns({ platform: 'qq', userId: 'user', isDirect: true }, '/unknowncmd'), false);
   assert.deepEqual(await run('/task'), { action: '/task', value: undefined });
-  assert.equal(await run('/danbooru posts'), 'koishi-next');
-  assert.equal(await run('/ANIME hatsune_miku'), 'koishi-next');
+  assert.equal(await run('task'), 'koishi-next');
+  assert.equal(await run('hello world'), 'koishi-next');
   assert.equal(passed, 2);
   assert.match(await run('/unknowncmd'), /没有这个命令：\/unknowncmd/);
 });

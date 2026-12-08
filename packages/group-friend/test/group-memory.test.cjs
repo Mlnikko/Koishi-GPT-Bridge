@@ -2,13 +2,21 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const { GroupMemory, groupKey } = require('../../src/core/group-memory.cjs');
-const { normalizeConfig } = require('../../src/core/config.cjs');
+const { GroupMemory, groupKey } = require('../memory.cjs');
+
+const makeConfig = (overrides = {}) => ({
+  historyHours: 24,
+  historyMessages: 100,
+  hourlyLimit: 10,
+  cooldownMs: 60000,
+  maxTextChars: 1500,
+  ...overrides,
+});
 
 function setup(t, overrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'group-memory-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const config = normalizeConfig({ allowedUsers: ['*'], ...overrides }, root);
+  const config = makeConfig(overrides);
   let time = 1800000000000;
   return { root, config, memory: new GroupMemory(root, config, { now: () => time }),
     now: () => time, advance: ms => { time += ms; } };
@@ -16,18 +24,17 @@ function setup(t, overrides = {}) {
 const message = (id, time, text = id) => ({ id, time, text, speaker: '小明' });
 
 test('group memory survives restart, bounds retained messages, and deduplicates evicted messages', t => {
-  const f = setup(t, { groupFriendHistoryMessages: 2 });
+  const f = setup(t, { historyMessages: 2 });
   for (const id of ['one', 'two', 'three']) f.memory.append('group', message(id, f.now()));
   const restored = new GroupMemory(f.root, f.config, { now: f.now });
   assert.deepEqual(restored.get('group').messages.map(m => m.id), ['two', 'three']);
   assert.equal(restored.append('group', message('one', f.now())), false);
   assert.equal(restored.get('other').messages.length, 0);
-  // Windows does not expose POSIX permission bits through fs.stat().
   if (process.platform !== 'win32') assert.equal(fs.statSync(restored.file('group')).mode & 0o777, 0o600);
 });
 
 test('expiration is enforced in model snapshots and persisted pruning', t => {
-  const f = setup(t, { groupFriendHistoryHours: 1 });
+  const f = setup(t, { historyHours: 1 });
   f.memory.append('group', message('old', f.now(), '已过期内容'));
   f.advance(3600001);
   assert.doesNotMatch(f.memory.snapshot('group', 'mention', 1000), /已过期内容/);
@@ -36,7 +43,7 @@ test('expiration is enforced in model snapshots and persisted pruning', t => {
 });
 
 test('duplicates and idle pruning do not publish unchanged snapshots or create empty group files', t => {
-  const f = setup(t, { groupFriendHistoryHours: 1 });
+  const f = setup(t, { historyHours: 1 });
   f.memory.append('group', message('one', f.now()));
   f.memory.get('empty');
   const writes = t.mock.method(fs, 'renameSync');
@@ -54,7 +61,7 @@ test('duplicates and idle pruning do not publish unchanged snapshots or create e
 });
 
 test('pruning saves expired rate limits even when all messages are still retained', t => {
-  const f = setup(t, { groupFriendHistoryHours: 24, groupFriendHourlyLimit: 1 });
+  const f = setup(t, { historyHours: 24, hourlyLimit: 1 });
   f.memory.append('group', message('one', f.now())); f.memory.reserveRandom('group');
   f.advance(3600001); f.memory.prune();
   const restored = new GroupMemory(f.root, f.config, { now: f.now });
@@ -64,7 +71,7 @@ test('pruning saves expired rate limits even when all messages are still retaine
 });
 
 test('a failed memory write or prune preserves both cached and persisted state', t => {
-  const f = setup(t, { groupFriendHistoryHours: 1 });
+  const f = setup(t, { historyHours: 1 });
   f.memory.append('group', message('one', f.now()));
   const original = fs.readFileSync(f.memory.file('group'), 'utf8');
   t.mock.method(fs, 'renameSync', () => { throw Error('disk full'); });
@@ -90,7 +97,7 @@ test('snapshot keeps newest text within budget and escapes forged records', t =>
 });
 
 test('clear invalidates old epochs and preserves deduplication and persistent random rate limits', t => {
-  const f = setup(t, { groupFriendHourlyLimit: 1 });
+  const f = setup(t, { hourlyLimit: 1 });
   const epoch = f.memory.get('group').epoch;
   f.memory.append('group', message('one', f.now()));
   f.memory.reserveRandom('group'); f.memory.clear('group');
@@ -103,12 +110,10 @@ test('clear invalidates old epochs and preserves deduplication and persistent ra
 });
 
 test('a replayed clear survives more than 2000 newer ordinary events and restart', t => {
-  const f = setup(t, { groupFriendHistoryHours: 1 });
+  const f = setup(t, { historyHours: 1 });
   const key = 'busy-group', file = f.memory.file(key);
   assert.equal(f.memory.clear(key, 'admin-clear'), true);
   const epoch = f.memory.get(key).epoch;
-  // Seed the ordinary backlog in one write using the existing v1 record format.
-  // The next incoming message exercises normal pruning and atomic persistence.
   const snapshot = JSON.parse(fs.readFileSync(file));
   for (let i = 0; i < 2001; i++) snapshot.seen.push({ id: 'ordinary-' + i, time: f.now() });
   fs.writeFileSync(file, JSON.stringify(snapshot));
@@ -135,31 +140,18 @@ test('memory identity separates platforms, robot accounts and channels', () => {
   assert.equal(groupKey(s), groupKey({ ...s, userId: 'different-member' }));
 });
 
-test('admin on/off and provider choices persist independently from shared messages', t => {
-  const f = setup(t);
-  f.memory.append('group', message('one', f.now()));
-  f.memory.configure('group', { enabled: false, provider: 'deepseek' });
-  const restored = new GroupMemory(f.root, f.config, { now: f.now });
-  assert.equal(restored.get('group').enabled, false);
-  assert.equal(restored.get('group').provider, 'deepseek');
-  restored.configure('group', { enabled: true });
-  assert.equal(restored.get('group').messages[0].text, 'one');
-});
-
 test('non-mention bursts coalesce disk writes when flushDelayMs is configured and flush synchronously on close', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'group-memory-coalesce-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const config = normalizeConfig({ allowedUsers: ['*'] }, root);
+  const config = makeConfig();
   let time = 1800000000000;
   const memory = new GroupMemory(root, config, { now: () => time, flushDelayMs: 60000 });
   const writes = t.mock.method(fs, 'renameSync');
   for (let i = 0; i < 8; i++) {
     assert.equal(memory.append('group', message('msg-' + i, time + i), { nonMention: true }), true);
   }
-  // Leading write persists the first message immediately; subsequent rapid appends coalesce.
   assert.equal(writes.mock.callCount(), 1);
   assert.equal(memory.append('group', message('msg-3', time + 9), { nonMention: true }), false);
-  // Closing flushes the buffered trailing updates synchronously.
   memory.close();
   assert.equal(writes.mock.callCount(), 2);
   const restored = new GroupMemory(root, config, { now: () => time });

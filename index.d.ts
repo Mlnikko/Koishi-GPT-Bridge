@@ -3,7 +3,7 @@ import { Context, Schema, Session } from 'koishi';
 export const name: 'chatgpt-bridge';
 
 export type WebProviderId = 'chatgpt' | 'gemini' | 'deepseek';
-export type ProviderId = WebProviderId | 'lmstudio';
+export type ProviderId = WebProviderId;
 export type BrowserType = 'chrome' | 'edge';
 
 export interface BrowserFallbackConfig {
@@ -18,18 +18,8 @@ export interface Config {
   groupChat?: boolean;
   groupChatShared?: boolean;
   notifyProgress?: boolean;
-  helpBanner?: boolean;
   commandPermissions?: boolean;
   adminUsers?: string[];
-  groupFriendGroups?: string[];
-  groupFriendAdmins?: string[];
-  groupFriendProvider?: ProviderId;
-  groupFriendProbability?: number;
-  groupFriendCooldownMs?: number;
-  groupFriendHourlyLimit?: number;
-  groupFriendHistoryMessages?: number;
-  groupFriendHistoryHours?: number;
-  groupFriendContextChars?: number;
   dataDir?: string;
   skillsDir?: string;
   retentionDays?: number;
@@ -52,27 +42,6 @@ export interface Config {
 
 export const Config: Schema<Config>;
 
-export interface NaturalActionSpec {
-  description: string;
-  validate(decision: Record<string, unknown>): boolean;
-  run(session: Session, decision: Record<string, unknown>, text: string, check: () => void): Promise<string | void> | string | void;
-}
-
-export interface ImageCommandSpec {
-  name: string;
-  description: string;
-  label?: string;
-  buttonId: string;
-  accepts?: (session: Session) => boolean;
-  argument?: string;
-  run(session: Session, value?: string): Promise<string | void> | string | void;
-  natural?: {
-    match(text: string, session: Session): boolean | Record<string, unknown> | undefined;
-    clarify: string;
-    actions: Record<string, NaturalActionSpec>;
-  };
-}
-
 export interface SubmitImageOptions {
   key: string;
   prompt: string;
@@ -80,14 +49,56 @@ export interface SubmitImageOptions {
   publishToGallery?: boolean;
 }
 
+export interface WebBridgeHealth {
+  version: number;
+  pluginVersion: string;
+  online: boolean;
+  lastSeen: number;
+  busy: boolean;
+  uptimeMs: number;
+}
+
+export interface WebTaskInput {
+  id: string;
+  dir: string;
+  provider?: WebProviderId;
+  mode?: 'chat' | 'work';
+  input: Array<{ type: 'text'; text: string } | { type: 'image'; file: string; mime?: string; size?: number }>;
+  threadId?: string;
+  skill?: { name: string };
+  reasoningEffort?: string;
+  webModel?: string;
+}
+
+export interface WebTaskOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onProgress?: (phase: string) => void;
+  onThread?: (threadId: string) => void;
+  ensureBrowser?: boolean;
+}
+
+export interface ChatGPTBridgeWebService {
+  health(): WebBridgeHealth;
+  hasPendingWork(): boolean;
+  run(job: WebTaskInput, options?: WebTaskOptions): Promise<Array<Record<string, unknown>>>;
+}
+
+export interface ChatGPTBridgeHelpService {
+  sections(session: Session): Array<{ id: string; label: string }>;
+  describe(session: Session, topic?: string): string;
+  status(session: Session): { mode: string; role: string };
+}
+
 export interface ChatGPTBridgeService {
   readonly dataDir: string;
-  registerImageCommand(spec: ImageCommandSpec): () => void;
   findImageJob(key: string): string | undefined;
   submitImage(session: Session, options: SubmitImageOptions): string;
   sendCommandImage(session: Session, bytes: Buffer, mime: string): Promise<void>;
   currentJob(session: Session, id?: string): Record<string, unknown> | undefined;
   retry(session: Session, id?: string): Promise<string | void> | string | void;
+  readonly web: ChatGPTBridgeWebService;
+  readonly help: ChatGPTBridgeHelpService;
 }
 
 export function apply(ctx: Context, config: Config): void;

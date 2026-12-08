@@ -36,15 +36,15 @@ test('macOS also finds an Edge installation in the user Applications directory',
 });
 
 for (const browserType of ['chrome', 'edge'])
-test('Windows finds a per-user ' + browserType + ' installation and preserves spaces in the profile argument', async () => {
+test('Windows opens the extension manager using the configured profile and per-user ' + browserType + ' installation', async () => {
   const root = 'C:\\Users\\测试 用户\\AppData\\Local';
   const suffix = browserType === 'edge' ? 'Microsoft\\Edge\\Application\\msedge.exe' : 'Google\\Chrome\\Application\\chrome.exe';
   await launchBrowser({ browserType, browserProfileDirectory: 'Profile 1' }, {
-    platform: 'win32', env: { LOCALAPPDATA: root }, home: 'C:\\Users\\测试 用户',
+    platform: 'win32', env: { LOCALAPPDATA: root }, home: 'C:\\Users\\测试 用户', openExtensions: true,
     exists: file => file === root + '\\' + suffix,
     spawnProcess: processStub((file, args, options) => {
       assert.equal(file, root + '\\' + suffix);
-      assert.equal(args[0], '--profile-directory=Profile 1');
+      assert.deepEqual(args, ['--profile-directory=Profile 1', `${browserType}://extensions`]);
       assert.equal(options.shell, false);
     }),
   });

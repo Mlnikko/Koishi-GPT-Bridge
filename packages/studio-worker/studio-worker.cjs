@@ -3,20 +3,40 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
-const { writeAtomic } = require('../lib/state.cjs');
-const { replyAssetPath, ASSET_LIMIT } = require('../lib/reply-assets.cjs');
-const { isGeneratedImage } = require('../lib/reply.cjs');
 
 const studioRoute = '/api/studio/worker';
 const isUuid = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 const timeout = 7 * 60 * 1000;
+const ASSET_LIMIT = 20 * 1024 * 1024;
+const MAX_ASSETS = 10;
+const EXTENSIONS = Object.freeze({ 'image/png': 'png', 'image/gif': 'gif', 'image/jpeg': 'jpg', 'image/webp': 'webp' });
 const failureReasons = new Set(['offline', 'login', 'failed', 'no_image', 'interrupted']);
 const corruptRecord = error => error instanceof SyntaxError || ['image_invalid', 'ENOENT', 'ENOTDIR', 'EISDIR', 'ELOOP'].includes(error.code);
+const isGeneratedImage = part => part?.type === 'image' && !part.webReference;
 
-function studioConfig(root) {
-  let data;
-  try { data = JSON.parse(fs.readFileSync(path.join(root, 'studio-worker.json'), 'utf8')); }
-  catch (error) { if (error?.code === 'ENOENT') return; throw error; }
+function writeAtomic(file, value) {
+  const temporary = file + '.' + randomUUID() + '.tmp';
+  let descriptor;
+  try {
+    descriptor = fs.openSync(temporary, 'wx', 0o600);
+    fs.writeFileSync(descriptor, value);
+    fs.closeSync(descriptor); descriptor = undefined;
+    fs.renameSync(temporary, file);
+  } finally {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
+    try { fs.unlinkSync(temporary); } catch {}
+  }
+}
+
+function replyAssetPath(dir, index, mime = 'image/png') {
+  const ext = EXTENSIONS[mime];
+  if (typeof mime !== 'string' || !Object.hasOwn(EXTENSIONS, mime) || !Number.isInteger(index) || index < 0 || index >= MAX_ASSETS) {
+    throw Object.assign(Error('回复图片格式或序号无效'), { code: 'image_invalid' });
+  }
+  return path.join(dir, `result-${index}.${ext}`);
+}
+
+function validateStudioConfig(data) {
   const url = new URL(data.url);
   // Loopback is used by the site's local acceptance environment.
   const local = url.protocol === 'http:' && url.hostname === '127.0.0.1';
@@ -25,6 +45,17 @@ function studioConfig(root) {
     throw Error('无效的生图工作台配置');
   }
   return { url: url.href, key: data.key };
+}
+
+function studioConfig(root, inlineConfig) {
+  const hasInline = Boolean(inlineConfig?.url || inlineConfig?.key);
+  if (hasInline) {
+    return validateStudioConfig({ url: inlineConfig.url, key: inlineConfig.key });
+  }
+  let data;
+  try { data = JSON.parse(fs.readFileSync(path.join(root, 'studio-worker.json'), 'utf8')); }
+  catch (error) { if (error?.code === 'ENOENT') return; throw error; }
+  return validateStudioConfig(data);
 }
 
 function parseJob(job) {
@@ -52,11 +83,11 @@ function reasonOf(error) {
 }
 
 class StudioWorker {
-  constructor(root, web, logger, { request = fetch, otherWork = () => false } = {}) {
+  constructor(root, web, logger, { request = fetch, otherWork = () => false, config } = {}) {
     Object.assign(this, { web, logger, request, otherWork });
     this.localWarnings = new Set();
     try {
-      this.config = studioConfig(root);
+      this.config = studioConfig(root, config);
       if (!this.config) return;
       const jobs = path.join(root, 'studio-jobs');
       const site = createHash('sha256').update(this.config.url).digest('hex');
@@ -68,7 +99,7 @@ class StudioWorker {
       this.logger.info('站点生图后台已启用。');
     } catch {
       this.config = undefined;
-      this.logger.warn('请检查本机 studio-worker.json 和生图队列目录。');
+      this.logger.warn('请检查本机 studio-worker.json 或插件配置中的生图工作台参数。');
     }
   }
 

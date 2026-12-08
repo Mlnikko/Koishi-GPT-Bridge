@@ -5,7 +5,20 @@
 # 完整配置与迁移步骤见 docs/installation.md。
 
 plugins:
-  # 需要本地模式时，独立安装并配置 koishi-plugin-lmstudio（Bridge 直接复用其模型、预设与预算配置）。
+  # 安装 koishi-plugin-qq-button-menu 后按需启用。主桥会自动提供帮助分类和 /bridge.help 入口。
+  # qq-button-menu:
+  #   title: 我的机器人菜单
+  #   openOnBareMention: true
+  #   groupChat: true
+  #   bannerUrl: https://example.com/banner.png
+  #   enabledSections: [chat, task, resource, preference, admin]
+  #   buttons:
+  #     - command: /anime
+  #       label: 二次元抽图
+  #       mode: auto
+  #     - command: /coser
+  #       label: Coser 盲盒
+  # 使用本机模型时，独立安装并配置 koishi-plugin-lmstudio，然后发送 /lm 消息。
   # lmstudio:
   #   baseUrl: http://127.0.0.1:1234/v1
   #   model: google/gemma-4-31b
@@ -90,8 +103,6 @@ plugins:
     # 过程通知默认关闭。设为 true 可发送简短的接收确认，处理超过一分钟时再提醒一次。
     # 用户可用 /notify on|off 覆盖，按用户和聊天位置保存。
     # notifyProgress: false
-    # QQ 帮助菜单顶部横幅图片，默认 true；内网或受限环境可设为 false 关闭。
-    # helpBanner: true
 
     # 技能库。默认 dataDir/skills；首次创建默认目录时安装文本整理与人像技能示例。
     # QQ 用 /skill 选择，聊天中选择会进入工作模式；本地技能选择独立保存。
@@ -134,16 +145,10 @@ plugins:
   # group-gallery:
   #   dataDir: data/chatgpt-bridge  # 已有 gallery-upload.json 和 gallery-outbox/ 的父目录
   #   # 新安装可在插件表单填写 url、groupId、key，已有文件可直接复用。
-  # qq-image-draw:
-  #   dataDir: data/chatgpt-bridge  # Coser Wiki 角色名录缓存的父目录，默认跟随主桥
-  #   enableCoser: true               # 与主桥一起启用时开放「Coser 盲盒」和 /coser
-  #   coserWorks:                    # 留空使用全部内置作品
-  #     - work: 间谍过家家            # 内置作品的角色可留空
-  #     - work: 明日方舟              # 这类作品自动读取 Wiki 名单
-  #     - work: 东方 Project
-  #     - work: 碧蓝航线
-  #     - work: 碧蓝档案
-  #     - work: 原神
-  #     - work: 绝区零
+  # coser:                          # 独立插件 koishi-plugin-coser，可在 qq-button-menu 的 buttons 中添加 /coser
+  #   dataDir: data/coser
+  #   works:
+  #     - work: 间谍过家家
   #     - work: 航海王
-  #       characters: 娜美、妮可·罗宾  # 指定角色，使用顿号或逗号分隔
+  #       characters: 娜美、妮可·罗宾
+  #     - work: 原神

@@ -17,7 +17,6 @@ const Config = Schema.intersect([
     groupChatShared: Schema.boolean().default(false)
       .description('群内共享会话：开启后，同群成员共用当前话题、上下文和会话设置；关闭时各成员独立。私聊与群友记忆不受影响。'),
     notifyProgress: Schema.boolean().default(false).description('发送简短的接收确认和长任务提醒。用户可用 /notify 单独设置。'),
-    helpBanner: Schema.boolean().default(true).description('在 QQ 帮助菜单顶部展示横幅图片；内网或受限环境可关闭。'),
   }).description('使用权限与通知'),
   Schema.object({
     commandPermissions: Schema.boolean().default(true)
@@ -25,20 +24,6 @@ const Config = Schema.intersect([
     adminUsers: Schema.array(Schema.string().pattern(/\S/)).default([])
       .description('开发/管理账号的 QQ openid，不支持 *。空数组不授予全局管理权限；私聊仍须符合 allowedUsers。群聊与私聊的 openid 可能不同，需分别配置。'),
   }).description('命令权限'),
-  Schema.object({
-    groupFriendGroups: Schema.array(Schema.string().pattern(/\S/)).default([])
-      .description('启用群友模式的群 channelId / openid，空数组关闭。不支持 *；独立于 groupChat。需 QQ 开启全量消息并使用支持的适配器。'),
-    groupFriendAdmins: Schema.array(Schema.string().pattern(/\S/)).default([])
-      .description('可管理群友模式的用户 openid；群主和群管理员也可管理，不支持 *。'),
-    groupFriendProvider: Schema.union(['chatgpt', 'gemini', 'deepseek', 'lmstudio'])
-      .description('群友默认后台；留空跟随 defaultWebProvider。选择 lmstudio 需安装并启用 koishi-plugin-lmstudio（沿用该插件的模型与预算配置）。'),
-    groupFriendProbability: Schema.number().min(0).max(1).default(0.02).description('普通群消息随机回复概率；0 只在 @ 时回复。'),
-    groupFriendCooldownMs: integer(0, 2147483647).default(60000).description('随机插话冷却时间（毫秒）。'),
-    groupFriendHourlyLimit: integer(0, 1000).default(10).description('每群每小时随机回复任务上限；0 禁止随机回复。'),
-    groupFriendHistoryMessages: integer(1, 1000).default(100).description('每群最近消息保留条数，含机器人已发送的回答。'),
-    groupFriendHistoryHours: integer(1, 720).default(24).description('群消息保留小时数，过期消息不再进入上下文。'),
-    groupFriendContextChars: integer(1000, 64000).default(10000).description('群友提示词总字符预算；本地后台同时受 koishi-plugin-lmstudio 的 historyChars 限制。'),
-  }).description('群友模式'),
   Schema.object({
     dataDir: Schema.string().description('数据目录，可留空。默认使用 Koishi 实例的 data/chatgpt-bridge；相对路径从实例目录解析。'),
     skillsDir: Schema.string().description('外部技能库，可留空。指定时目录须已存在，仅读取 SKILL.md；相对路径从实例目录解析。'),

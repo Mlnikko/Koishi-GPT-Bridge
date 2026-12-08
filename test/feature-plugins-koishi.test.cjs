@@ -4,10 +4,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { App, Bot, h } = require('koishi');
 const bridgePlugin = require('../src/index.cjs');
-const imageDraw = require('../packages/qq-image-draw');
 const groupGallery = require('../packages/group-gallery');
 const { visionPng } = require('../scripts/vision-fixture.cjs');
 
@@ -21,21 +21,45 @@ async function until(read, message) {
   throw Error(message);
 }
 
-test('real Koishi hot-loads both features, scopes commands and gallery events, and accepts repeated draws', async t => {
+// Generic optional image plugin fixture exercising standard Koishi commands + chatgptBridge service hot-load, scope filtering, and gallery publishing.
+const sampleImagePlugin = {
+  name: 'sample-image-draw',
+  inject: { optional: ['chatgptBridge'] },
+  apply(ctx, config = {}) {
+    const role = config.role || '妮可·罗宾';
+    const work = config.work || 'ONE PIECE 航海王';
+    ctx.command('card', '测试外部生图插件，每天不限次数')
+      .alias('/card')
+      .action(({ session }) => {
+        if (session.platform !== 'qq') return;
+        const bridge = ctx.chatgptBridge;
+        if (!bridge?.submitImage || !bridge?.findImageJob) return;
+        const key = 'external-card:' + createHash('sha256')
+          .update(JSON.stringify([session.selfId || '', session.channelId, session.userId, session.messageId]))
+          .digest('hex');
+        if (bridge.findImageJob(key)) return;
+        const id = bridge.submitImage(session, {
+          key,
+          prompt: `扮演《${work}》中的「${role}」`,
+          caption: `${role} · 《${work}》`,
+          publishToGallery: true,
+        });
+        return `已提交角色抽卡（任务 ${id}）。`;
+      });
+  },
+};
+
+test('real Koishi hot-loads external image plugin and group gallery, scopes commands and gallery events, and accepts repeated draws', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'koishi-feature-'));
   const app = new App();
   app.baseDir = root;
-  const texts = [], rich = [], uploads = [];
+  const texts = [];
+  const rich = [];
+  const uploads = [];
   const bytes = visionPng({ width: 24, height: 24 });
   const galleryUrl = 'https://gallery.invalid/api/koishi/publish';
-  let wikiLoads = 0;
   const fetchLocal = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', (url, init) => {
-    if (url === 'https://wiki.biligame.com/ys/角色筛选') {
-      wikiLoads++;
-      return Promise.resolve(new Response(Array.from({ length: 100 }, (_, i) =>
-        `<tr data-param1="5星"><td><a href="/ys/fixture" title="角色${i}"></a></td></tr>`).join('')));
-    }
     if (url !== galleryUrl) return fetchLocal(url, init);
     uploads.push(init.body);
     return Promise.resolve(Response.json({ url: 'https://gallery.invalid/images/' + 'a'.repeat(64) }, { status: 201 }));
@@ -65,17 +89,26 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   const config = { dataDir: 'custom-storage', groupChat: true };
   const storage = path.join(root, config.dataDir);
   const alice = app.user('alice');
-  const installDraw = (coserWorks = [{ work: '航海王', characters: '妮可·罗宾' }]) =>
-    alice.plugin(imageDraw, { ...config, coserWorks });
+  const installDraw = (opts = {}) => alice.plugin(sampleImagePlugin, opts);
   let draw = installDraw();
-  const gallery = alice.plugin(groupGallery, { dataDir: 'gallery', url: galleryUrl, key: 'koishi_' + '0'.repeat(64), groupId: 'friends' });
+  const gallery = alice.plugin(groupGallery, {
+    dataDir: 'gallery',
+    url: galleryUrl,
+    key: 'koishi_' + '0'.repeat(64),
+    groupId: 'friends',
+  });
   await app.start();
   let id = 0;
   const send = async (user, content, { channel = 'friends', direct = false } = {}) => {
     const messageId = String(++id);
-    const session = bot.session({ type: 'message', timestamp: Date.now(), user: { id: user },
-      channel: { id: channel }, ...(direct ? {} : { guild: { id: channel } }),
-      message: { id: messageId, elements: h.parse(direct ? content : '<at id="test-bot"/> ' + content) } });
+    const session = bot.session({
+      type: 'message',
+      timestamp: Date.now(),
+      user: { id: user },
+      channel: { id: channel },
+      ...(direct ? {} : { guild: { id: channel } }),
+      message: { id: messageId, elements: h.parse(direct ? content : '<at id="test-bot"/> ' + content) },
+    });
     session.isDirect = direct;
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => { off(); reject(Error('message middleware did not finish')); }, 4000);
@@ -86,18 +119,18 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
       bot.dispatch(session);
     });
   };
-  await send('alice', '/coser');
+  await send('alice', '/card');
   assert.deepEqual(texts, []);
-  const bridge = app.plugin(bridgePlugin, { allowedUsers: ['*'], ...config, webBridgePort: 0 });
+  const bridge = app.plugin(bridgePlugin, {
+    allowedUsers: ['*'],
+    ...config,
+    webBridgePort: 0,
+  });
   await app.lifecycle.flush();
-  const imageButtons = menu => menu.keyboard.content.rows.flatMap(row => row.buttons)
-    .map(button => button.id).filter(id => id.startsWith('bridge_daily_'));
-  await send('alice', '/help');
-  assert.deepEqual(imageButtons(rich.at(-1)), ['bridge_daily_coser']);
-  await send('outside', '/help');
-  assert.deepEqual(imageButtons(rich.at(-1)), []);
-  await send('outside', '/coser');
-  assert.match(texts.at(-1), /没有这个命令/);
+  await delay(10);
+  const textsBeforeOutside = texts.length;
+  await send('outside', '/card');
+  assert.equal(texts.length, textsBeforeOutside);
 
   const portFile = path.join(storage, 'web-bridge-port');
   await until(() => fs.existsSync(portFile), 'bridge did not open its test port');
@@ -106,9 +139,7 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   const web = (route, init) => fetchLocal('http://127.0.0.1:' + port + route, { ...init, headers: { 'x-bridge-token': token, ...init?.headers } });
   const readJob = jobId => JSON.parse(fs.readFileSync(path.join(storage, 'jobs', jobId, 'job.json')));
   async function returnImage() {
-    const job = await until(async () => {
-      return (await (await web('/state')).json()).job;
-    }, 'image job did not reach the bridge');
+    const job = await until(async () => (await (await web('/state')).json()).job, 'image job did not reach the bridge');
     assert.equal((await web('/result-asset?id=' + job.id + '&i=0', { method: 'POST', headers: { 'x-bridge-provider': 'chatgpt' }, body: bytes })).status, 200);
     const body = JSON.stringify({ id: job.id, provider: 'chatgpt', threadId: '11111111-2222-3333-4444-555555555555', segments: [{ type: 'image', asset: 0 }] });
     assert.equal((await web('/result', { method: 'POST', body })).status, 200);
@@ -116,20 +147,20 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
     return job;
   }
   await web('/state');
-  await send('alice', '/coser');
-  assert.match(texts.at(-1), /已提交Coser 盲盒/);
-  const coserJob = await returnImage();
-  assert.match(coserJob.text, /扮演《ONE PIECE 航海王》中的「妮可·罗宾」/);
+  await send('alice', '/card');
+  assert.match(texts.at(-1), /已提交角色抽卡/);
+  const cardJob = await returnImage();
+  assert.match(cardJob.text, /扮演《ONE PIECE 航海王》中的「妮可·罗宾」/);
   assert.equal(rich.at(-1).markdown.content, '<qqbot-at-user id="alice" /> 妮可·罗宾 · 《ONE PIECE 航海王》');
-  await until(() => uploads.length === 1, 'the configured group did not upload the Coser image');
+  await until(() => uploads.length === 1, 'the configured group did not upload the generated image');
   assert.deepEqual(uploads, [bytes]);
-  await send('alice', '/task retry ' + coserJob.id);
+  await send('alice', '/task retry ' + cardJob.id);
   assert.equal(rich.at(-1).markdown.content, '<qqbot-at-user id="alice" /> 妮可·罗宾 · 《ONE PIECE 航海王》');
   assert.deepEqual(uploads, [bytes]);
 
-  await send('alice', '/coser', { channel: 'other-group' });
+  await send('alice', '/card', { channel: 'other-group' });
   await returnImage();
-  await send('alice', '/coser', { channel: 'alice', direct: true });
+  await send('alice', '/card', { channel: 'alice', direct: true });
   await returnImage();
   assert.equal(rich.at(-1).msg_type, 0);
   assert.equal(rich.at(-1).content, '妮可·罗宾 · 《ONE PIECE 航海王》');
@@ -142,27 +173,26 @@ test('real Koishi hot-loads both features, scopes commands and gallery events, a
   assert.deepEqual(uploads, [bytes, bytes]);
 
   await draw.dispose();
-  await send('alice', '/help');
-  assert.deepEqual(imageButtons(rich.at(-1)), []);
-  await send('alice', '/coser');
+  await delay(10);
+  await send('alice', '/card');
   assert.match(texts.at(-1), /没有这个命令/);
-  draw = installDraw([{ work: '原神' }]);
+  draw = installDraw({ work: '原神', role: '角色1' });
   await app.lifecycle.flush();
+  await delay(10);
 
-  await send('alice', '/coser');
-  const wikiJob = await returnImage();
-  assert.match(wikiJob.text, /扮演《原神》中的「角色\d+」/);
-  assert.match(rich.at(-1).markdown.content, /^<qqbot-at-user id="alice" \/> 角色\d+ · 《原神》$/);
-  assert.equal(wikiLoads, 1);
+  await send('alice', '/card');
+  const reloadedJob = await returnImage();
+  assert.match(reloadedJob.text, /扮演《原神》中的「角色1」/);
+  assert.equal(rich.at(-1).markdown.content, '<qqbot-at-user id="alice" /> 角色1 · 《原神》');
   assert.deepEqual(uploads, [bytes, bytes, bytes]);
 
   await gallery.dispose();
-  await send('alice', '/coser');
+  await send('alice', '/card');
   await returnImage();
   assert.deepEqual(uploads, [bytes, bytes, bytes]);
   await bridge.dispose();
   const sentBefore = texts.length;
-  await send('alice', '/coser');
+  await send('alice', '/card');
   assert.equal(texts.length, sentBefore);
   assert.equal(fs.existsSync(path.join(root, 'data', 'chatgpt-bridge')), false);
   await draw.dispose();

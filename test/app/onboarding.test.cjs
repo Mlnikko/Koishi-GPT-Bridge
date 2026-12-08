@@ -262,6 +262,22 @@ test('Desktop export produces a paired folder in the running dataDir without a b
   assert.equal(fs.existsSync(path.join(root, 'ignored')), false, 'RPC parameters cannot select another directory');
 });
 
+test('opening the extension manager accepts only Chrome and Edge and reuses configured profiles', async t => {
+  const configuredEdge = { browserType: 'edge', browserProfileDirectory: 'Profile 2', browserExecutablePath: '/custom/edge' };
+  const opened = [];
+  const { listeners, dispose } = fixture(t, { browserTargets: [configuredEdge], openManager: target => opened.push(target) });
+  const { callback: open, access } = listeners.get('chatgpt-bridge/open-extension-manager');
+  assert.equal(access.authority, 4);
+  await assert.rejects(open({ browserType: 'edge', browserExecutablePath: '/some/program' }), /请选择 Chrome 或 Edge/);
+  await assert.rejects(open('https://example.com'), /请选择 Chrome 或 Edge/);
+  assert.deepEqual(opened, []);
+  assert.equal(await open('edge'), true);
+  assert.equal(await open('chrome'), true);
+  assert.deepEqual(opened, [configuredEdge, { browserType: 'chrome' }]);
+  dispose();
+  await assert.rejects(open('chrome'), /插件已停用/);
+});
+
 test('Desktop export leaves unrelated directories and symlink targets untouched', async t => {
   const { web, root, listeners } = fixture(t);
   const output = path.join(web.root, 'browser-extension');

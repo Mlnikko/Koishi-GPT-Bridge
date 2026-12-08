@@ -31,7 +31,7 @@ function setup(t, { mode = 'chat', run, replyTimeoutMs = 300000, timestamp = Dat
       calls.push({ job: current, options });
       if (options.threadId) options.onThread(options.threadId);
       return run({ current, options, calls, controller });
-    } }, local: { run: () => assert.fail('不能提交到本地模型') } }) });
+    } } }) });
   return { chats, chat, job, calls, bindings, progress, controller,
     run: () => runner(job, controller.signal, id => bindings.push(id)) };
 }

@@ -5,22 +5,25 @@ const { writeJson } = require('../lib/state.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { providerOf } = require('./providers.cjs');
 const { normalizeWebModel } = require('./web-model.cjs');
-const { presetSelectionName } = require('./presets.cjs');
 const { skillName } = require('./skills.cjs');
 const { normalizeMode, modeOf, contextOf } = require('./modes.cjs');
-
 const { webProvider, normalizeWebProvider } = require('./web-providers.cjs');
 
 const DEFAULT_NAME = '默认会话';
 const FORMAT_VERSION = 2;
+
+function isLegacyLocalTopic(topic) {
+  return topic.mode === 'local' || (topic.mode === undefined && topic.backend === 'lmstudio');
+}
 
 function validateConversation(source) {
   if (!source || typeof source !== 'object' || Array.isArray(source)
     || !source.contexts || typeof source.contexts !== 'object' || Array.isArray(source.contexts))
     throw Error('会话上下文格式无效');
   const s = structuredClone(source);
+  if (isLegacyLocalTopic(s)) return s;
   s.mode = modeOf(source);
-  for (const mode of ['chat', 'work', 'local']) {
+  for (const mode of ['chat', 'work']) {
     if (s.contexts[mode] != null && (typeof s.contexts[mode] !== 'object' || Array.isArray(s.contexts[mode])))
       throw Error('会话上下文格式无效');
     s.contexts[mode] ||= {};
@@ -29,6 +32,7 @@ function validateConversation(source) {
 }
 function inheritedSettings(source) {
   const contexts = structuredClone(source?.contexts || {});
+  delete contexts.local;
   for (const context of Object.values(contexts)) {
     delete context.webThreadId;
     for (const settings of Object.values(context.providers || {})) delete settings.threadId;
@@ -37,9 +41,8 @@ function inheritedSettings(source) {
 }
 
 class Conversations {
-  constructor(file, { defaultWebProvider = 'chatgpt', defaultLocalPreset } = {}) {
+  constructor(file, { defaultWebProvider = 'chatgpt' } = {}) {
     this.defaultWebProvider = normalizeWebProvider(defaultWebProvider);
-    this.defaultLocalPreset = defaultLocalPreset;
     this.file = file;
     const original = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
     const data = original === undefined ? { version: FORMAT_VERSION, items: [], current: {} } : JSON.parse(original);
@@ -52,13 +55,16 @@ class Conversations {
     this.index();
   }
   key(owner, chat) { return JSON.stringify([owner, chat]); }
-  // Index only open conversations. Historical/closed topics stay on disk and
-  // in the snapshot without increasing the cost of reading the current topic.
   index() {
     this.openByScope = new Map();
+    this.retiredLocalSelections = new Map();
     for (const item of this.data.items) {
-      if (item.closed) continue;
       const key = this.key(item.owner, item.chat);
+      if (isLegacyLocalTopic(item)) {
+        if (item.id && this.data.current[key] === item.id) this.retiredLocalSelections.set(key, item.id);
+        continue;
+      }
+      if (item.closed) continue;
       if (!this.openByScope.has(key)) this.openByScope.set(key, new Map());
       this.openByScope.get(key).set(item.id, item);
     }
@@ -82,8 +88,6 @@ class Conversations {
     writeJson(this.file, data);
   }
   commit(item, mutate) {
-    // Mutations affect one scoped topic and its selection. Stage only those
-    // values, then update live references once the complete snapshot is durable.
     const next = { ...this.data, items: this.data.items.slice(), current: { ...this.data.current } };
     const draft = structuredClone(item);
     mutate(draft, next.current);
@@ -105,29 +109,34 @@ class Conversations {
     return item;
   }
   current(owner, chat) { return this.get(this.data.current[this.key(owner, chat)], owner, chat); }
-  localPreset(item) {
-    const selected = contextOf(item, 'local').preset;
-    if (selected !== undefined) return selected || undefined;
-    const fallback = typeof this.defaultLocalPreset === 'function' ? this.defaultLocalPreset() : this.defaultLocalPreset;
-    return fallback || undefined;
+  retiredLocalNotice(owner, chat) {
+    const key = this.key(owner, chat);
+    const id = this.data.current[key];
+    if (id && this.retiredLocalSelections.get(key) === id) {
+      return '原本地话题已停用。本机对话请使用 /lm。使用网页模型请先发送 /chat new 或 /chat use 编号。';
+    }
   }
   name(name) {
     name = name?.trim() || DEFAULT_NAME;
     if (name.length > 40) throw Error('会话名称最多 40 字');
     return name;
   }
-  ensure(owner, chat, name) { return this.current(owner, chat) || this.create(owner, chat, name); }
+  ensure(owner, chat, name) {
+    const current = this.current(owner, chat);
+    if (current) return current;
+    const notice = this.retiredLocalNotice(owner, chat);
+    if (notice) throw Error(notice);
+    return this.create(owner, chat, name);
+  }
   create(owner, chat, name, options = {}) {
     if (this.list(owner, chat).length >= 20) throw Error('最多保留 20 个打开的会话，请先用「/chat close 编号」关闭不需要的会话');
     const settings = options.from ? inheritedSettings(options.from) : {
       mode: options.mode ? normalizeMode(options.mode) : modeOf(options), contexts: {},
     };
     const contexts = settings.contexts;
-    for (const mode of ['chat', 'work', 'local']) contexts[mode] ||= {};
+    for (const mode of ['chat', 'work']) contexts[mode] ||= {};
     if (!options.from && this.defaultWebProvider !== 'chatgpt') contexts.chat.provider = this.defaultWebProvider;
-    if (options.model) contexts.local.model = options.model;
-    if (options.preset !== undefined) contexts.local.preset = presetSelectionName(options.preset);
-    if (options.skill !== undefined) contexts[settings.mode === 'local' ? 'local' : 'work'].skill = skillName(options.skill);
+    if (options.skill !== undefined) contexts.work.skill = skillName(options.skill);
     let id;
     do { id = crypto.randomUUID().slice(0, 8); } while (this.data.items.some(item => item.id === id));
     const s = { id, owner, chat, name: this.name(name),
@@ -143,22 +152,17 @@ class Conversations {
     name = this.name(name);
     return this.commit(item, draft => { draft.name = name; });
   }
-  setMode(s, mode, model) {
+  setMode(s, mode) {
     mode = normalizeMode(mode);
-    if (mode === 'local' && !(model || contextOf(s, 'local').model)) throw Error('请选择本地聊天模型');
     const open = this.get(s.id, s.owner, s.chat);
     if (!open) throw Error('会话已关闭或不存在');
-    return this.commit(open, item => {
-      item.mode = mode;
-      if (mode === 'local' && model) item.contexts.local.model = model;
-    });
+    return this.commit(open, item => { item.mode = mode; });
   }
   updateContext(id, owner, chat, mode, update) {
     return this.commit(this.requireOpen(id, owner, chat), item => update(item.contexts[mode], item));
   }
   setReasoning(id, owner, chat, value) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
-    if (modeOf(s) === 'local') throw Error('本地模型使用自己的推理设置');
     const provider = providerOf(s);
     const level = normalizeReasoning(value, modeOf(s), provider);
     return this.updateContext(id, owner, chat, modeOf(s), context => {
@@ -177,19 +181,12 @@ class Conversations {
       if (model === undefined) delete settings.webModel; else settings.webModel = model;
     });
   }
-  setPreset(id, owner, chat, value) {
-    if (value != null) value = presetSelectionName(value);
-    return this.updateContext(id, owner, chat, 'local', context => {
-      if (value === undefined) delete context.preset; else context.preset = value;
-    });
-  }
   setSkill(id, owner, chat, value) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
     if (value !== undefined) value = skillName(value);
-    const mode = modeOf(s) === 'local' ? 'local' : 'work';
-    return this.updateContext(id, owner, chat, mode, (context, item) => {
+    return this.updateContext(id, owner, chat, 'work', (context, item) => {
       if (value === undefined) delete context.skill;
-      else { context.skill = value; item.mode = mode; }
+      else { context.skill = value; item.mode = 'work'; }
     });
   }
   close(id, owner, chat) {

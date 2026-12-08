@@ -14,24 +14,26 @@
 
 1. 在 Koishi 插件市场搜索 `chatgpt-bridge` 安装。
 2. 填写私聊白名单 `allowedUsers`；在 `adminUsers` 填写管理账号的 QQ openid，启用插件。
-3. 打开控制台的 **浏览器扩展安装与连接**，选择 Chrome 或 Edge，保存或下载配对 ZIP，解压到固定文件夹。
-4. 打开 `chrome://extensions` 或 `edge://extensions`，启用开发者模式，加载解压后包含 `manifest.json` 的文件夹。
-5. 在同一浏览器用户配置中登录所需网页，回到向导确认 **浏览器已连接**，在 QQ 私聊机器人发送 `/help`。
+3. 打开控制台的 **浏览器扩展安装与连接**，选择 Chrome 或 Edge，点击 **生成配对扩展文件夹**，再点击 **复制路径并打开扩展管理页**。
+4. 在扩展管理页启用开发者模式，点击「加载未打包的扩展程序」或「加载解压缩的扩展」，选中生成的文件夹。
+5. 在同一浏览器用户配置中登录所需网页，回到向导确认 **浏览器已连接**，在 QQ 私聊机器人发送 `/bridge.help`。
 
 只使用 LM Studio 可跳过扩展安装。Koishi 和所用服务需保持运行，手动连接时同一实例只启用一份浏览器扩展。
 可在插件配置中开启 `autoLaunchBrowser`，选择首选浏览器和 `browserFallbacks` 后备浏览器；首选未安装、启动失败或扩展连接超时后自动顺延。配置后备时，两种浏览器均需加载当前扩展，由插件选择一个执行任务，见[自动启动浏览器](docs/installation.md#自动启动浏览器)。
-更新插件并重启实例后，重新获取 ZIP、覆盖原扩展文件夹并重新加载；保留原数据目录即可沿用会话与配对。
+更新插件并重启实例后，重新生成扩展文件夹，再在浏览器中点击「重新加载」。此前通过 ZIP 安装的用户可以继续从向导获取 ZIP 并覆盖原目录。保留原数据目录即可沿用网页会话与配对。
 无控制台安装、旧版源码部署迁移见[安装说明](docs/installation.md)。
 
 ## 可选插件
 
-| Koishi 配置键 | 单独启用 | 搭配 0.7.1 主桥 |
+| Koishi 配置键 | 单独启用 | 搭配主桥 |
 | --- | --- | --- |
-| `lmstudio` | 使用 `/lm` 与本机模型对话或问图 | 为 `/mode 本地` 和本地群友模式提供推理服务 |
+| `lmstudio` | 使用 `/lm` 与本机模型对话或问图 | 可作为独立群友插件的本机推理后台 |
 | `group-gallery` | 连接现有画廊服务，续传本机积压的图片 | 收到指定 QQ 群的 ChatGPT 生成图后自动入队上传 |
-| `qq-image-draw`（QQ 趣味抽图） | 需要主桥 | 提供 `/coser` 写实 Cosplay 盲盒和菜单按钮 |
+| `qq-button-menu`（`koishi-plugin-qq-button-menu`） | 在 QQ 消息中展示可点击的 Koishi 指令按钮 | `/bridge.help` 可发送带主桥帮助分类的按钮菜单 |
+| `coser`（独立插件 `koishi-plugin-coser`） | 查看作品池与抽取 Cosplay 摄影提示词 | 通过 `ctx.chatgptBridge` 提交写实 Cosplay 生图，也可把 `/coser` 加入按钮菜单 |
+| `danbooru`（独立插件 `koishi-plugin-danbooru`） | 跨平台随机抽图、图库浏览与日榜推送 | 可把 `/anime` 等指令加入按钮菜单 |
 
-本仓库运行 `npm run pack:plugins` 可生成群画廊和 Coser 两个安装包。已有群画廊配置的实例可以沿用原数据目录。[安装与迁移步骤](docs/installation.md#安装群画廊和-qq-趣味抽图)
+本仓库运行 `npm run pack:plugins` 可生成群画廊安装包。已有群画廊配置的实例可以沿用原数据目录。[安装与迁移步骤](docs/installation.md#安装群画廊与独立扩展插件)
 
 ## 开始使用
 
@@ -41,7 +43,6 @@
 | --- | --- | --- |
 | 聊天 | `/mode 聊天` | ChatGPT、Gemini 或 DeepSeek 连续问答、图片理解及网页支持的生图改图 |
 | 工作 | `/mode 工作` | ChatGPT Work 与网页账号已安装的原生 @技能 |
-| 本地 | `/mode 本地` | LM Studio 文字或视觉模型，支持角色预设和本机技能文本 |
 
 ```text
 /chat new 插画
@@ -49,21 +50,22 @@
 保留构图，把背景改成浅蓝色。
 ```
 
-三种模式各自保留历史与设置。工作模式用 `/skill 名称` 选择网页已安装的技能；本地模式（需启用可选 `lmstudio` 插件）返回文字，图片输入需要视觉模型，本机技能仅加载 `SKILL.md` 文本。
+聊天和工作模式各自保留历史与设置。工作模式用 `/skill 名称` 选择网页已安装的技能。
+
+旧版本地话题已退役。用独立 LM Studio 插件的 `/lm` 开始新的本机对话，或用 `/chat new` 或 `/chat use 编号` 进入网页对话。 [升级说明](docs/installation.md#安装本地模型插件)
 
 | 常用命令 | 作用 |
 | --- | --- |
-| `/help`、`/help all` | 当前模式帮助、当前账号可用的全部入口 |
+| `/bridge.help`、`/bridge.help all` | 当前模式帮助、当前账号可用的全部入口 |
 | `/chat`、`/chat new [名称]`、`/chat use 编号` | 查看、新建、切换话题 |
 | `/task [编号]`、`/task stop [编号]` | 查询、停止任务 |
 | `/task retry [编号]` | 取回已保存结果，不重新生成 |
-| `/skill`、`/preset` | 技能与本地角色预设 |
-| `/coser` | Coser 盲盒。随机抽取已有 ACGN 角色，生成写实 Cosplay 图并附作品出处。每天不限次数 |
+| `/skill` | 工作模式的网页技能 |
 | `/notify [on或off]` | 过程通知默认关闭，`/notify on` 开启简短提醒 |
 | `/admin` | 管理账号的网页后台、具体模型与推理设置 |
 | `/groupfriend` | 已配置群的群友状态与管理 |
 
-完整参数见[命令速查](docs/commands.md)。命令默认分级，公共资源维护和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。外部或可选图片插件也可通过 `chatgptBridge` 注册额外命令、菜单按钮与聊天模式自然语言操作。
+完整参数见[命令速查](docs/commands.md)。命令默认分级，公共资源维护和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。启用 `qq-button-menu` 后，可在控制台「QQ 消息按钮菜单」中选择帮助分类，并添加 `/anime`、`/coser`、`/lm.models` 等已安装的 Koishi 指令。见[菜单安装与配置](docs/installation.md#qq-消息按钮菜单)。
 
 ## 配置与数据
 
@@ -72,7 +74,7 @@
 - `groupFriendGroups`：默认空数组，按群启用共享文本记忆和随机接话，独立于普通群聊开关；需要 QQ 全量群消息接入，见[群友模式](docs/group-friend.md)。
 - `defaultWebProvider`：新话题默认网页后台，默认 `chatgpt`，可选 `gemini`、`deepseek`；已有话题由管理员用 `/admin provider` 切换。
 - `dataDir`：默认 `<实例>/data/chatgpt-bridge`；`webBridgePort` 默认 `5141`，向导自动配对实际端口。
-- `helpBanner`：默认 `true`，控制 QQ `/help` 菜单是否拉取并附带顶部横幅图片；设为 `false` 可跳过外网拉图以加快菜单响应。
+- 按钮、横幅和帮助分类可在独立插件 `qq-button-menu` 中配置。
 
 普通输入默认最多 1500 字、2 张图片、每图 10 MB。消息按所选后台提交，会话、任务及图片保存在部署电脑的数据目录。
 更多配置见 [koishi.example.yml](koishi.example.yml)。

@@ -18,8 +18,9 @@ const textOf = node => !node ? '' : typeof node === 'string' ? node : Array.isAr
 const nodesOf = node => !node || typeof node !== 'object' ? [] : Array.isArray(node)
   ? node.flatMap(nodesOf) : [node, ...nodesOf(node.children)];
 
-async function page({ desktop = false, send, saveError, userAgent = '', clipboardError, saveFilePicker } = {}) {
-  let options, blob;
+async function page({ pagePath = '/chatgpt-bridge/setup', desktop = false, send, saveError, userAgent = '', clipboardError, saveFilePicker } = {}) {
+  let blob;
+  const pages = new Map();
   const mounted = [], unmounted = [], anchors = [], delayed = [], revoked = [], copied = [], calls = [], requests = [];
   const h = (type, props, children) => {
     if (children === undefined) { children = props; props = {}; }
@@ -28,7 +29,7 @@ async function page({ desktop = false, send, saveError, userAgent = '', clipboar
   };
   const sandbox = {
     imports: {
-      vue: { h, ref: value => ({ value }), resolveComponent: name => name,
+      vue: { h, ref: value => ({ value }), computed: fn => ({ get value() { return fn(); } }), resolveComponent: name => name,
         onMounted: callback => mounted.push(callback), onActivated() {}, onUnmounted: callback => unmounted.push(callback), onDeactivated() {} },
       '@koishijs/client': { send: async (type, ...args) => {
         calls.push(type);
@@ -55,17 +56,52 @@ async function page({ desktop = false, send, saveError, userAgent = '', clipboar
     setInterval() {}, clearInterval() {},
   };
   vm.runInNewContext(source, sandbox, { filename: 'client/index.js' });
-  sandbox.activate({ page: value => { options = value; } });
+  sandbox.activate({ page: value => { pages.set(value.path, value); } });
+  const options = pages.get(pagePath);
+  assert.ok(options, 'missing console page: ' + pagePath);
   const render = options.component.setup();
   for (const start of mounted) start();
   await new Promise(resolve => setImmediate(resolve));
   const button = label => nodesOf(render()).find(node => node.type === 'button' && textOf(node).includes(label));
   const chooseBrowser = value => nodesOf(render()).find(node => node.type === 'select').props.onChange({ target: { value } });
-  return { button, chooseBrowser, text: () => textOf(render()), calls, requests, anchors, delayed, revoked, copied,
+  return { button, chooseBrowser, render, nodes: () => nodesOf(render()), text: () => textOf(render()), pages, calls, requests, anchors, delayed, revoked, copied,
     blob: () => blob, unmount: () => { for (const callback of unmounted) callback(); } };
 }
 
 const desktopResult = result => async type => type === 'chatgpt-bridge/save-extension' ? { saveId: 'native-save' } : result;
+
+test('quick setup generates a folder without a ZIP and copies its path before opening the selected browser', async () => {
+  const outputDir = 'C:\\Koishi 实例\\data\\browser-extension';
+  const ui = await page({ desktop: true, send: async (type, browser) => {
+    if (type === 'chatgpt-bridge/export-extension') return { outputDir };
+    assert.equal(type, 'chatgpt-bridge/open-extension-manager');
+    assert.equal(browser, 'edge');
+    assert.deepEqual(ui.copied, [outputDir]);
+    return true;
+  } });
+  assert.ok(!ui.button('复制路径并打开扩展管理页'));
+  await ui.button('生成配对扩展文件夹').props.onClick();
+  assert.ok(ui.text().includes(outputDir));
+  ui.chooseBrowser('Edge');
+  await ui.button('复制路径并打开扩展管理页').props.onClick();
+  assert.deepEqual(ui.calls, ['chatgpt-bridge/setup', 'chatgpt-bridge/export-extension', 'chatgpt-bridge/open-extension-manager']);
+  assert.equal(ui.anchors.length, 0);
+  assert.ok(!ui.nodes().some(node => node.props.role === 'alert'));
+});
+
+test('quick setup preserves the folder and provides manual steps when opening the browser or copying fails', async () => {
+  const outputDir = '/Users/测试/Koishi data/browser-extension';
+  const ui = await page({ clipboardError: Error('clipboard unavailable'), send: async type => {
+    if (type === 'chatgpt-bridge/export-extension') return { outputDir };
+    throw Error('未找到 Google Chrome');
+  } });
+  await ui.button('生成配对扩展文件夹').props.onClick();
+  await ui.button('复制路径并打开扩展管理页').props.onClick();
+  assert.match(ui.text(), /请手动复制扩展文件夹路径.*未找到 Google Chrome.*chrome:\/\/extensions/);
+  assert.ok(ui.text().includes(outputDir));
+  assert.equal(ui.button('复制路径并打开扩展管理页').props.disabled, false);
+  assert.ok(ui.button('下载 Chrome / Edge 扩展 ZIP'));
+});
 
 for (const agent of ['shellwin', 'shellmac'])
 test(agent + ' saves a ZIP on the Koishi machine without relying on WebView downloads', async () => {

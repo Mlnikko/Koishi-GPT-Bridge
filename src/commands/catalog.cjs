@@ -14,14 +14,11 @@ const COMMAND_CATALOG = Object.freeze({
   '/task stop': { path: '/task stop', section: 'task', summary: 'stop 停止' },
   '/task retry': { path: '/task retry', section: 'task', summary: 'retry 取回回复' },
   '/skill': { path: '/skill', section: 'resource' },
-  '/preset': { path: '/preset', section: 'resource' },
   '/notify': { path: '/notify', section: 'preference' },
   '/admin': { path: '/admin', section: 'admin' },
   '/admin provider': { path: '/admin provider', section: 'admin', summary: 'provider 后台' },
-  '/admin model': { path: '/admin model', section: 'admin', summary: 'model 模型' },
   '/admin webmodel': { path: '/admin webmodel', section: 'admin', summary: 'webmodel 网页模型' },
   '/admin reasoning': { path: '/admin reasoning', section: 'admin', summary: 'reasoning 推理' },
-  '/groupfriend': { path: '/groupfriend', section: 'group' },
 });
 
 const HELP_SECTIONS = Object.freeze([
@@ -30,13 +27,11 @@ const HELP_SECTIONS = Object.freeze([
   { id: 'resource', label: '资源', aliases: ['资源', 'resource'] },
   { id: 'preference', label: '通知', aliases: ['通知', 'notify'] },
   { id: 'admin', label: '管理', aliases: ['管理', 'admin'] },
-  { id: 'group', label: '群友', aliases: ['群友', 'group'] },
 ]);
-const ROOT_ORDER = ['/help', '/chat', '/mode', '/task', '/skill', '/preset', '/notify', '/admin', '/groupfriend'];
+const ROOT_ORDER = ['/help', '/chat', '/mode', '/task', '/skill', '/notify', '/admin'];
 const DAILY_COMMANDS = Object.freeze({
   chat: ['/help', '/chat', '/mode', '/task'],
   work: ['/help', '/chat', '/mode', '/task', '/skill'],
-  local: ['/help', '/chat', '/mode', '/task', '/skill', '/preset'],
 });
 
 module.exports = { COMMAND_CATALOG, HELP_SECTIONS, ROOT_ORDER, DAILY_COMMANDS };

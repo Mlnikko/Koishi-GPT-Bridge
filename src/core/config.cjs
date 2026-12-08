@@ -14,7 +14,7 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
       throw Error(`${key} 必须是 ${min}–${max} 范围内的整数`);
     return value;
   };
-  for (const key of ['groupChat', 'groupChatShared', 'commandPermissions', 'notifyProgress', 'helpBanner', 'autoLaunchBrowser']) {
+  for (const key of ['groupChat', 'groupChatShared', 'commandPermissions', 'notifyProgress', 'autoLaunchBrowser']) {
     if (config[key] != null && typeof config[key] !== 'boolean') throw Error(`${key} 必须是布尔值`);
   }
   if (config.dataDir != null && (typeof config.dataDir !== 'string' || !config.dataDir.trim() || /\x00/.test(config.dataDir)))
@@ -50,28 +50,13 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
       throw Error(`${key} 必须是明确的编号数组，不支持 *`);
     return [...new Set(value.map(id => id.trim()))];
   };
-  const groupFriendProvider = config.groupFriendProvider ?? config.defaultWebProvider ?? 'chatgpt';
-  if (!['chatgpt', 'gemini', 'deepseek', 'lmstudio'].includes(groupFriendProvider)) throw Error('无效的群友模型供应商');
-  const groupFriendProbability = Number(config.groupFriendProbability ?? 0.02);
-  if (!Number.isFinite(groupFriendProbability) || groupFriendProbability < 0 || groupFriendProbability > 1)
-    throw Error('groupFriendProbability 必须在 0–1 之间');
   return {
     ...config,
     allowedUsers: [...new Set(config.allowedUsers.map(user => user.trim()))],
     groupChatShared: config.groupChatShared ?? false,
     notifyProgress: config.notifyProgress ?? false,
-    helpBanner: config.helpBanner ?? true,
     commandPermissions: config.commandPermissions ?? true,
     adminUsers: ids('adminUsers'),
-    groupFriendGroups: ids('groupFriendGroups'),
-    groupFriendAdmins: ids('groupFriendAdmins'),
-    groupFriendProvider,
-    groupFriendProbability,
-    groupFriendCooldownMs: integer('groupFriendCooldownMs', 60000, 0, 2147483647),
-    groupFriendHourlyLimit: integer('groupFriendHourlyLimit', 10, 0, 1000),
-    groupFriendHistoryMessages: integer('groupFriendHistoryMessages', 100, 1, 1000),
-    groupFriendHistoryHours: integer('groupFriendHistoryHours', 24, 1, 720),
-    groupFriendContextChars: integer('groupFriendContextChars', 10000, 1000, 64000),
     dataDir: path.resolve(baseDir, config.dataDir || defaultRoot),
     skillsDir: config.skillsDir == null ? undefined : path.resolve(baseDir, config.skillsDir),
     defaultWebProvider: normalizeWebProvider(config.defaultWebProvider ?? 'chatgpt'),

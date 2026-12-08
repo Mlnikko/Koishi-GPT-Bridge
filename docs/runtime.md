@@ -51,7 +51,6 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 | `presets/<名称>.md` | 公共角色预设及可选作者注释 |
 | `group-memory/` | 按平台、机器人账号和群隔离的记忆、设置、去重与随机限频 |
 | `lmstudio/` | 按服务、用户、聊天、话题和模型隔离的历史及原图副本 |
-| `coser-wiki/<作品编号>.json` | Coser 盲盒已读取的 Wiki 角色名录。QQ 趣味抽图可配置单独的缓存目录 |
 | `studio-jobs/<站点摘要>/<UUID>/` | 按工作台 URL 隔离的任务与租约（`task.json`）、结束原因、网页结果收据和图片 |
 | `gallery-outbox/<目标摘要>/` | 群画廊插件的待上传原图，按发布地址与 QQ 群隔离 |
 | `jobs/<id>/job.json` | v2 任务输入、mode/provider、资源快照、状态与发送游标 |
@@ -64,7 +63,9 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 | `jobs/<id>/timing.json` | 最近等待原因与时间采样，覆盖更新而非追加轮询日志 |
 | `web-bridge-token`、`web-bridge-port` | 随机配对令牌与实际监听端口 |
 
-群画廊和 QQ 趣味抽图分别在各自的 `dataDir` 保存待传队列和 Coser 名录缓存。群画廊默认使用实例的 `data/chatgpt-bridge`。Coser 名录缓存默认跟随主桥的数据目录。自定义数据目录可在对应插件中设置。独立运行的 `koishi-plugin-lmstudio`（`/lm`）默认使用实例的 `data/lmstudio-plugin`；通过主桥 `/mode 本地` 运行的对话仍保存在主桥 `dataDir/lmstudio/`。
+群画廊在各自的 `dataDir` 保存待传队列，默认使用实例的 `data/chatgpt-bridge`。独立运行的 `koishi-plugin-coser`（`/coser`）默认使用实例的 `data/coser`，`koishi-plugin-lmstudio`（`/lm`）默认使用实例的 `data/lmstudio-plugin`；通过主桥 `/mode 本地` 运行的对话仍保存在主桥 `dataDir/lmstudio/`。
+
+`koishi-plugin-qq-button-menu` 在自己的 `dataDir/panel.json` 保存控制台覆盖配置。默认沿用实例中的 `data/qq-panel/panel.json`。覆盖配置通过 `baseConfigHash` 与该插件在 `koishi.yml` 中的基础布局关联。
 
 `job.json` 是任务依据，摘要通过文件指纹与自身校验和验证；缺失、损坏或过期时重建，摘要写入失败不影响已提交任务。
 启动时优先读取摘要，终态正文按授权查询或重发需要加载，最近历史正文最多缓存 32 条，活动任务单独保留。

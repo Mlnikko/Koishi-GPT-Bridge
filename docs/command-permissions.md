@@ -29,7 +29,7 @@ adminUsers:
 | 命令或操作 | 普通用户 | 开发/管理账号 | 划分原因 |
 | --- | --- | --- | --- |
 | 普通文字、图片、引用消息 | 可用 | 可用 | 日常对话 |
-| `/help`、`/help all`、`/help 聊天/工作/本地` | 可用 | 可用 | 只显示本账号可执行的命令与操作 |
+| `/bridge.help`、`/bridge.help all`、`/bridge.help 聊天/工作` | 可用 | 可用 | 只显示本账号可执行的命令与操作 |
 | `/chat`、`/chat new`、`/chat use`、`/chat rename`、`/chat close` | 可用 | 可用 | 管理自己的话题 |
 | `/task [任务编号]` | 当前会话任务查询 | 任务查询与后台连接诊断 | 普通用户无需探测部署服务 |
 | `/task stop [任务编号]`、`/task retry [任务编号]` | 可用 | 可用 | 停止自己的任务、取回已有结果 |
@@ -38,7 +38,7 @@ adminUsers:
 | `/mode 本地 模型编号`，含 local/lmstudio 等别名 | 不可用 | 可用 | 显式选择具体本地模型（需启用可选 `lmstudio` 插件） |
 | `/skill`、list/show、选择名称、off | 可用 | 可用 | 使用已安装的技能；聊天命令不提供技能文件写入 |
 | `/preset`、list/show、选择名称、off | 可用 | 可用 | 使用公共预设 |
-| `/coser`、菜单里的「Coser 盲盒」 | 可用 | 可用 | `qq-image-draw` 搭配主桥时默认可用。按主桥的 QQ 准入规则执行，每天不限次数 |
+| QQ 消息按钮菜单中的指令（如 `/anime`、`/coser`） | 遵循对应指令的权限 | 可用范围由指令和菜单插件共同决定 | 用 `qq-button-menu` 的 `buttons` 或控制台「QQ 消息按钮菜单」配置。`adminOnly` 依据菜单插件的 `adminUsers` |
 | `/admin`、`/admin provider` | 不可用 | 可用 | 管理帮助、查看或切换网页供应商 |
 | `/admin model` | 不可用 | 可用 | 查看或选择本机具体模型（需启用可选 `lmstudio` 插件） |
 | `/admin reasoning` | 不可用 | 可用 | 调整网页推理档位 |

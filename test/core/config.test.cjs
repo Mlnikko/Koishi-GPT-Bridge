@@ -19,9 +19,6 @@ test('configuration normalizes defaults and deduplicates user IDs', () => {
   assert.equal(config.browserProfileDirectory, '');
   assert.equal(config.browserLaunchTimeoutMs, 30000);
   assert.deepEqual(config.adminUsers, []);
-  assert.deepEqual(config.groupFriendGroups, []);
-  assert.equal(config.groupFriendProbability, 0.02);
-  assert.equal(config.groupFriendContextChars, 10000);
 });
 
 test('automatic browser settings validate profile names and executable paths before startup', () => {
@@ -66,19 +63,6 @@ test('command permissions require explicit management accounts and a boolean swi
     assert.throws(() => normalizeConfig({ allowedUsers: ['*'], ...bad }, '/tmp/bridge'));
 });
 
-test('group friend configuration requires explicit groups and admins and bounded policy values', () => {
-  const base = { allowedUsers: ['alice'] };
-  const normalized = normalizeConfig({ ...base, groupFriendGroups: [' g ', 'g'], defaultWebProvider: 'deepseek' }, '/tmp/bridge');
-  assert.deepEqual(normalized.groupFriendGroups, ['g']);
-  assert.equal(normalized.groupFriendProvider, 'deepseek');
-  for (const bad of [{ groupFriendGroups: '*' }, { groupFriendGroups: ['*'] }, { groupFriendGroups: [''] },
-    { groupFriendAdmins: [' * '] }, { groupFriendAdmins: [1] }, { groupFriendProbability: -1 },
-    { groupFriendProbability: 1.1 }, { groupFriendProbability: NaN }, { groupFriendHourlyLimit: -1 },
-    { groupFriendCooldownMs: -1 }, { groupFriendHistoryMessages: 0 }, { groupFriendHistoryHours: 0 },
-    { groupFriendContextChars: 999 }, { groupFriendProvider: 'unknown' }])
-    assert.throws(() => normalizeConfig({ ...base, ...bad }, '/tmp/bridge'));
-});
-
 test('media confirmation has a separate configurable budget and follows a longer text budget by default',()=>{
  assert.equal(normalizeConfig({allowedUsers:['*'],sendTimeoutMs:90000},'/tmp/bridge').mediaSendTimeoutMs,90000);
  assert.equal(normalizeConfig({allowedUsers:['*'],mediaSendTimeoutMs:100},'/tmp/bridge').mediaSendTimeoutMs,100);
@@ -94,10 +78,4 @@ test('malformed access, timing, port and retention settings fail immediately', (
     { retentionDays: 'invalid' }, { maxInputImages: 11 }]) {
     assert.throws(() => normalizeConfig({ allowedUsers: ['*'], ...bad }, '/tmp/bridge'));
   }
-});
-
-test('helpBanner defaults to true and validates boolean type', () => {
-  assert.equal(normalizeConfig({ allowedUsers: ['*'] }, '/tmp/bridge').helpBanner, true);
-  assert.equal(normalizeConfig({ allowedUsers: ['*'], helpBanner: false }, '/tmp/bridge').helpBanner, false);
-  assert.throws(() => normalizeConfig({ allowedUsers: ['*'], helpBanner: 'false' }, '/tmp/bridge'), /布尔值/);
 });

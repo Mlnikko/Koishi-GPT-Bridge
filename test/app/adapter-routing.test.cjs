@@ -15,24 +15,6 @@ const { createRunner } = require('../../src/app/engines.cjs');
 const { createQQPlatform } = require('../../src/adapters/platforms/qq.cjs');
 const { accessFilter } = require('../../src/app/session-scope.cjs');
 
-test('QQ recognizes a bare self mention only in a group message without other content', () => {
-  const qq = createQQPlatform({ allowedUsers: [] });
-  const at = { type: 'at', attrs: { id: 'bridge' } };
-  const group = { platform: 'qq', isDirect: false, selfId: 'bridge', stripped: { content: '' }, elements: [at] };
-  assert.equal(qq.isBareGroupMention(group), true);
-  for (const variation of [
-    { isDirect: true }, { platform: 'fixture' }, { elements: [] }, { userId: 'bridge' },
-    { elements: [{ type: 'at', attrs: { id: 'other' } }] },
-    { elements: [at, { type: 'at', attrs: { id: 'other' } }] },
-    { elements: [at, { type: 'text', attrs: { content: '你好' } }] },
-    { elements: [at, { type: 'img', attrs: { src: 'test.png' } }] },
-    { elements: [at, { type: 'emoji' }] }, { elements: [at, { type: 'quote' }] },
-    { event: { message: { quote: { content: 'quoted' } } } },
-    { qq: { d: { attachments: [{ content_type: 'audio/mpeg' }] } } },
-    { qq: { d: { author: { bot: true } } } },
-  ]) assert.equal(qq.isBareGroupMention({ ...group, ...variation }), false, JSON.stringify(variation));
-});
-
 // This is deliberately not a fake Telegram implementation. Its wire format,
 // identity and lifetime differ from QQ to prove the application uses the port.
 function fixturePlatform() {
@@ -69,7 +51,7 @@ test('another provider and platform use the real queue, durable ID, delivery and
   }, close: () => { closed = true; } })]);
   const platforms = new Platforms([fixturePlatform(), createQQPlatform(config)]);
   const bot = createBot(config, { chats, providers, platforms,
-    presets: {}, skills: {}, preferences: new Preferences(path.join(root, 'preferences.json'), false),
+    skills: {}, preferences: new Preferences(path.join(root, 'preferences.json'), false),
     logger: { info() {}, warn() {} } });
   t.after(() => bot.close());
   await bot.forward(session);
@@ -90,7 +72,7 @@ test('another provider and platform use the real queue, durable ID, delivery and
 test('legacy provider inference is read-only and an unknown or incompatible provider never falls back', () => {
   const records = [{}, { skill: { name: 'skill' } }, { backend: 'lmstudio' }];
   const snapshot = structuredClone(records);
-  assert.deepEqual(records.map(providerOf), ['chatgpt', 'chatgpt', 'lmstudio']);
+  assert.deepEqual(records.map(providerOf), ['chatgpt', 'chatgpt', 'chatgpt']);
   assert.deepEqual(records, snapshot);
   const providers = new Providers([provider()]);
   assert.throws(() => providers.forRecord({ provider: 'unknown' }), /未安装/);
@@ -100,8 +82,7 @@ test('legacy provider inference is read-only and an unknown or incompatible prov
 
 test('provider capabilities reject unsupported requests before any execution', () => {
   const providers = new Providers([provider({ run: () => assert.fail('must not execute') })]);
-  for (const extra of [{ input: [{ type: 'image' }] }, { skill: { name: 'x' } },
-    { reasoningEffort: 'high' }, { preset: {} }])
+  for (const extra of [{ input: [{ type: 'image' }] }, { skill: { name: 'x' } }, { reasoningEffort: 'high' }])
     assert.throws(() => providers.forTask({ provider: 'fixture-web', mode: 'chat', ...extra }), /不支持/);
   assert.equal(providers.forTask({ provider: 'fixture-web', mode: 'chat',
     input: [{ type: 'text', text: '画星星' }] }).id, 'fixture-web');

@@ -7,7 +7,7 @@ const { spawn } = require('node:child_process');
 // Start the installed browser with its existing profile. Arguments are passed
 // directly to the executable; no shell, temporary profile or debugging port.
 async function launchBrowser(config, { platform = process.platform, env = process.env,
-  home = os.homedir(), exists = fs.existsSync, spawnProcess = spawn } = {}) {
+  home = os.homedir(), exists = fs.existsSync, spawnProcess = spawn, openExtensions = false } = {}) {
   const label = config.browserType === 'edge' ? 'Microsoft Edge' : 'Google Chrome';
   let candidates;
   if (config.browserExecutablePath) candidates = [config.browserExecutablePath];
@@ -26,7 +26,7 @@ async function launchBrowser(config, { platform = process.platform, env = proces
   const executable = candidates.find(file => exists(file));
   if (!executable) throw Object.assign(Error('未找到 ' + label + '，请安装浏览器或配置 browserExecutablePath'), { code: 'browser_launch' });
   const args = config.browserProfileDirectory ? ['--profile-directory=' + config.browserProfileDirectory] : [];
-  args.push('about:blank');
+  args.push(openExtensions ? `${config.browserType === 'edge' ? 'edge' : 'chrome'}://extensions` : 'about:blank');
   await new Promise((resolve, reject) => {
     const child = spawnProcess(executable, args, { detached: true, stdio: 'ignore', shell: false, windowsHide: true });
     child.once('error', cause => reject(Object.assign(Error('无法启动 ' + label + '，请检查安装路径和桌面会话', { cause }), { code: 'browser_launch' })));

@@ -105,7 +105,8 @@ async function verifyConsole(app, local, dataDir, token, bridgePort) {
       clearTimeout(timer); socket.close(); resolve(message.body);
     });
   });
-  for (const type of ['chatgpt-bridge/download-extension', 'chatgpt-bridge/save-extension', 'chatgpt-bridge/extension-save-status', 'chatgpt-bridge/export-extension']) {
+  for (const type of ['chatgpt-bridge/download-extension', 'chatgpt-bridge/save-extension', 'chatgpt-bridge/extension-save-status',
+    'chatgpt-bridge/export-extension', 'chatgpt-bridge/open-extension-manager']) {
     const limited = await rpc(type, 'limited');
     assert.equal(limited.error, 'unauthorized');
     assert.equal(limited.value, undefined);

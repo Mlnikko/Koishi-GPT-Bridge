@@ -6,10 +6,8 @@ function registerSessions({ command, manage, chats, busy }) {
   command('/chat new [名称:text]', '开启新对话；名称默认使用用户名或共享群名').action(manage((owner, chat, name, defaultName) => {
     const previous = chats.current(owner, chat);
     const s = chats.create(owner, chat, name || defaultName, { from: previous });
-    const preset = chats.localPreset(s);
-    return `已开启：${s.name}（${s.id}）。旧话题保留，用 /chat use 编号 切回。`
+    return `已开启：${s.name}（${s.id}）。用 /chat 查看可切换的话题。`
       + `\n当前模式：${modeLabel(s)} / ${providerOf(s)}。`
-      + (preset ? `\n沿用本地预设：${preset}。` : '')
       + (contextOf(s).skill ? `\n沿用技能：${contextOf(s).skill}。` : '');
   }));
   command('/chat [会话编号:string]', '话题列表').action(manage((owner, chat, id) => {
@@ -18,16 +16,17 @@ function registerSessions({ command, manage, chats, busy }) {
     }
     const current = chats.current(owner, chat);
     const list = chats.list(owner, chat);
-    return `当前：${current ? current.name + '（' + current.id + '）' : '暂无（发消息自动创建）'}\n`
+    const selection = current ? `${current.name}（${current.id}）`
+      : chats.retiredLocalNotice(owner, chat) || '暂无（发消息自动创建）';
+    return `当前：${selection}\n`
       + (list.map(s => {
-        const preset = chats.localPreset(s);
-        return `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${providerOf(s)}]${busy(s) ? ' [处理中]' : ''}${modeOf(s) === 'local' ? ' [LM Studio：' + contextOf(s, 'local').model + ']' : ''}${preset ? ' [本地预设：' + preset + ']' : ''}${contextOf(s).skill ? ' [技能：' + contextOf(s).skill + ']' : ''}${providerContextOf(s).webModel ? ' [网页模型：' + providerContextOf(s).webModel + ']' : ''}${providerContextOf(s).reasoningEffort && modeOf(s) !== 'local' ? ' [推理：' + reasoningLabel(providerContextOf(s).reasoningEffort, modeOf(s)) + ']' : ''}`;
+        return `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${providerOf(s)}]${busy(s) ? ' [处理中]' : ''}${contextOf(s).skill ? ' [技能：' + contextOf(s).skill + ']' : ''}${providerContextOf(s).webModel ? ' [网页模型：' + providerContextOf(s).webModel + ']' : ''}${providerContextOf(s).reasoningEffort ? ' [推理：' + reasoningLabel(providerContextOf(s).reasoningEffort, modeOf(s)) + ']' : ''}`;
       }).join('\n') || '暂无会话');
   }));
   command('/chat rename [名称:text]', '重命名当前会话；最多 40 字').action(manage((owner, chat, name) => {
     if (!name?.trim()) throw Error('用法：/chat rename 新名称');
     const current = chats.current(owner, chat);
-    if (!current) throw Error('暂无当前会话，请先发消息或用 /chat new 创建');
+    if (!current) throw Error(chats.retiredLocalNotice(owner, chat) || '暂无当前会话，请先发消息或用 /chat new 创建');
     const s = chats.rename(current.id, owner, chat, name);
     return `已重命名：${s.name}（${s.id}）`;
   }));

@@ -9,7 +9,6 @@ const { recoverAssets } = require('../lib/reply-assets.cjs');
 const { JobStore, JOB_VERSION } = require('./job-store.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { normalizeWebModel } = require('./web-model.cjs');
-const { validatePresetSnapshot } = require('./presets.cjs');
 const { validateSkillSnapshot } = require('./skills.cjs');
 const { providerOf } = require('./providers.cjs');
 const { modeOf, normalizeMode, MODES } = require('./modes.cjs');
@@ -32,7 +31,7 @@ function recoverJob(job) {
     job.status = 'interrupted'; job.error = '服务重启，原任务状态待确认；未自动重试';
     try {
       const receipt = JSON.parse(fs.readFileSync(path.join(job.dir, 'result.json'), 'utf8'));
-      if (receipt.id === job.id && (receipt.provider ?? (job.backend === 'lmstudio' ? 'lmstudio' : 'chatgpt')) === providerOf(job)) {
+      if (receipt.id === job.id && (receipt.provider ?? 'chatgpt') === providerOf(job)) {
         const assets = recoverAssets(job.dir);
         job.output = jobOutput(job, validateSegments(receipt.segments, { uploaded: assets.size, assets }));
         job.threadId = receipt.threadId; job.status = 'ready'; delete job.error;
@@ -59,9 +58,9 @@ function moveFile(source, destination) {
 }
 
 class JobQueue {
-  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, maxGroupChars = 10000, historyCacheSize = 32 } = {}) {
+  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, historyCacheSize = 32 } = {}) {
     this.root = root; this.runner = runner; this.onChange = onChange;
-    this.maxImages = maxImages; this.maxChars = maxChars; this.maxGroupChars = maxGroupChars;
+    this.maxImages = maxImages; this.maxChars = maxChars;
     this.active = null; this.closed = false;
     this.byId = new Map(); this.byMessage = new Map(); this.latest = new Map(); this.pendingJobs = new Set();
     this.store = new JobStore(root, { cacheSize: historyCacheSize });
@@ -120,13 +119,12 @@ class JobQueue {
   }
   // `segments` 是入站适配器产出的有序片段；图片片段此时还指向下载暂存目录，
   // 任务目录建好之后统一搬进来，这样重启也能解析出每一张参考图。
-  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, webModel, backend, model, preset, skill, groupFriend, imageCaption, publishToGallery, segments = [] }) {
+  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, webModel, skill, imageCaption, publishToGallery, segments = [] }) {
     const duplicate = this.duplicate(owner, conversation, messageId);
     if (duplicate) return { job: duplicate, duplicate: true };
     if (this.closed) throw new Error('桥接服务正在关闭');
-    mode = mode === undefined ? modeOf({ backend, skill }) : normalizeMode(mode);
+    mode = mode === undefined ? modeOf({ skill }) : normalizeMode(mode);
     if (provider !== undefined && (typeof provider !== 'string' || !/^[a-z][a-z0-9-]*$/.test(provider))) throw Error('无效的模型供应商编号');
-    if (backend !== undefined && backend !== MODES[mode].backend) throw Error('任务模式与执行后端不一致');
     if (mode === 'chat' && skill) throw Error('聊天模式不调用技能，请切换到工作模式');
     if (reasoningEffort !== undefined) reasoningEffort = normalizeReasoning(reasoningEffort, mode, provider);
     if (webModel !== undefined) {
@@ -134,20 +132,12 @@ class JobQueue {
       webModel = normalizeWebModel(webModel, provider);
     }
     if (skill !== undefined) skill = validateSkillSnapshot(skill);
-    if (preset !== undefined) {
-      if (mode !== 'local') throw Error('预设只适用于本地模型任务');
-      preset = validatePresetSnapshot(preset);
-    }
     if (sessionId && Array.from(this.pendingJobs).some(j => j.sessionId === sessionId && j.owner === owner && j.conversation === conversation && pending(j))) {
       throw new Error('当前会话仍在处理上一条消息，请等待完成，或发送「/task stop」停止后再试。');
     }
     const list = Array.isArray(segments) ? segments : [];
     const text = submissionText(list);
-    if (groupFriend !== undefined && (!groupFriend || typeof groupFriend.key !== 'string' || typeof groupFriend.epoch !== 'string'
-      || !['random', 'mention'].includes(groupFriend.trigger) || preset || skill
-      || list.some(segment => segment.type !== 'text')))
-      throw Error('无效的群友任务');
-    const maxChars = groupFriend ? this.maxGroupChars : imageCaption ? MAX_IMAGE_JOB_CHARS : this.maxChars;
+    const maxChars = imageCaption ? MAX_IMAGE_JOB_CHARS : this.maxChars;
     if (text.length > maxChars) throw new Error(`文字最多 ${maxChars} 字，请缩短后重新发送`);
     if (isEmpty(list)) throw new Error('消息里既没有文字也没有图片');
     if (imagesOf(list).length > this.maxImages) throw new Error(`一次最多发送 ${this.maxImages} 张图片`);
@@ -167,10 +157,7 @@ class JobQueue {
       }
     } catch (err) { fs.rmSync(dir, { recursive: true, force: true }); throw err; }
     const j = { version: JOB_VERSION, id, owner, conversation, messageId, sessionId, input, mode, ...(provider === undefined ? {} : { provider }),
-      ...(mode === 'local' ? { backend: 'lmstudio', model } : {}),
-      ...(preset ? { preset } : {}),
       ...(skill ? { skill } : {}),
-      ...(groupFriend ? { groupFriend } : {}),
       ...(imageCaption ? { imageCaption } : {}),
       ...(publishToGallery ? { publishToGallery: true } : {}),
       ...(reasoningEffort && reasoningEffort !== 'default' ? { reasoningEffort } : {}),
@@ -231,7 +218,7 @@ class JobQueue {
     if (j.status === 'queued') { j.status = 'cancelled'; j.finishedAt = Date.now(); this.save(j); return '已取消排队任务'; }
     if (j.status === 'running' && this.active?.job.id === j.id) {
       this.active.controller.abort();
-      return j.backend === 'lmstudio' ? '已请求停止本地模型任务' : '已请求停止生成，等待网页确认';
+      return '已请求停止生成，等待网页确认';
     }
     return '任务已结束，无需取消';
   }
