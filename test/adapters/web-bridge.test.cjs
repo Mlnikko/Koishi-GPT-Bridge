@@ -86,18 +86,18 @@ test('polling exposes one fixed attempt deadline using the configured collection
  await call('/failure',{id:job.id,message:'结束验收'});await result;
 });
 for(const [wait,budget,expired] of [[30000,300000,false],[270000,300000,true],[310000,300000,true],[20000,20000,true]])
-test('QQ web admission after a Studio job: wait '+wait+', budget '+budget,async t=>{
+test('QQ web admission after an external web job: wait '+wait+', budget '+budget,async t=>{
  const {b,job,call}=await setup(t);
  const start=Date.now();let now=start;t.mock.method(Date,'now',()=>now);
  await call('/state');
- const studio=b.run({...job,id:'studio'},{timeoutMs:420000});
+ const external=b.run({...job,id:'external'},{timeoutMs:420000});
  const runner=createRunner({...adapters({web:b}),replyTimeoutMs:budget,
   getSession:()=>({platform:'qq',timestamp:start}),onProgress(){}});
  const outcome=runner(job,new AbortController().signal,()=>{}).catch(err=>err);
  await new Promise(setImmediate);
  now+=wait;
- assert.equal((await(await call('/state')).json()).job.id,'studio');
- b.pending.finish(null,[]);await studio;await new Promise(setImmediate);
+ assert.equal((await(await call('/state')).json()).job.id,'external');
+ b.pending.finish(null,[]);await external;await new Promise(setImmediate);
  const offered=(await(await call('/state')).json()).job;
  if(expired){
   assert.equal(offered,null);assert.equal((await outcome).code,'reply_expired');
@@ -111,13 +111,13 @@ test('QQ web admission after a Studio job: wait '+wait+', budget '+budget,async 
 });
 test('cancelling a FIFO waiter settles it immediately and keeps the next job behind the active job',async t=>{
  const {b,job,call}=await setup(t);await call('/state');
- const active=b.run({...job,id:'studio'});
+ const active=b.run({...job,id:'active'});
  const controller=new AbortController();
  let failure;
  const cancelled=b.run({...job,id:'cancelled'},{signal:controller.signal}).catch(err=>{failure=err;});
  const next=b.run({...job,id:'next'});
  await new Promise(setImmediate);controller.abort();await new Promise(setImmediate);
- assert.equal(failure?.code,'cancelled');assert.equal(b.requestInfo().id,'studio');
+ assert.equal(failure?.code,'cancelled');assert.equal(b.requestInfo().id,'active');
  b.pending.finish(null,[]);await active;await cancelled;await new Promise(setImmediate);
  assert.equal(b.requestInfo().id,'next');b.pending.finish(null,[]);await next;
 });

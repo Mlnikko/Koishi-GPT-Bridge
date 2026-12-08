@@ -1,6 +1,6 @@
 # 发行包准备与发布
 
-本项目使用 npm workspaces 管理两个可分别安装的 Koishi 插件（主桥 `chatgpt-bridge` 与 `group-gallery`）。主桥入口为 `src/index.cjs`，当前版本为 0.7.1，插件市场标记为「开发中」。已拆出的 `koishi-plugin-lmstudio`、`Koishi-Danbooru` 与本地独立插件 `Koishi-Coser` 分别在各自独立目录/仓库维护。
+本项目使用 npm workspaces 管理三个可分别安装的 Koishi 插件（主桥 `chatgpt-bridge`、`group-gallery` 与 `group-friend`）。主桥入口为 `src/index.cjs`，当前版本为 0.7.1，插件市场标记为「开发中」。已拆出的 `koishi-plugin-lmstudio`、`Koishi-Danbooru` 与本地独立插件 `Koishi-Coser` 分别在各自独立目录/仓库维护。
 遵循 [Koishi 发布规范](https://koishi.chat/zh-CN/guide/develop/publish) 和
 [npm 包文件规范](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#files)。
 
@@ -45,7 +45,7 @@ CI 配置为 macOS/Windows、Node 20/22/24；Node 22 额外执行发行包验收
 
 ## GitHub Actions 发布
 
-`pack:plugins` 为 `koishi-plugin-group-gallery`（群画廊）生成 tarball，安装到临时 Koishi 实例并验证启停，安装包位于 `dist/plugins/`。下述 Git 标签工作流发布主桥。
+`pack:plugins` 分别为 `koishi-plugin-group-gallery`（群画廊）和 `koishi-plugin-group-friend`（群友）生成 tarball，安装到临时 Koishi 实例并验证启停，安装包位于 `dist/plugins/`。下述 Git 标签工作流发布主桥。
 
 工作流为仓库的 `.github/workflows/release.yml`，在 GitHub 的 **Actions → Release** 查看运行记录。发布脚本不随 npm 包分发。
 

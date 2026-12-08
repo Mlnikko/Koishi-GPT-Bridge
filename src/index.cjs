@@ -64,7 +64,7 @@ exports.apply = (ctx, rawConfig) => {
     onGeneratedImages: (job, session) => publishGeneratedImages(ctx, job, session) });
   const commands = createCommands({ bot, chats, skills, config, readCommand: toSegments,
     sendMenu: session => ctx.qqButtonMenu?.send?.(session) });
-  registerOnboarding(ctx, { web, version, baseDir, browserTargets: targets });
+  registerOnboarding(ctx, { web, version, baseDir });
 
   ctx.inject?.(['qqButtonMenu'], scope => {
     const disposeProvider = scope.qqButtonMenu?.registerProvider?.({

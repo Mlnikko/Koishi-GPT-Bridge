@@ -1,6 +1,6 @@
 # 项目架构
 
-主桥由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊（`packages/group-gallery`）消费生成图片事件。QQ 消息按钮菜单由独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过 Koishi 服务向菜单注册帮助分类。Coser 盲盒（`koishi-plugin-coser`）、Danbooru 插画（`koishi-plugin-danbooru`）与本机 LM Studio（`koishi-plugin-lmstudio`）通过标准 Koishi 命令与服务机制协同。站点生图工作台（Studio）由主桥接装配。按改动查找源码和测试见[扩展开发](extending.md)。
+主桥由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊（`packages/group-gallery`）消费生成图片事件，群友模式（`packages/group-friend`）按需调用 `ctx.chatgptBridge.web` 或 `ctx.lmstudio`。QQ 消息按钮菜单由独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过 Koishi 服务向菜单注册帮助分类。Coser 盲盒（`koishi-plugin-coser`）、Danbooru 插画（`koishi-plugin-danbooru`）与本机 LM Studio（`koishi-plugin-lmstudio`）通过标准 Koishi 命令与服务机制协同。按改动查找源码和测试见[扩展开发](extending.md)。
 
 ## 运行关系
 
@@ -15,7 +15,6 @@ flowchart TD
   Q --> R["执行器与供应商注册表"]
   R -->|本地任务| L["可选 koishi-plugin-lmstudio 服务"]
   R -->|网页任务| W["WebBridge：串行执行网页任务"]
-  S["StudioWorker（可选）"] -->|ChatGPT 生图| W
   W <--> B["浏览器扩展：ChatGPT / Gemini / DeepSeek"]
   Q -->|结果就绪| F["bot.cjs 完成回调"]
   F --> D["Delivery：按聊天发送到 QQ"]
@@ -24,7 +23,6 @@ flowchart TD
 
 QQ 的 `JobQueue` 串行生成。结果落盘后先释放生成位置，再由完成回调安排发送，因此一条慢速 QQ 图片回复可以与下一条任务的生成同时进行。
 
-- **Studio** 由 `dataDir/studio-worker.json` 启用。`app/studio-worker.cjs` 轮询站点并按租约领取任务，直接调用 `WebBridge.run()`，从结果收据取图后回传工作台。任务目录按站点 URL 隔离。Studio 与 QQ 共用网页执行队列，QQ 取得执行机会时复核提交期限。[网页执行期限](runtime.md#网页执行期限)
 - **群画廊**由 `koishi-plugin-group-gallery` 启用。普通任务、仍有效的群友任务或 Coser 盲盒结果就绪时，主桥接在投递 QQ 前通过 `app/generated-images.cjs` 发布 `chatgpt-bridge/generated-images`。事件按原 Koishi 会话过滤，载荷包含 `jobId`、`provider`、`platform`、`isDirect`、`channelId`、`conversation` 和结果图片绝对路径列表 `files`。画廊插件筛选目标 QQ 群的 ChatGPT 结果，独立排队、上传和重试。
 
 | 概念 | 当前取值 | 职责 |

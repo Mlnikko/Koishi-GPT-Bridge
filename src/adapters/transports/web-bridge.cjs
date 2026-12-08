@@ -340,7 +340,7 @@ class WebBridge {
     if(threadId && !site.validThread(threadId))throw error('thread_invalid',site.label+' 会话编号无效');
     if(signal?.aborted)throw error('cancelled','任务已取消');
     // Platform jobs share the runner's original budget across browser startup,
-    // the FIFO and thread recovery. Studio supplies its own execution timeout.
+    // the FIFO and thread recovery. Direct web.run() callers supply their own timeout.
     const deadlineAt=Date.now()+(remaining ? remaining() : timeoutMs);
     if(job?.mode==='local'||job?.backend==='lmstudio')throw error('mode_mismatch','本地模型任务不能提交到网页');
     if(!site.modes.includes(modeOf(job)))throw error('mode_mismatch',site.label+' 不支持当前模式');

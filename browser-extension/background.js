@@ -3,17 +3,16 @@ importScripts('worker-state.js', 'provider-settings.js', 'providers/chatgpt/page
 // config.js contains a machine-local token and is absent from fresh checkouts.
 // Keep the worker and popup usable so setup errors do not prevent registration.
 let bridgeConfig,configurationError;
-const setupHelp='请打开 Koishi 控制台的“浏览器扩展安装与连接”，生成配对扩展文件夹并加载。使用 ZIP 安装时，下载并解压新版 ZIP 后重新加载。';
 try{
  importScripts('config.js');
  bridgeConfig=BRIDGE;
 }catch{
- configurationError='无法加载 config.js。'+setupHelp;
+ configurationError='无法加载 config.js。请在 Koishi 控制台启用插件，打开“浏览器扩展安装与连接”，重新下载配对扩展 ZIP，解压后加载或重新加载扩展。';
 }
 if(!configurationError){
  const match=/^http:\/\/127\.0\.0\.1:(\d{1,5})$/.exec(bridgeConfig?.url||'');
  if(!match || Number(match[1])<1 || Number(match[1])>65535 || typeof bridgeConfig?.token!=='string' || !bridgeConfig.token.trim())
-  configurationError='config.js 的本机地址或令牌无效。'+setupHelp;
+  configurationError='config.js 的本机地址或令牌无效。请在 Koishi 控制台打开“浏览器扩展安装与连接”，重新下载配对扩展 ZIP，解压后重新加载扩展。';
 }
 let ticking=false,lastStatus;
 async function setStatus(status){

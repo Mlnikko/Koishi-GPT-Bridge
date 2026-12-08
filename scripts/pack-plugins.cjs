@@ -48,11 +48,9 @@ async function verify(workspace, staging, packageNames) {
     const dataDir = path.join(instance, 'data');
     const config = pkg.name === 'koishi-plugin-group-gallery'
       ? { dataDir, url: 'https://gallery.invalid/api/koishi/publish', groupId: 'test-group', key: 'koishi_' + '0'.repeat(64) }
-      : pkg.name === 'koishi-plugin-studio-worker'
-        ? { dataDir, url: 'https://studio.invalid/api/studio/worker', key: 'studio_' + '0'.repeat(64) }
-        : pkg.name === 'koishi-plugin-group-friend'
-          ? { dataDir, groups: ['test-group'], provider: 'lmstudio' }
-          : { dataDir, allowedUsers: ['alice'] };
+      : pkg.name === 'koishi-plugin-group-friend'
+        ? { dataDir, groups: ['test-group'], provider: 'lmstudio' }
+        : { dataDir, allowedUsers: ['alice'] };
     const fork = app.plugin(plugin, config);
     await app.start();
     assert.ifError(fork.runtime.error);
