@@ -229,10 +229,10 @@ async function restoreTaskFocus(current){
  await restoreSkillFocus(current);await restoreResourceFocus(current);
 }
 async function step(remote){
- let current;
+ // A failed read leaves the durable job unknown. Let tick report the error and retry.
+ const stored=await chrome.storage.local.get(['current','draft','drafts','status']);
+ let current=stored.current;
  try{
-  const stored=await chrome.storage.local.get(['current','draft','drafts','status']);
-  current=stored.current;
   if(!remote.job){
    await restoreTaskFocus(current);
    // A completed/orphaned task is never resubmitted, even after service restarts.

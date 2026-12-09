@@ -97,6 +97,30 @@ test('a standby browser preserves its task state without opening, injecting, can
  assert.ok(actions.every(action=>action==='/state'));
 });
 
+test('ChatGPT resumes a submitted job after a transient storage read failure', async () => {
+ const state = { id: 'resume-storage', provider: 'chatgpt', mode: 'chat', text: 'hello' };
+ const current = { ...state, tabId: 7, phase: 'waiting', sentAt: Date.now() };
+ const { sandbox, storage, calls } = worker({
+  state, storageSeed: { current }, results: { inspect: { submitted: true, stopping: true } },
+ });
+ const local = sandbox.chrome.storage.local;
+ const get = local.get;
+ local.get = async keys => {
+  if (Array.isArray(keys)) {
+   local.get = get;
+   throw Error('temporary storage read failure');
+  }
+  return get(keys);
+ };
+ await wait();
+ assert.match(storage.status, /temporary storage read failure/);
+ assert.deepEqual(storage.current, current);
+
+ await sandbox.tick();
+ assert.deepEqual(calls.filter(call => call.op).map(call => [call.op, call.job.tabId]), [['inspect', 7]]);
+ assert.equal(storage.current.phase, 'waiting');
+});
+
 test('native Work tier proof survives worker suspension and is included in submission evidence',async()=>{
  const state={id:'work-tier-proof',mode:'work',reasoningEffort:'tier-4',text:'原文',images:[]};
  const selection={kind:'work-tier',tier:4,total:6,label:'轻度',model:'GPT Astra 轻度'};
