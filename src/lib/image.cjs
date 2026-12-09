@@ -6,6 +6,7 @@ const dns = require('node:dns');
 const http = require('node:http');
 const https = require('node:https');
 const { randomBytes } = require('node:crypto');
+const { codedError } = require('./feedback.cjs');
 
 const MAX_INPUT_BYTES = 10 * 1024 * 1024;
 const MAX_INPUT_IMAGES = 2;
@@ -20,7 +21,7 @@ const TYPES = [
   { mime: 'image/webp', ext: 'webp', match: b => b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' },
 ];
 
-function imageError(code, message) { return Object.assign(new Error(message), { code }); }
+const imageError = codedError;
 function limitText(maxBytes) {
   if (maxBytes >= 1024 * 1024) return `${+(maxBytes / 1024 / 1024).toFixed(2)} MB`;
   if (maxBytes >= 1024) return `${Math.max(1, Math.round(maxBytes / 1024))} KB`;

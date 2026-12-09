@@ -1,161 +1,28 @@
 // Gemini owns its page workflow; transport, queue and delivery stay shared.
-const geminiWorker=(()=>{
- const WORKFLOW_REVISION=10;
- const post=(route,body)=>api(route,{...body,provider:'gemini'});
- const store=storeCurrent;
- const {activateTask,restoreFocus}=createTaskFocus('Gemini');
- const settings=createTaskSettings('Gemini',page,store,{verifyStep:'verify-open'});
- async function page(current,op,extra={}){
-  const tab=await chrome.tabs.get(current.tabId);
-  if(!tab.url||tab.url==='about:blank'||/^(?:chrome|edge):\/\/newtab/.test(tab.url)){
-   if(op==='inspect'||current.phase==='opening'&&Date.now()-current.openedAt<60000)return {pageLoading:true};
-   throw Error('Gemini 标签页加载超时');
+const geminiWorker = createWebWorker({
+ provider: 'gemini',
+ label: 'Gemini',
+ origin: 'https://gemini.google.com/',
+ revision: 10,
+ verifyStep: 'verify-open',
+ attachTimeoutMs: 45000,
+ preAttachPhase: 'attach-menu',
+ hasAttachMenu: true,
+ validateTask(task) {
+  if (task.provider !== 'gemini' || task.mode !== 'chat' || task.skill
+   || task.reasoningEffort && !['low', 'medium', 'high'].includes(task.reasoningEffort)) {
+   throw Error('Gemini 网页任务能力不匹配；本次未提交');
   }
-  if(!tab.url.startsWith('https://gemini.google.com/'))throw Error('专用标签页已离开 Gemini，请检查登录状态');
-  if(tab.status==='loading')return {pageLoading:true};
-  const results=await chrome.scripting.executeScript({target:{tabId:current.tabId},
-   ...(op==='image'?{world:'MAIN',func:geminiOriginalImage,args:[{...current,...extra,workerRevision:WORKFLOW_REVISION}]}:
-    {func:op==='settings'?geminiSettingsPageStep:geminiPageStep,args:[op,{...current,...extra,workerRevision:WORKFLOW_REVISION}]})});
-  const result=results[0]?.result;
-  if(!result)throw Error('Gemini 页面脚本未返回结果');
-  if(op==='inspect'){result.tabActive=tab.active;result.windowId=tab.windowId;}
-  if(result.error)throw Object.assign(Error(result.error),{probe:result.probe});
-  return result;
- }
- async function fail(current){await restoreFocus(current);await post('/failure',{id:current.id,...current.failure});await store(null,'任务失败：'+current.failure.message);}
- async function returnReply(current){
-  const reply=current.reply;
-  if(reply.images.length)await activateTask(current);
-  try{
-  for(let index=current.uploaded||0;index<reply.images.length;index++){
-   const image=await page(current,'image',{source:reply.images[index].source});
-   if(image.pageLoading)return;
-   await uploadAsset(current.id,index,image.base64,image.mime,'gemini');
-   current.uploaded=index+1;await store(current,'正在回传 Gemini 完整尺寸图片');
+  if (task.threadId && !/^[a-f0-9]{16}$/.test(task.threadId)) {
+   throw Error('Gemini 会话编号无效；本次未提交');
   }
-  await post('/result',{id:current.id,threadId:reply.threadId,segments:reply.segments,probe:reply.probe});
-  await store(null,'Gemini 回复已交给 Koishi');
-  }finally{
-   await restoreFocus(current);
-   const saved=await chrome.storage.local.get(['current','status']);
-   if(saved.current?.id===current.id)await store(current,saved.status);
-  }
-  await chrome.tabs.remove(current.tabId).catch(()=>{});
- }
- async function step(remote){
-  let current;
-  try{
-   const stored=await chrome.storage.local.get(['current','status']);current=stored.current;
-   if(!remote.job){
-    await restoreFocus(current);
-    if(current?.sentAt)await page(current,'stop').catch(()=>{});
-    if(current?.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
-    if(current||stored.status!=='已连接本机 Koishi，等待任务')await store(null,'已连接本机 Koishi，等待任务');return;
-   }
-   const task=remote.job;
-   if(task.provider!=='gemini'||task.mode!=='chat'||task.skill||task.reasoningEffort&&!['low','medium','high'].includes(task.reasoningEffort))throw Error('Gemini 网页任务能力不匹配；本次未提交');
-   if(task.threadId&&!/^[a-f0-9]{16}$/.test(task.threadId))throw Error('Gemini 会话编号无效；本次未提交');
-   if(task.cancelled&&(!current||current.id!==task.id)){await post('/failure',{id:task.id,message:'任务已取消，未提交网页'});return;}
-   if(!current||current.id!==task.id){
-    await restoreFocus(current);
-    if(current?.sentAt)await page(current,'stop').catch(()=>{});
-    if(current?.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
-    const tab=await chrome.tabs.create({url:'https://gemini.google.com/app'+(task.threadId?'/'+task.threadId:''),active:false});
-    current={...task,provider:'gemini',tabId:tab.id,phase:'opening',openedAt:Date.now()};
-    await store(current,'正在打开 Gemini 网页');await activateTask(current);await post('/progress',{id:task.id,phase:'opening',timing:{workerRevision:WORKFLOW_REVISION,stage:'opening'}});return;
-   }
-   if(current.phase==='failing'){await fail(current);return;}
-   if(task.cancelled){
-    await restoreFocus(current);
-    if(current.sentAt)await page(current,'stop');
-    await post('/failure',{id:current.id,message:'任务已取消'});await store(null,'任务已取消');
-    if(current.tabId)await chrome.tabs.remove(current.tabId).catch(()=>{});
-    return;
-   }
-   if(current.phase==='returning'){await returnReply(current);return;}
-   if(current.phase==='settings'){
-    if(!await settings.apply(current))return;
-    current.phase=current.images?.length?'attach-menu':'filling';await store(current,'Gemini 网页模型与推理程度已就绪');return;
-   }
-   const info=await page(current,'inspect');const now=Date.now();
-   if(await waitingForPage(current,info.pageLoading,now,'Gemini'))return;
-   if(info.login)throw Error('Gemini 网页需要登录，请在专用标签页登录后重试');
-   if(current.threadId&&info.threadId&&current.threadId!==info.threadId)throw Error('Gemini 会话与任务不一致；已停止');
-   if(current.phase==='opening'){
-    if(now-current.openedAt>60000)throw Error('Gemini 页面加载超时，输入框未就绪；本次未提交');
-    if(current.threadId&&current.threadId!==info.threadId){
-     if(now-current.openedAt>15000)throw Error('Gemini 会话已不存在或无法打开');return;
-    }
-    if(!info.editor||info.busy)return;
-    if(info.visibility==='hidden'){
-     if(current.visibilityFocusRetried)throw Error('Gemini 任务页仍不可见，请保持浏览器窗口在前台；本次未提交');
-     current.visibilityFocusRetried=true;await activateTask(current,true);await store(current,'正在确认 Gemini 任务页可见');return;
-    }
-    if(info.draft.trim()||info.attachments)throw Error('Gemini 标签页已有草稿或附件；本次未提交');
-    const history=JSON.stringify(info.turns);
-    if(current.history!==history){current.history=history;current.historyAt=now;await store(current,'正在确认 Gemini 会话历史');return;}
-    if(now-current.historyAt<2000||current.threadId&&now-current.openedAt<8000)return;
-    current.baseline=info.turns;current.phase=settings.requested(current)?'settings':current.images?.length?'attach-menu':'filling';
-    await store(current,'Gemini 页面已就绪');return;
-   }
-   if(current.phase==='attach-menu'){
-    await activateTask(current);
-    await page(current,'attach-menu');current.phase='attaching';await store(current,'正在准备 Gemini 图片上传');return;
-   }
-   if(current.phase==='attaching'){
-    await post('/progress',{id:current.id,phase:'opening',timing:{workerRevision:WORKFLOW_REVISION,stage:'attaching',visibility:info.visibility,attachments:info.attachments,uploading:info.uploading,editor:info.editor,uploadElapsedMs:current.attachAt?now-current.attachAt:0}});
-    if(!current.attachSent){
-     const images=await loadInputs(task);current.attachSent=true;current.attachAt=now;
-     await store(current,'正在上传参考图片到 Gemini');await page(current,'attach',{images});return;
-    }
-    if(info.attachments===current.images.length&&!info.uploading){current.phase='filling';await store(current,'参考图片已上传');return;}
-    if(now-current.attachAt>45000)throw Object.assign(Error('Gemini 参考图片上传超时；本次未提交'),{probe:{workerRevision:WORKFLOW_REVISION,stage:'attaching',visibility:info.visibility,attachments:info.attachments,uploading:info.uploading,editor:info.editor}});return;
-   }
-   if(current.phase==='filling'){
-    const result=await page(current,'fill');if(!result.filled)throw Error('无法填写 Gemini 输入框');
-    current.phase='filled';await store(current,'消息已填写，等待 Gemini 输入状态更新');return;
-   }
-   if(current.phase==='filled'){
-    if(!await settings.apply(current,true))return;
-    // Persist intent before the only send click. Uncertain submission can never
-    // be retried by worker restart or an HTTP reconnection.
-    current.phase='sending';current.sentAt=now;await store(current,'正在提交 Gemini');
-    await page(current,'send');return;
-   }
-   if(current.phase==='sending'||current.phase==='waiting'){
-    if(!info.owns){
-     if(current.turnId||now-current.sentAt>20000)throw Error('无法确认 Gemini 提交状态；未重复发送，请检查专用标签页');return;
-    }
-    current.turnId=info.turnId;
-    if(!current.threadId){if(!info.threadId)return;current.threadId=info.threadId;}
-    current.phase='waiting';
-    const progressKey=[current.threadId,current.turnId,!!info.busy,info.images||0,info.replyLength||0].join('|');
-    if(!current.progressSentAt||current.lastProgressKey!==progressKey||now-current.progressSentAt>=10000){
-     current.lastProgressKey=progressKey;current.progressSentAt=now;
-     await post('/progress',{id:current.id,phase:'submitted',threadId:current.threadId,
-      evidence:{provider:'gemini',workerRevision:WORKFLOW_REVISION,turnId:current.turnId,baseline:current.baseline,...(current.settingsSelection?{settings:current.settingsSelection}:{})},
-      timing:{workerRevision:WORKFLOW_REVISION,sentAt:current.sentAt,observedAt:now,visibility:info.visibility,tabActive:info.tabActive,windowId:info.windowId,busy:info.busy,images:info.images,replyLength:info.replyLength}});
-    }
-    if(info.busy||!info.completed||info.loading||!info.replyLength&&!info.images){
-     current.stableAt=now;current.signature='';
-     checkReplyWait(current,now,'Gemini');
-     await store(current,'Gemini 正在生成回复');return;
-    }
-    if(current.signature!==info.signature){current.signature=info.signature;current.stableAt=now;await store(current,'正在确认 Gemini 回复已完整生成');return;}
-    if(now-current.stableAt<4000)return;
-    current.reply=await page(current,'read');current.phase='returning';
-    await store(current,'正在读取 Gemini 回复');await post('/progress',{id:current.id,phase:'reading',threadId:current.threadId});
-    await returnReply(current);return;
-   }
-   throw Error('无法识别 Gemini 任务恢复状态；未重复提交');
-  }catch(err){
-   if(err.retryable)throw err;
-   const id=current?.id||remote.job?.id;if(!id)throw err;
-   current=current||{id,provider:'gemini'};
-   current.phase='failing';current.failure={message:String(err.message||err),beforeSubmission:!current.sentAt,probe:err.probe};
-   await chrome.storage.local.set({lastFailure:{id,tabId:current.tabId,provider:'gemini',at:Date.now(),message:current.failure.message}});
-   await store(current,'Gemini 任务失败，正在回传原因');await fail(current);
-  }
- }
- return {step};
-})();
+ },
+ tabUrl: task => 'https://gemini.google.com/app' + (task.threadId ? '/' + task.threadId : ''),
+ scriptFor: (op, payload) => (op === 'image'
+  ? { world: 'MAIN', func: geminiOriginalImage, args: [payload] }
+  : { func: op === 'settings' ? geminiSettingsPageStep : geminiPageStep, args: [op, payload] }),
+ progressFields: (_current, info) => ({
+  timing: { images: info.images },
+  keyParts: [info.images || 0],
+ }),
+});

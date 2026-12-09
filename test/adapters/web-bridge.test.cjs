@@ -689,3 +689,18 @@ test('a worker capability downgrade cannot execute a queued DeepSeek request as 
 
 
 test('DeepSeek server busy is actionable and provider-specific',()=>{const e=webFailure('服务器繁忙，请稍后重试','deepseek');assert.equal(e.code,'unavailable');assert.match(e.message,/DeepSeek.*服务器繁忙/);});
+
+test('POST /result-asset rejects index >= MAX_ASSETS before reading the request body',async t=>{
+ const {b,job,call}=await setup(t);await call('/state');
+ const result=b.run(job).catch(err=>err);await new Promise(setImmediate);
+ for(let i=0;i<10;i++)b.pending.assets.set(i,{mime:'image/png',ext:'png'});
+ let readStarted=false,status,body='';
+ const request={method:'POST',url:`/result-asset?id=${job.id}&i=10`,
+  headers:{'x-bridge-token':b.token,'x-bridge-provider':'chatgpt'},
+  async *[Symbol.asyncIterator](){readStarted=true;yield Buffer.from('should-not-read');}};
+ await b.handle(request,{writeHead:code=>{status=code;},end:chunk=>{body=String(chunk||'');}});
+ assert.equal(status,400);
+ assert.equal(readStarted,false);
+ assert.match(JSON.parse(body).error,/序号无效/);
+ assert.equal((await result).code,'image_invalid');
+});

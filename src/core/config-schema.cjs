@@ -1,8 +1,10 @@
 'use strict';
 const { Schema } = require('koishi');
 const { WEB_PROVIDERS } = require('./web-providers.cjs');
+const { CONFIG_LIMITS } = require('./config.cjs');
 
-const integer = (min, max = Number.MAX_SAFE_INTEGER) => Schema.number().min(min).max(max).step(1);
+const integer = key => Schema.number().min(CONFIG_LIMITS[key].min).max(CONFIG_LIMITS[key].max).step(1);
+const integerWithDefault = key => integer(key).default(CONFIG_LIMITS[key].default);
 const browserChoice = () => Schema.union([
   Schema.const('chrome').description('Google Chrome'),
   Schema.const('edge').description('Microsoft Edge'),
@@ -27,12 +29,12 @@ const Config = Schema.intersect([
   Schema.object({
     dataDir: Schema.string().description('数据目录，可留空。默认使用 Koishi 实例的 data/chatgpt-bridge；相对路径从实例目录解析。'),
     skillsDir: Schema.string().description('外部技能库，可留空。指定时目录须已存在，仅读取 SKILL.md；相对路径从实例目录解析。'),
-    retentionDays: integer(0).default(0).description('已结束任务保留天数；0 表示永久保留。会话历史另行保存。'),
+    retentionDays: integerWithDefault('retentionDays').description('已结束任务保留天数；0 表示永久保留。会话历史另行保存。'),
   }).description('本机数据'),
   Schema.object({
     defaultWebProvider: Schema.union(Object.keys(WEB_PROVIDERS)).default('chatgpt').description('新话题的默认网页后台；已有话题使用 /admin provider 切换。'),
-    webBridgePort: integer(0, 65535).default(5141).description('浏览器桥接端口。只监听 127.0.0.1，须与扩展配置一致；0 为系统分配，先启动实例再生成扩展。'),
-    replyTimeoutMs: integer(1, 2147483647).default(300000).description('模型处理和结果收集超时（毫秒）；QQ 回复窗口过期后，完整结果保留供 /task retry 取回。'),
+    webBridgePort: integerWithDefault('webBridgePort').description('浏览器桥接端口。只监听 127.0.0.1，须与扩展配置一致；0 为系统分配，先启动实例再生成扩展。'),
+    replyTimeoutMs: integerWithDefault('replyTimeoutMs').description('模型处理和结果收集超时（毫秒）；QQ 回复窗口过期后，完整结果保留供 /task retry 取回。'),
   }).description('网页桥接（ChatGPT / Gemini / DeepSeek）'),
   Schema.object({
     autoLaunchBrowser: Schema.boolean().default(false).description('自动启动浏览器：插件启动和网页任务执行前，扩展未连接时打开浏览器并等待配对连接。需要运行 Koishi 的电脑具有桌面会话。'),
@@ -44,15 +46,15 @@ const Config = Schema.intersect([
       browserProfileDirectory: Schema.string().default('').description('该浏览器的用户配置目录名'),
       browserExecutablePath: Schema.string().default('').description('该浏览器的可执行文件绝对路径，可留空'),
     })).max(1).default([]).role('table').description('后备浏览器：首选未安装、启动失败或扩展连接超时后自动顺延。两种浏览器均须安装并重新导出加载当前扩展；留空只尝试首选。'),
-    browserLaunchTimeoutMs: integer(1000, 60000).default(30000).description('每个浏览器等待扩展连接的最长时间（毫秒）；总等待仍受任务剩余期限限制。网页登录或模型额度问题不触发浏览器切换。'),
+    browserLaunchTimeoutMs: integerWithDefault('browserLaunchTimeoutMs').description('每个浏览器等待扩展连接的最长时间（毫秒）；总等待仍受任务剩余期限限制。网页登录或模型额度问题不触发浏览器切换。'),
   }).description('浏览器自动启动'),
   Schema.object({
-    maxTextChars: integer(16).default(1500).description('单条输入文字及单段回复的字符上限。'),
-    maxReplyChars: integer(1).default(6000).description('回传到 QQ 的回复文字总字符上限。'),
-    maxInputImages: integer(1, 10).default(2).description('单条消息最多输入的图片数量。'),
-    maxInputBytes: integer(1).default(10485760).description('单张输入图片最大字节数。'),
-    sendTimeoutMs: integer(1, 2147483647).default(20000).description('单次 QQ 文字发送确认超时（毫秒）。'),
-    mediaSendTimeoutMs: integer(1, 2147483647).description('QQ 媒体发送确认超时（毫秒）；留空时为 max(60000, 文字发送超时)。'),
+    maxTextChars: integerWithDefault('maxTextChars').description('单条输入文字及单段回复的字符上限。'),
+    maxReplyChars: integerWithDefault('maxReplyChars').description('回传到 QQ 的回复文字总字符上限。'),
+    maxInputImages: integerWithDefault('maxInputImages').description('单条消息最多输入的图片数量。'),
+    maxInputBytes: integerWithDefault('maxInputBytes').description('单张输入图片最大字节数。'),
+    sendTimeoutMs: integerWithDefault('sendTimeoutMs').description('单次 QQ 文字发送确认超时（毫秒）。'),
+    mediaSendTimeoutMs: integer('mediaSendTimeoutMs').description('QQ 媒体发送确认超时（毫秒）；留空时为 max(60000, 文字发送超时)。'),
   }).description('消息与传输限制'),
 ]);
 

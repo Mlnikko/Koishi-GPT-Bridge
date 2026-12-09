@@ -1,8 +1,8 @@
 'use strict';
 const { randomUUID } = require('node:crypto');
-const { textMessage } = require('../../lib/feedback.cjs');
+const { codedError, textMessage } = require('../../lib/feedback.cjs');
 
-const uncertain = () => Object.assign(Error('QQ 图文消息送达状态不确定'), { code: 'delivery_uncertain' });
+const uncertain = () => codedError('delivery_uncertain', 'QQ 图文消息送达状态不确定');
 const pendingAudit = data => data?.audit_id || data?.data?.message_audit?.audit_id || Number(data?.code) === 304023;
 function rejectedMessage(response) {
   const { status, data } = response || {};

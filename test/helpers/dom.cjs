@@ -84,6 +84,12 @@ function append(parent, child) {
   return node;
 }
 
+function pathFromRoot(node) {
+  const chain = [];
+  for (let cur = node; cur; cur = cur.parentElement) chain.push(cur);
+  return chain.reverse();
+}
+
 function el(tag, attrs = {}, children = []) {
   const node = {
     nodeType: 1,
@@ -109,6 +115,20 @@ function el(tag, attrs = {}, children = []) {
       while (node) { if (node === this) return true; node = node.parentElement; }
       return false;
     },
+    compareDocumentPosition(other) {
+      if (this === other) return 0;
+      if (!other) return 1;
+      const a = pathFromRoot(this), b = pathFromRoot(other);
+      if (a[0] !== b[0]) return 1;
+      if (this.contains(other)) return 20;
+      if (other.contains(this)) return 10;
+      let i = 0;
+      while (i < a.length && i < b.length && a[i] === b[i]) i++;
+      const parent = a[i - 1];
+      const ia = parent.childNodes.indexOf(a[i]), ib = parent.childNodes.indexOf(b[i]);
+      if (ia < 0 || ib < 0) return 1;
+      return ia < ib ? 4 : 2;
+    },
     querySelectorAll(selector) { const out = []; walk(this, node => { if (matches(node, selector)) out.push(node); }); return out; },
     querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
   };
@@ -131,6 +151,11 @@ function createDocument() {
   return {
     body,
     createElement: tag => el(tag),
+    getElementById(id) {
+      let found = null;
+      walk(body, node => { if (!found && node.getAttribute('id') === String(id)) found = node; });
+      return found;
+    },
     querySelector: selector => body.querySelector(selector),
     querySelectorAll: selector => body.querySelectorAll(selector),
   };

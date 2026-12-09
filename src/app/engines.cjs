@@ -1,6 +1,7 @@
 'use strict';
 const { modeOf } = require('../core/modes.cjs');
 const { providerOf } = require('../core/providers.cjs');
+const { codedError } = require('../lib/feedback.cjs');
 
 // The platform window gates new submissions. Once started, collect the complete
 // result within the configured timeout; delivery owns the remaining reply window.
@@ -18,7 +19,7 @@ function createRunner({ chats, providers, platforms, replyTimeoutMs, getSession,
     const remaining = () => {
       const ms = deadline - Date.now();
       if (ms <= 0 || (platform && Date.now() >= platform.generationDeadline(session)))
-        throw Object.assign(Error(platform ? platform.expiredMessage(mode) : '任务等待超时，本次未提交'), { code: 'reply_expired' });
+        throw codedError('reply_expired', platform ? platform.expiredMessage(mode) : '任务等待超时，本次未提交');
       return ms;
     };
     remaining();

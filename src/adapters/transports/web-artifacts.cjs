@@ -39,16 +39,22 @@ function commitResultArtifact(dir, { id, provider, threadId, segments }) {
   try { fs.writeFileSync(path.join(dir, 'reply.md'), replyText(segments), { mode: 0o600 }); } catch {}
 }
 
-function storeUploadedAsset(pending, rawIndex, bytes) {
+function assertValidAssetIndex(pending, rawIndex) {
   const index = Number(rawIndex);
   // Assets are uploaded in order, so the running count is also the next index.
   if (!Number.isInteger(index) || index < 0 || index > pending.assets.size || index >= MAX_ASSETS) {
     throw protocolError('image_invalid', `回复图片序号无效（${String(rawIndex).slice(0, 12)}）`);
   }
+  return index;
+}
+
+async function storeUploadedAsset(pending, rawIndex, bytes) {
+  const index = assertValidAssetIndex(pending, rawIndex);
   // A lost HTTP acknowledgement must not turn a retry into task failure.
   if (pending.assets.has(index)) {
     const type = pending.assets.get(index);
-    if (!fs.readFileSync(replyAssetPath(pending.job.dir, index, type.mime)).equals(bytes)) {
+    const existing = await fs.promises.readFile(replyAssetPath(pending.job.dir, index, type.mime));
+    if (!existing.equals(bytes)) {
       throw protocolError('image_invalid', '同一回复图片的重试内容发生变化');
     }
     return index;
@@ -97,6 +103,7 @@ module.exports = {
   saveFailureArtifact,
   clearFailureArtifact,
   commitResultArtifact,
+  assertValidAssetIndex,
   storeUploadedAsset,
   collectWebImages,
 };

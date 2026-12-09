@@ -3,11 +3,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { sniffImage, pngSize } = require('./image.cjs');
 const { writeAtomic } = require('./state.cjs');
+const { codedError } = require('./feedback.cjs');
 
 const ASSET_LIMIT = 20 * 1024 * 1024;
 const MAX_ASSETS = 10;
 const EXTENSIONS = Object.freeze({ 'image/png': 'png', 'image/gif': 'gif', 'image/jpeg': 'jpg', 'image/webp': 'webp' });
-const fail = message => Object.assign(Error(message), { code: 'image_invalid' });
+const fail = message => codedError('image_invalid', message);
 
 function replyAssetPath(dir, index, mime = 'image/png') {
   const ext = EXTENSIONS[mime];

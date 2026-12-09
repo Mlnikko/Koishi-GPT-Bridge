@@ -10,6 +10,8 @@
 //   { type: 'code',  language, text }      代码块，单独成段
 //   { type: 'image', asset, mime }         回复中的第 asset 张图（先经 /result-asset 上传）
 
+const { codedError } = require('./feedback.cjs');
+
 const LIMITS = {
   maxSegments: 200,
   maxSegmentChars: 64 * 1024,
@@ -19,7 +21,7 @@ const LIMITS = {
 
 const TRUNCATED_NOTICE = '（回复过长，以上为前一部分；完整内容保留在本机任务记录 reply.md 中；重发仍受长度上限限制。）';
 
-function replyError(code, message) { return Object.assign(new Error(message), { code }); }
+const replyError = codedError;
 const isGeneratedImage = part => part?.type === 'image' && !part.webReference;
 
 // 网页侧只允许这三种片段；其余一律拒收，宁可整条失败也不落盘半截回复。
@@ -65,10 +67,15 @@ function codeFrame(segment) {
 }
 function fenceCode(segment) { const { open, body, close } = codeFrame(segment); return open + body + close; }
 
-function unicodePrefix(text, width) {
+function safeSliceEnd(text, width) {
   let end = Math.max(0, Math.floor(width));
-  if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1] || '')) end--;
-  return text.slice(0, end);
+  if (end >= text.length) return text.length;
+  if (end > 0 && /[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+  return end;
+}
+
+function unicodePrefix(text, width) {
+  return text.slice(0, safeSliceEnd(text, width));
 }
 
 function truncateSegment(segment, width) {
@@ -101,7 +108,7 @@ function splitText(text, maxChars) {
     while (input.length > width) {
       let end = input.lastIndexOf('\n', width);
       if (end < width / 2) end = width;
-      if (end > 0 && /[\uD800-\uDBFF]/.test(input[end - 1])) end--;
+      end = safeSliceEnd(input, end);
       if (!end) end = Math.min(2, input.length);
       result.push(input.slice(0, end));
       input = input.slice(end).replace(/^\n+/, '');
@@ -109,8 +116,8 @@ function splitText(text, maxChars) {
     if (input) result.push(input);
     return result;
   };
-  let pending = [], fence = null, code = [];
-  const flush = () => { chunks.push(...plain(pending.join('\n'), limit)); pending = []; };
+  let pending = [], pendingChars = 0, fence = null, code = [];
+  const flush = () => { chunks.push(...plain(pending.join('\n'), limit)); pending = []; pendingChars = 0; };
   const flushCode = () => {
     let open = fence.open;
     const close = fence.marker;
@@ -133,8 +140,8 @@ function splitText(text, maxChars) {
     } else if (match) {
       flush(); fence = { open: line.trim(), marker: match[1] };
     } else {
-      if (!line.trim() && pending.join('\n').length >= limit / 2) flush();
-      else pending.push(line);
+      if (!line.trim() && pendingChars >= limit / 2) flush();
+      else { pendingChars += (pending.length ? 1 : 0) + line.length; pending.push(line); }
     }
   }
   if (fence) flushCode();

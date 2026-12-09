@@ -481,13 +481,13 @@ test('image job lookup stays indexed across restart and retention pruning',()=>{
  const dir=root(),queue=new JobQueue(dir,async()=>[]);
  const plain=queue.enqueue(input('plain-key')).job;
  const image=queue.enqueue({...input('image-key'),imageCaption:'角色 · 《作品》'}).job;
- assert.equal(queue.findImageJob('plain-key'),undefined);
- assert.equal(queue.findImageJob('image-key'),image.id);
+ assert.equal(queue.findByLookupKey('plain-key'),undefined);
+ assert.equal(queue.findByLookupKey('image-key'),image.id);
  image.status='ready';image.finishedAt=Date.now()-10*86400000;queue.save(image);
  plain.status='ready';plain.finishedAt=Date.now();queue.save(plain);
  const reloaded=new JobQueue(dir,async()=>[]);
- assert.equal(reloaded.findImageJob('image-key'),image.id);
+ assert.equal(reloaded.findByLookupKey('image-key'),image.id);
  assert.equal(reloaded.prune(7),1);
- assert.equal(reloaded.findImageJob('image-key'),undefined);
+ assert.equal(reloaded.findByLookupKey('image-key'),undefined);
  queue.close();reloaded.close();fs.rmSync(dir,{recursive:true,force:true});
 });

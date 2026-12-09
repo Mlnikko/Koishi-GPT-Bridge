@@ -18,7 +18,6 @@ const {
   emptyCapabilities,
   parseCapabilities,
   supportsProvider,
-  supportsSettings,
   assertExtensionCapabilities,
   assertRunnableJob,
   buildRequestPayload,
@@ -30,6 +29,7 @@ const {
   saveFailureArtifact,
   clearFailureArtifact,
   commitResultArtifact,
+  assertValidAssetIndex,
   storeUploadedAsset,
   collectWebImages,
 } = require('./web-artifacts.cjs');
@@ -70,6 +70,7 @@ class WebBridge {
     this.capabilities = emptyCapabilities();
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
     this.token = bridgeToken(root);
+    this.tokenBuffer = Buffer.from(this.token);
     this.server = http.createServer((req, res) => this.handle(req, res));
     this.ready = new Promise((resolve, reject) => {
       this.server.once('error', reject);
@@ -115,10 +116,6 @@ class WebBridge {
     return supportsProvider(this.capabilities, id);
   }
 
-  supportsSettings(job) {
-    return supportsSettings(this.capabilities, job);
-  }
-
   requestInfo() {
     return buildRequestPayload(this.pending);
   }
@@ -128,9 +125,8 @@ class WebBridge {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(data));
     };
-    const token = String(req.headers['x-bridge-token'] || '');
-    if (Buffer.byteLength(token) !== Buffer.byteLength(this.token)
-      || !timingSafeEqual(Buffer.from(token), Buffer.from(this.token))) {
+    const token = Buffer.from(String(req.headers['x-bridge-token'] || ''));
+    if (token.length !== this.tokenBuffer.length || !timingSafeEqual(token, this.tokenBuffer)) {
       return send(401, { error: 'unauthorized' });
     }
     let requestPending;
@@ -167,7 +163,7 @@ class WebBridge {
         const image = imagesOf(p.job.input)[Number(url.searchParams.get('i') || 0)];
         if (!image) return send(404, { error: 'no such input image' });
         let bytes;
-        try { bytes = fs.readFileSync(path.join(p.job.dir, path.basename(image.file))); }
+        try { bytes = await fs.promises.readFile(path.join(p.job.dir, path.basename(image.file))); }
         catch { return send(404, { error: 'input image missing' }); }
         res.writeHead(200, {
           'Content-Type': image.mime || 'application/octet-stream',
@@ -184,13 +180,10 @@ class WebBridge {
         requestPending = p;
         const rawIndex = url.searchParams.get('i');
         // Validate index before reading large binary bodies.
-        const candidateIndex = Number(rawIndex);
-        if (!Number.isInteger(candidateIndex) || candidateIndex < 0 || candidateIndex > p.assets.size) {
-          storeUploadedAsset(p, rawIndex, Buffer.alloc(0));
-        }
+        assertValidAssetIndex(p, rawIndex);
         const bytes = await readBody(req, ASSET_LIMIT);
         if (this.pending !== p || p.cancelled || p.collectingWebImages) return send(409, { error: 'asset uploads closed' });
-        const index = storeUploadedAsset(p, rawIndex, bytes);
+        const index = await storeUploadedAsset(p, rawIndex, bytes);
         return send(200, { ok: true, index });
       }
       const raw = await readBody(req, JSON_BODY_LIMIT);

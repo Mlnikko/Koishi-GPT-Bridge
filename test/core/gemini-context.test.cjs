@@ -21,7 +21,7 @@ test('provider model and reasoning settings persist independently, inherit witho
  reloaded.setProvider(fresh,'deepseek');assert.equal(providerContextOf(fresh).reasoningEffort,'off');
 });
 test('switching web providers preserves independent history and new topics inherit settings only',t=>{
- const chats=setup(t),chat=chats.create('u','r');chats.bindWeb(chat,'11111111-2222-3333-4444-555555555555');chats.setReasoning(chat.id,'u','r','high');
+ const chats=setup(t),chat=chats.create('u','r');chats.bindProvider(chat,'chatgpt','11111111-2222-3333-4444-555555555555');chats.setReasoning(chat.id,'u','r','high');
  chats.setProvider(chat,'gemini');assert.equal(providerOf(chat),'gemini');assert.equal(providerContextOf(chat).reasoningEffort,undefined);
  chats.bindProvider(chat,'gemini','0123456789abcdef');chats.setProvider(chat,'chatgpt');assert.equal(providerContextOf(chat).reasoningEffort,'high');
  chats.setProvider(chat,'gemini');assert.equal(providerContextOf(chat).threadId,'0123456789abcdef');

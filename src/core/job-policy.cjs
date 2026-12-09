@@ -1,5 +1,6 @@
 'use strict';
 const { isGeneratedImage } = require('../lib/reply.cjs');
+const { codedError } = require('../lib/feedback.cjs');
 
 const MAX_CAPTIONED_IMAGE_CHARS = 8000;
 const isCaptionedImageJob = job => Boolean(job?.imageCaption);
@@ -24,7 +25,7 @@ const DEFAULT_JOB_POLICY = Object.freeze({
   transformOutput(job, segments) {
     if (!isCaptionedImageJob(job)) return segments;
     const image = segments.find(isGeneratedImage);
-    if (!image) throw Object.assign(Error('本次生图没有返回图片'), { code: 'no_image' });
+    if (!image) throw codedError('no_image', '本次生图没有返回图片');
     return [image];
   },
   onRecoverSendingFailure(job) {

@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeReasoning, reasoningLabel, reasoningUsage } = require('../../src/core/reasoning.cjs');
+const { normalizeReasoning, reasoningLabel, reasoningUsage } = require('../../src/core/web-providers.cjs');
 
 test('Gemini and DeepSeek accept only their own native reasoning values', () => {
   assert.equal(normalizeReasoning('低', 'chat', 'gemini'), 'low');

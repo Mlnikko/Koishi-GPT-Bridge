@@ -4,6 +4,7 @@ const { modeLabel } = require('../core/modes.cjs');
 const { webProvider } = require('../core/web-providers.cjs');
 const { replyAssetPath } = require('../lib/reply-assets.cjs');
 const { isGeneratedImage } = require('../lib/reply.cjs');
+const { codedError } = require('../lib/feedback.cjs');
 
 function enrichWebSegments(dir, segments) {
   return (segments || []).map(segment => {
@@ -40,13 +41,13 @@ function createBridgeService({ config, bot, commands, platforms, providers, web,
       if (!Array.isArray(job.input) || !job.input.length) throw Error('网页任务缺少输入内容');
       const normalizedJob = { ...job, provider: site.id, mode };
       providers.forTask(normalizedJob);
-      if (web.closed) throw Object.assign(Error('网页连接器已关闭，任务未提交'), { code: 'interrupted' });
+      if (web.closed) throw codedError('interrupted', '网页连接器已关闭，任务未提交');
       const timeoutMs = Number.isSafeInteger(options.timeoutMs) && options.timeoutMs > 0
         ? options.timeoutMs : config.replyTimeoutMs;
       const deadline = Date.now() + timeoutMs;
       const remaining = () => {
         const left = deadline - Date.now();
-        if (left <= 0) throw Object.assign(Error('网页任务等待超时'), { code: 'reply_expired' });
+        if (left <= 0) throw codedError('reply_expired', '网页任务等待超时');
         return left;
       };
       if (options.ensureBrowser) {

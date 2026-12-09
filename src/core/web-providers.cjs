@@ -210,6 +210,37 @@ function providersSupportingWebModelCommand() {
   return Object.values(WEB_PROVIDERS).filter(site => site.webModel.kind !== 'unsupported');
 }
 
+function reasoningUsage(mode, provider = 'chatgpt') {
+  if (!Object.hasOwn(WEB_PROVIDERS, provider)) return REASONING_USAGE;
+  return webProvider(provider).reasoning.usage(mode);
+}
+
+function normalizeReasoning(value, mode = 'chat', provider = 'chatgpt') {
+  const text = String(value || '').trim().toLowerCase();
+  if (!Object.hasOwn(WEB_PROVIDERS, provider)) throw Error('用法：' + reasoningUsage(mode, provider));
+  return webProvider(provider).reasoning.normalize(text, mode);
+}
+
+function reasoningLabel(level, mode = 'chat', provider) {
+  if (provider && Object.hasOwn(WEB_PROVIDERS, provider)) {
+    return webProvider(provider).reasoning.label(level, mode);
+  }
+  return formatReasoningLabel(level, mode);
+}
+
+function reasoningHint(level, mode = 'chat', provider = 'chatgpt') {
+  if (!Object.hasOwn(WEB_PROVIDERS, provider)) return '';
+  return webProvider(provider).reasoning.hint(level, mode);
+}
+
+function normalizeWebModel(value, provider = 'chatgpt') {
+  const model = String(value || '').trim().replace(/\s+/g, ' ');
+  if (['default', '默认', '跟随网页'].includes(model.toLowerCase())) return undefined;
+  const policy = webProvider(provider).webModel;
+  if (policy.kind === 'unsupported') throw Error(policy.unsupportedMessage);
+  return policy.normalize(model);
+}
+
 module.exports = {
   WEB_PROVIDERS,
   REASONING_LEVELS,
@@ -220,4 +251,9 @@ module.exports = {
   normalizeWebProvider,
   providersWithCapability,
   providersSupportingWebModelCommand,
+  reasoningUsage,
+  normalizeReasoning,
+  reasoningLabel,
+  reasoningHint,
+  normalizeWebModel,
 };

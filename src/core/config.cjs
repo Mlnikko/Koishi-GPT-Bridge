@@ -2,16 +2,31 @@
 const path = require('node:path');
 const { WEB_PROVIDERS } = require('./web-providers.cjs');
 
+const CONFIG_LIMITS = Object.freeze({
+  browserLaunchTimeoutMs: Object.freeze({ default: 30000, min: 1000, max: 60000 }),
+  webBridgePort: Object.freeze({ default: 5141, min: 0, max: 65535 }),
+  maxTextChars: Object.freeze({ default: 1500, min: 16, max: Number.MAX_SAFE_INTEGER }),
+  maxReplyChars: Object.freeze({ default: 6000, min: 1, max: Number.MAX_SAFE_INTEGER }),
+  maxInputImages: Object.freeze({ default: 2, min: 1, max: 10 }),
+  maxInputBytes: Object.freeze({ default: 10 * 1024 * 1024, min: 1, max: Number.MAX_SAFE_INTEGER }),
+  replyTimeoutMs: Object.freeze({ default: 300000, min: 1, max: 2147483647 }),
+  sendTimeoutMs: Object.freeze({ default: 20000, min: 1, max: 2147483647 }),
+  mediaSendTimeoutMs: Object.freeze({ min: 1, max: 2147483647 }),
+  retentionDays: Object.freeze({ default: 0, min: 0, max: Number.MAX_SAFE_INTEGER }),
+});
+
 // Validate the whole configuration before opening files, sockets or timers.
 function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
   if (!Array.isArray(config?.allowedUsers) || !config.allowedUsers.length
     || config.allowedUsers.some(user => typeof user !== 'string' || !user.trim())) {
     throw Error('必须配置 allowedUsers 为非空的用户编号数组');
   }
-  const integer = (key, fallback, min = 1, max = Number.MAX_SAFE_INTEGER) => {
+  const integer = (key, fallbackOverride) => {
+    const spec = CONFIG_LIMITS[key];
+    const fallback = fallbackOverride ?? spec.default;
     const value = config[key] == null ? fallback : Number(config[key]);
-    if (!Number.isSafeInteger(value) || value < min || value > max)
-      throw Error(`${key} 必须是 ${min}–${max} 范围内的整数`);
+    if (!Number.isSafeInteger(value) || value < spec.min || value > spec.max)
+      throw Error(`${key} 必须是 ${spec.min}–${spec.max} 范围内的整数`);
     return value;
   };
   for (const key of ['groupChat', 'groupChatShared', 'commandPermissions', 'notifyProgress', 'autoLaunchBrowser']) {
@@ -41,9 +56,9 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
   const browserFallbacks = fallbacks.map(value => browserTarget(value, '后备浏览器', null));
   if (browserFallbacks.some(target => target.browserType === primaryBrowser.browserType))
     throw Error('后备浏览器不能与首选浏览器重复');
-  const maxInputImages = integer('maxInputImages', 2, 1, 10);
-  const maxInputBytes = integer('maxInputBytes', 10 * 1024 * 1024);
-  const sendTimeoutMs = integer('sendTimeoutMs', 20000, 1, 2147483647);
+  const maxInputImages = integer('maxInputImages');
+  const maxInputBytes = integer('maxInputBytes');
+  const sendTimeoutMs = integer('sendTimeoutMs');
   const ids = key => {
     const value = config[key] ?? [];
     if (!Array.isArray(value) || value.some(id => typeof id !== 'string' || !id.trim() || id.trim() === '*'))
@@ -69,17 +84,17 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
     autoLaunchBrowser: config.autoLaunchBrowser ?? false,
     ...primaryBrowser,
     browserFallbacks,
-    browserLaunchTimeoutMs: integer('browserLaunchTimeoutMs', 30000, 1000, 60000),
-    webBridgePort: integer('webBridgePort', 5141, 0, 65535),
-    maxTextChars: integer('maxTextChars', 1500, 16),
-    maxReplyChars: integer('maxReplyChars', 6000),
+    browserLaunchTimeoutMs: integer('browserLaunchTimeoutMs'),
+    webBridgePort: integer('webBridgePort'),
+    maxTextChars: integer('maxTextChars'),
+    maxReplyChars: integer('maxReplyChars'),
     maxInputImages,
     maxInputBytes,
-    replyTimeoutMs: integer('replyTimeoutMs', 300000, 1, 2147483647),
+    replyTimeoutMs: integer('replyTimeoutMs'),
     sendTimeoutMs,
-    mediaSendTimeoutMs: integer('mediaSendTimeoutMs', Math.max(sendTimeoutMs, 60000), 1, 2147483647),
-    retentionDays: integer('retentionDays', 0, 0),
+    mediaSendTimeoutMs: integer('mediaSendTimeoutMs', Math.max(sendTimeoutMs, 60000)),
+    retentionDays: integer('retentionDays'),
   };
 }
 
-module.exports = { normalizeConfig };
+module.exports = { normalizeConfig, CONFIG_LIMITS };

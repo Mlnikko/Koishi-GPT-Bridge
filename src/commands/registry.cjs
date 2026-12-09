@@ -22,21 +22,19 @@ class CommandRegistry {
     this.readCommand = readCommand;
     this.permissions = permissions;
   }
-  owns(session, text) {
-    return Boolean(this.routes.find(route => route.pattern.test(text) && (!route.accepts || route.accepts(session))));
-  }
   command(definition, description) {
     const argStart = definition.indexOf('[');
     const name = (argStart < 0 ? definition : definition.slice(0, argStart)).trim();
     const suffix = argStart < 0 ? '' : ' ' + definition.slice(argStart).trim();
+    const argKind = !suffix ? 'none' : suffix.includes(':string') ? 'string' : 'text';
     if (!Object.hasOwn(COMMAND_ROLES, name)) throw Error('未声明命令权限：' + name);
     if (this.items.has(name)) throw Error('重复命令：' + name);
     return { action: handler => {
       const metadata = COMMAND_CATALOG[name];
-      const item = { name, ...metadata, definition: metadata.path + suffix, description, handler };
+      const item = { name, ...metadata, definition: metadata.path + suffix, argKind, description, handler };
       this.items.set(name, item);
       const routes = [item, ...(metadata.routes || []).map(route => ({ ...item, helpDefinition: undefined,
-        ...route, definition: route.path + (route.noValue ? '' : suffix) }))];
+        ...route, definition: route.path + (route.noValue ? '' : suffix), argKind: route.noValue ? 'none' : argKind }))];
       for (const route of routes) {
         route.pattern = new RegExp('^' + route.path.split(' ').map(escapePattern).join('\\s+') + '(?:\\s+([\\s\\S]*))?$', 'i');
         this.routes.push(route);
@@ -109,8 +107,8 @@ class CommandRegistry {
     const value = command.pattern.exec(trimmed)[1]?.trim();
     const denied = this.permissions.denial(session, command.name, value, command.role);
     if (denied) return denied;
-    if ((command.required && !value) || (value && (command.noValue || !command.definition.includes('[')
-      || (command.definition.includes(':string') && /\s/.test(value)))))
+    if ((command.required && !value) || (value && (command.noValue || command.argKind === 'none'
+      || (command.argKind === 'string' && /\s/.test(value)))))
       return '用法：' + (command.usage || displayDefinition(command));
     try { return await command.handler({ session }, value); }
     catch (err) { return textMessage(safeReason(err.message)); }

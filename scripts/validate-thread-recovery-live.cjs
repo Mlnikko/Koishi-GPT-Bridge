@@ -31,7 +31,7 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
   const chats = new Conversations(path.join(root, 'conversations.json'));
   const chat = chats.create(owner, 'qq:' + owner, '网页会话失效实际验收');
   for (const mode of ['chat', 'work']) {
-    chats.bindWeb(chat, missing[mode], mode);
+    chats.bindProvider(chat, 'chatgpt', missing[mode], mode);
     chats.setMode(chat, mode);
     chats.setReasoning(chat.id, owner, chat.chat, 'instant');
   }

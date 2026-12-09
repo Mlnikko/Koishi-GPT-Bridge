@@ -75,8 +75,6 @@ test('dispatch forwards bare text to next(), runs owned routes, and reports unkn
     () => { passed++; return 'koishi-next'; },
   );
 
-  assert.equal(registry.owns({ platform: 'qq', userId: 'user', isDirect: true }, '/task'), true);
-  assert.equal(registry.owns({ platform: 'qq', userId: 'user', isDirect: true }, '/unknowncmd'), false);
   assert.deepEqual(await run('/task'), { action: '/task', value: undefined });
   assert.equal(await run('task'), 'koishi-next');
   assert.equal(await run('hello world'), 'koishi-next');

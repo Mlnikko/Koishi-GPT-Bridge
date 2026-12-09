@@ -21,7 +21,6 @@ const { WEB_PROVIDERS } = require('./core/web-providers.cjs');
 const { createQQPlatform } = require('./adapters/platforms/qq.cjs');
 const { toSegments } = require('./adapters/koishi/message.cjs');
 const { registerKoishiCommands } = require('./adapters/koishi/register-commands.cjs');
-const { submissionText } = require('./core/message.cjs');
 const { registerOnboarding } = require('./app/onboarding.cjs');
 const { accessFilter } = require('./app/session-scope.cjs');
 const { publishGeneratedImages } = require('./app/generated-images.cjs');
@@ -93,16 +92,7 @@ exports.apply = (ctx, rawConfig) => {
   const authorized = accessFilter(platforms);
   const scope = ctx.intersect(authorized);
   registerKoishiCommands(scope, commands);
-  scope.middleware((session, next) => next(() => {
-    const segments = toSegments(session.elements);
-    if (!segments.some(segment => segment.type === 'image')) {
-      const text = (session.stripped?.content ?? submissionText(segments)).trim();
-      if (/^\/help(?=\s|$)/i.test(text)) return commands.execute(session, text);
-      const unknown = /^(\/[a-z][a-z0-9._-]*)(?=\s|$)/i.exec(text);
-      if (unknown) return `没有这个命令：${unknown[1]}。/bridge.help 查看常用命令。`;
-    }
-    return bot.forward(session);
-  }));
+  scope.middleware((session, next) => next(() => commands.dispatch(session, () => bot.forward(session))));
 
   if (config.retentionDays > 0) {
     bot.prune();

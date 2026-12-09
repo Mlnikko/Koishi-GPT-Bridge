@@ -95,12 +95,12 @@ test('failed state publication leaves selection, names, closure and thread bindi
   assert.equal(a.name, 'original');
   assert.throws(() => c.close(b.id, 'alice', 'qq:a'), /disk full/);
   assert.equal(c.current('alice', 'qq:a').id, b.id);
-  assert.throws(() => c.bindWeb(a, THREAD), /disk full/);
+  assert.throws(() => c.bindProvider(a, 'chatgpt', THREAD), /disk full/);
   assert.equal(a.contexts.chat.webThreadId, undefined);
   c.save = save;
-  c.bindWeb(a, THREAD);
+  c.bindProvider(a, 'chatgpt', THREAD);
   c.save = () => { throw Error('disk full'); };
-  assert.throws(() => c.unbindWeb(a), /disk full/);
+  assert.throws(() => c.unbindProvider(a, 'chatgpt'), /disk full/);
   assert.equal(a.contexts.chat.webThreadId, THREAD);
   const recovered = new Conversations(c.file);
   assert.equal(recovered.current('alice', 'qq:a').id, b.id);
@@ -108,7 +108,7 @@ test('failed state publication leaves selection, names, closure and thread bindi
 test('conversation selection persists; foreign users/chats cannot select, rename or close', () => {
   const file = path.join(temp(), 'sessions.json'), c = new Conversations(file);
   const a = c.create('alice', 'qq:a', '猫咪');
-  c.bindWeb(a, THREAD);
+  c.bindProvider(a, 'chatgpt', THREAD);
   const b = c.create('alice', 'qq:a', '花园');
   assert.equal(c.current('alice', 'qq:a').id, b.id);
   c.select(a.id, 'alice', 'qq:a');
@@ -149,22 +149,22 @@ test('every (user, chat) keeps one persistent conversation, created on first use
 test('a ChatGPT session id is validated and cannot silently change under a conversation', () => {
   const c = new Conversations(path.join(temp(), 'sessions.json'));
   const s = c.create('alice', 'qq:a', '猫咪');
-  assert.throws(() => c.bindWeb(s, 'not-a-thread'));
-  c.bindWeb(s, THREAD);
+  assert.throws(() => c.bindProvider(s, 'chatgpt', 'not-a-thread'));
+  c.bindProvider(s, 'chatgpt', THREAD);
   assert.equal(s.contexts.chat.webThreadId, THREAD);
-  assert.doesNotThrow(() => c.bindWeb(s, THREAD));
-  assert.throws(() => c.bindWeb(s, '99999999-2222-3333-4444-555555555555'), /发生变化/);
+  assert.doesNotThrow(() => c.bindProvider(s, 'chatgpt', THREAD));
+  assert.throws(() => c.bindProvider(s, 'chatgpt', '99999999-2222-3333-4444-555555555555'), /发生变化/);
 });
 test('an unusable ChatGPT session is unbound so the next message can start a new one', () => {
   const file = path.join(temp(), 'sessions.json'), c = new Conversations(file);
   const s = c.ensure('alice', 'qq:a');
-  assert.doesNotThrow(() => c.unbindWeb(s), '没有绑定过时解绑不该报错');
-  c.bindWeb(s, THREAD);
-  c.unbindWeb(s);
+  assert.doesNotThrow(() => c.unbindProvider(s, 'chatgpt'), '没有绑定过时解绑不该报错');
+  c.bindProvider(s, 'chatgpt', THREAD);
+  c.unbindProvider(s, 'chatgpt');
   assert.equal(s.contexts.chat.webThreadId, undefined);
   assert.equal(new Conversations(file).current('alice', 'qq:a').contexts.chat.webThreadId, undefined);
   // 解绑之后可以绑定一个全新的会话编号，否则用户会被永久卡在失效编号上。
-  assert.doesNotThrow(() => c.bindWeb(s, '99999999-2222-3333-4444-555555555555'));
+  assert.doesNotThrow(() => c.bindProvider(s, 'chatgpt', '99999999-2222-3333-4444-555555555555'));
 });
 test('reasoning settings persist per owned conversation and failed writes do not publish changes', () => {
   const c = new Conversations(path.join(temp(), 'sessions.json'));
@@ -202,11 +202,11 @@ test('unsupported or legacy conversation schema versions are rejected without ov
 
 test('mode switches preserve independent settings and threads; new conversations inherit settings with empty histories', () => {
   const c = new Conversations(path.join(temp(), 'sessions.json')), s = c.ensure('alice', 'qq:a');
-  c.setReasoning(s.id, s.owner, s.chat, 'high'); c.bindWeb(s, THREAD);
+  c.setReasoning(s.id, s.owner, s.chat, 'high'); c.bindProvider(s, 'chatgpt', THREAD);
   c.setMode(s, 'work'); c.setReasoning(s.id, s.owner, s.chat, 'medium');
   const workThread = '99999999-2222-3333-4444-555555555555';
-  assert.throws(() => c.bindWeb(s, THREAD), /不能绑定同一个/);
-  c.bindWeb(s, workThread); c.setSkill(s.id, s.owner, s.chat, 'summarize-text');
+  assert.throws(() => c.bindProvider(s, 'chatgpt', THREAD), /不能绑定同一个/);
+  c.bindProvider(s, 'chatgpt', workThread); c.setSkill(s.id, s.owner, s.chat, 'summarize-text');
   c.setMode(s, 'chat');
   assert.equal(s.contexts.chat.webThreadId, THREAD); assert.equal(s.contexts.chat.reasoningEffort, 'high');
   assert.equal(s.contexts.chat.skill, undefined);
@@ -216,7 +216,7 @@ test('mode switches preserve independent settings and threads; new conversations
   assert.equal(next.contexts.work.webThreadId, undefined);
   assert.equal(next.contexts.work.skill, 'summarize-text');
   assert.notEqual(next.id, s.id);
-  c.unbindWeb(s, 'work'); assert.equal(s.contexts.chat.webThreadId, THREAD);
+  c.unbindProvider(s, 'chatgpt', 'work'); assert.equal(s.contexts.chat.webThreadId, THREAD);
   assert.equal(new Conversations(c.file).get(s.id, s.owner, s.chat).contexts.work.webThreadId, undefined);
 });
 

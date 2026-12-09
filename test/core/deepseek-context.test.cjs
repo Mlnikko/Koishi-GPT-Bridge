@@ -15,7 +15,7 @@ function setup(t, options) {
 }
 test('DeepSeek persists isolated history across ChatGPT, Gemini, Work and restart', t => {
   const chats = setup(t), chat = chats.create('u', 'r');
-  chats.bindWeb(chat, THREAD); chats.setReasoning(chat.id, 'u', 'r', 'high');
+  chats.bindProvider(chat, 'chatgpt', THREAD); chats.setReasoning(chat.id, 'u', 'r', 'high');
   chats.setProvider(chat, 'gemini'); chats.bindProvider(chat, 'gemini', '0123456789abcdef');
   chats.setProvider(chat, 'deepseek'); chats.bindProvider(chat, 'deepseek', NEXT);
   assert.equal(providerContextOf(chat).threadId, NEXT);

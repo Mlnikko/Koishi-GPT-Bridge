@@ -25,8 +25,9 @@ class JobStore {
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   }
   metadata(job) {
-    const value = Object.fromEntries(FIELDS.filter(field => job[field] !== undefined).map(field => [field, job[field]]));
-    return { ...value, mode: modeOf(job), dir: path.join(this.root, job.id) };
+    const value = { mode: modeOf(job), dir: path.join(this.root, job.id) };
+    for (const field of FIELDS) if (job[field] !== undefined) value[field] = job[field];
+    return value;
   }
   read(id) {
     const dir = path.join(this.root, id);
@@ -59,8 +60,10 @@ class JobStore {
           const summary = JSON.parse(fs.readFileSync(path.join(this.root, id, 'summary.json'), 'utf8'));
           const snapshot = { version: summary.version, source: summary.source, job: summary.job };
           if (summary.version === SUMMARY_VERSION && validIdentity(summary.job, id)
-            && JSON.stringify(summary.source) === JSON.stringify(fingerprint(stat)) && summary.checksum === checksum(snapshot))
-            metadata = this.metadata(summary.job);
+            && JSON.stringify(summary.source) === JSON.stringify(fingerprint(stat)) && summary.checksum === checksum(snapshot)) {
+            modeOf(summary.job);
+            metadata = { ...summary.job, dir: path.join(this.root, id) };
+          }
         } catch {}
         if (metadata) entries.push(metadata);
         else {

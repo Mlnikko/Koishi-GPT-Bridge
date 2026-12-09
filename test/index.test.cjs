@@ -215,7 +215,7 @@ test('rename persists without changing context and only changes the current owne
   const file = path.join(app.root, 'conversations.json');
   const { Conversations } = require('../src/core/conversations.cjs');
   const c = new Conversations(file), first = c.current('alice', 'qq:alice');
-  c.bindWeb(first, THREAD);
+  c.bindProvider(first, 'chatgpt', THREAD);
   // Reload to model an existing conversation with a bound web history.
   const restored = apply({ dataDir: app.root, groupChat: true });
   const before = JSON.parse(fs.readFileSync(file)).items[0];

@@ -206,3 +206,28 @@ test('submitImage supports optional gemini provider and rejects non-image provid
   for (let i = 0; i < 10 && !seen.length; i++) await tick();
   assert.deepEqual(seen, ['gemini']);
 });
+
+test('onProgress updates in-memory task status without rewriting job.json on each phase', async t => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const web = {
+    close() {},
+    async run(_job, options) {
+      options.onProgress('正在打开 ChatGPT 网页');
+      options.onProgress('ChatGPT 已接收，正在生成回复');
+      await held;
+      return [{ type: 'text', text: '完成' }];
+    },
+  };
+  const { bot, session, root } = fixture(t, {}, web);
+  await bot.forward(session);
+  await tick();
+  const current = bot.currentJob(session);
+  assert.equal(current.status, 'running');
+  assert.equal(current.progress, 'ChatGPT 已接收，正在生成回复');
+  assert.match(bot.taskStatus(session, current.id), /ChatGPT 已接收，正在生成回复/);
+  const disk = JSON.parse(fs.readFileSync(path.join(root, 'jobs', current.id, 'job.json'), 'utf8'));
+  assert.equal(disk.progress, undefined);
+  release();
+  for (let i = 0; i < 10 && bot.currentJob(session).delivery !== 'sent'; i++) await tick();
+});

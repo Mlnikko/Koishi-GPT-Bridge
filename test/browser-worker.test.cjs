@@ -2879,3 +2879,30 @@ test('the actual extension entry routes Gemini to its own URL and advertises its
  assert.equal(storage.current.previousResourceTab,7);assert.equal(calls.find(c=>c.activated).activated,9);
  assert.equal(JSON.parse(calls.find(c=>c.url?.endsWith('/progress')).options.body).provider,'gemini');
 });
+
+test('streaming inspect reports light progress without full reply serialization until stop disappears',async()=>{
+ const document=createDocument();
+ const stop=el('button',{'aria-label':'Stop generating'});
+ document.body.appendChild(el('form',{},[el('div',{id:'prompt-textarea',contenteditable:'true'}),stop]));
+ document.body.appendChild(el('div',{'data-message-author-role':'user','data-message-id':'u1'},['hello']));
+ const table=el('table',{},[el('tr',{},[el('th',{},['col']),el('td',{},['val'])])]);
+ const turn=el('div',{'data-testid':'conversation-turn-2'},[
+  el('h4',{'data-conversation-role':'assistant'},['ChatGPT 说：']),
+  el('div',{class:'markdown'},[el('p',{},['正在输出正文']),table]),
+ ]);
+ document.body.appendChild(turn);
+ let serializedTable=false;
+ const originalChildren=Object.getOwnPropertyDescriptor(table,'children');
+ Object.defineProperty(table,'children',{get(){serializedTable=true;return originalChildren.get.call(this);}});
+ const sandbox=sandboxOf({document});
+ const streaming=await sandbox.pageStep('inspect',{phase:'waiting',sentText:'hello',userBaseline:0});
+ assert.equal(streaming.stopping,true);
+ assert.ok(streaming.replyLength>0);
+ assert.equal(streaming.replySignature,'');
+ assert.equal(serializedTable,false,'streaming inspect must skip full DOM serialization while Stop is visible');
+ stop.setAttribute('hidden','');
+ const settled=await sandbox.pageStep('inspect',{phase:'waiting',sentText:'hello',userBaseline:0});
+ assert.equal(settled.stopping,false);
+ assert.ok(settled.replySignature.length>0);
+ assert.equal(serializedTable,true);
+});

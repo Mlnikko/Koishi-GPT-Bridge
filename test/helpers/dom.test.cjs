@@ -55,4 +55,13 @@ test('presence, closest, contains and text extraction behave like the real DOM',
   const paragraph = el('p', {}, ['普通段落，含 ', el('code', {}, ['inline']), ' 结尾']);
   assert.equal(paragraph.textContent, '普通段落，含 inline 结尾');
   assert.equal(paragraph.querySelectorAll('code').length, 1);
+  assert.equal(document.getElementById('missing'), null);
+  bubble.setAttribute('id', 'target-id');
+  assert.equal(document.getElementById('target-id'), bubble);
+  assert.equal(turn.compareDocumentPosition(bubble), 20);
+  assert.equal(bubble.compareDocumentPosition(turn), 10);
+  const later = el('div');
+  document.body.appendChild(later);
+  assert.equal(turn.compareDocumentPosition(later), 4);
+  assert.equal(later.compareDocumentPosition(turn), 2);
 });

@@ -12,7 +12,7 @@ function createCommands({ bot, chats, skills, config, readCommand, sendMenu, per
   const command = (definition, description) => registry.command(definition, description);
   const manage = fn => ({ session }, value) => textMessage(fn(bot.owner(session), conversation(session), value,
     defaultChatName(session, config), bot.userOwner(session), session));
-  const context = { defaultWebProvider: config.defaultWebProvider, command, manage, bot, chats, skills,
+  const context = { command, manage, bot, chats, skills,
     maxTextChars: config.maxTextChars, busy: bot.busy, permissions };
   command('/help [分类:string]', '常用帮助；分类或 all 查看详情').action(async ({ session }, topic) => {
     const chat = bot.currentChat(session);

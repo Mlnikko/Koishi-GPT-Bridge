@@ -1,5 +1,14 @@
 // ChatGPT-specific UI workflow and durable recovery phases.
 const chatgptWorker = (() => {
+function pageJob(op,job){
+ const payload={...job,workerVersion:chrome.runtime.getManifest?.().version||'development'};
+ delete payload.timing;
+ delete payload.failure;
+ if(payload.reply){
+  payload.reply={requiresPreview:payload.reply.requiresPreview,assetKeys:payload.reply.assetKeys};
+ }
+ return payload;
+}
 async function page(tabId,op,job){
  const tab=await chrome.tabs.get(tabId);
  // tabs.create() can briefly report about:blank/newtab while Chrome or Edge is
@@ -11,8 +20,7 @@ async function page(tabId,op,job){
  }
  if(!tab.url.startsWith('https://chatgpt.com/'))throw Error('专用标签页已离开 ChatGPT，任务停止');
  if(tab.status==='loading'&&job.phase==='opening')return {loading:true};
- const results=await chrome.scripting.executeScript({target:{tabId},func:chatgptPageStep,
-  args:[op,{...job,workerVersion:chrome.runtime.getManifest?.().version||'development'}]});
+ const results=await chrome.scripting.executeScript({target:{tabId},func:chatgptPageStep,args:[op,pageJob(op,job)]});
  if(!results[0]?.result)throw Error('ChatGPT 页面脚本未返回结果，请检查扩展错误');
  if(results[0].result.error)throw Object.assign(Error(results[0].result.error),{probe:results[0].result.probe});
  return results[0].result;
@@ -20,6 +28,8 @@ async function page(tabId,op,job){
 const post=(route,body)=>api(route,{...body,provider:'chatgpt'});
 const store=storeCurrent;
 const turnWindow=createTaskFocus('ChatGPT');
+const skillFocus=createTaskFocus('ChatGPT',{tabKey:'skillPreviousTab',windowKey:'skillWindowFocus',startedKey:'skillFocusStarted',status:'正在打开独立标签页的原生技能菜单'});
+const resourceTabFocus=createTaskFocus('ChatGPT',{tabKey:'resourcePreviousTab',tabOnly:true});
 function timings(current){
  return current.timing||(current.timing={openedAt:current.openedAt,sentAt:current.sentAt});
 }
@@ -160,25 +170,15 @@ async function applySkill(current){
  current.phase='skill';current.skillAttempts=(current.skillAttempts||0)+1;
  if(current.skillAttempts>15)throw Error(current.skillWaitReason==='window-focus'?
   '网页 @技能需要 Chrome 窗口获得焦点，请保持 Mac 解锁；本次未提交':'网页 @技能选择超时，未确认技能标记；本次未提交');
- const tab=await chrome.tabs.get(current.tabId);
- if(current.skillFocusStarted&&tab.active===false)throw Error('选择 @技能时标签页焦点已变化；本次未提交，请重试');
- const canFocusWindow=chrome.windows?.get&&Number.isInteger(tab.windowId);
- const window=canFocusWindow?await chrome.windows.get(tab.windowId):null;
- if(current.skillFocusStarted&&window&&window.focused===false)
-  throw Error('选择 @技能时 Chrome 窗口焦点已变化；本次未提交，请重试');
+ if(current.skillFocusStarted){
+  const tab=await chrome.tabs.get(current.tabId);
+  if(tab.active===false)throw Error('选择 @技能时标签页焦点已变化；本次未提交，请重试');
+  const window=chrome.windows?.get&&Number.isInteger(tab.windowId)?await chrome.windows.get(tab.windowId):null;
+  if(window&&window.focused===false)throw Error('选择 @技能时 Chrome 窗口焦点已变化；本次未提交，请重试');
+ }
  // ChatGPT's mention menu is focus-dependent. Keep only this short selection
  // stage active, then return to the previous tab unless the user switched away.
- if(!current.skillFocusStarted&&(tab.active===false||window?.focused===false)){
-  const [previous]=await chrome.tabs.query({active:true,windowId:tab.windowId});
-  current.skillPreviousTab=previous?.id;current.skillFocusStarted=true;
-  if(window?.focused===false){
-   const last=await chrome.windows.getLastFocused();
-   current.skillWindowFocus={id:tab.windowId,previousFocusedWindow:last.focused?last.id:null};
-  }
-  await store(current,'正在打开独立标签页的原生技能菜单');
-  if(current.skillWindowFocus)await chrome.windows.update(tab.windowId,{focused:true});
-  await chrome.tabs.update(current.tabId,{active:true});return;
- }
+ if(!current.skillFocusStarted&&await skillFocus.activateTask(current))return;
  await store(current,'正在选择网页 @技能：'+current.skill.name);
  if(!current.skillQuery){
   const query='@'+current.skill.name.replace(/-/g,' '),threadId=current.threadId||'';
@@ -200,28 +200,10 @@ async function applySkill(current){
  await store(current,'已确认网页 @技能：'+selection.name);
 }
 async function restoreSkillFocus(current){
- if(!current?.skillFocusStarted)return;
- const tab=await chrome.tabs.get(current.tabId).catch(()=>null);
- if(tab?.active&&current.skillPreviousTab&&current.skillPreviousTab!==current.tabId)
-  await chrome.tabs.update(current.skillPreviousTab,{active:true}).catch(()=>{});
- if(tab?.active&&current.skillWindowFocus){
-  const window=await chrome.windows.get(current.skillWindowFocus.id).catch(()=>null);
-  if(window?.focused){
-   const previous=current.skillWindowFocus.previousFocusedWindow;
-   await chrome.windows.update(previous||window.id,{focused:!!previous}).catch(()=>{});
-  }
- }
- delete current.skillFocusStarted;delete current.skillPreviousTab;
- delete current.skillWindowFocus;
+ await skillFocus.restoreFocus(current);
 }
 async function activateTaskTab(current,status){
- const tab=await chrome.tabs.get(current.tabId);
- if(tab.active===false&&Number.isInteger(tab.windowId)){
-  const [previous]=await chrome.tabs.query({active:true,windowId:tab.windowId});
-  current.resourcePreviousTab=previous?.id;
-  await store(current,status);
-  await chrome.tabs.update(current.tabId,{active:true});
- }else await store(current,status);
+ if(!await resourceTabFocus.activateTask(current,false,status))await store(current,status);
 }
 // Recover the viewport only. Neither a navigation click nor a generation
 // indicator is evidence of submission; the next poll still verifies the turn.
@@ -241,11 +223,7 @@ async function revealLatestTurn(current,info,stage){
 }
 async function restoreResourceFocus(current){
  await turnWindow.restoreFocus(current);
- if(!current?.resourcePreviousTab)return;
- const tab=await chrome.tabs.get(current.tabId).catch(()=>null);
- if(tab?.active&&current.resourcePreviousTab!==current.tabId)
-  await chrome.tabs.update(current.resourcePreviousTab,{active:true}).catch(()=>{});
- delete current.resourcePreviousTab;
+ await resourceTabFocus.restoreFocus(current);
 }
 async function restoreTaskFocus(current){
  await restoreSkillFocus(current);await restoreResourceFocus(current);
@@ -555,7 +533,7 @@ async function step(remote){
  }catch(err){
   const message=String(err.message||err).slice(0,1800);
   if(err.retryable){
-   await chrome.storage.local.set({status:'本机连接暂时中断，保留任务等待恢复：'+message});return;
+   await store(current,'本机连接暂时中断，保留任务等待恢复：'+message);return;
   }
   if(current?.id){
    // Early upload/submission failures also need evidence; the 90-second reply
@@ -571,8 +549,8 @@ async function step(remote){
       recoveryCount:current.recoveryCount||0,message,at:Date.now()}});
     }
     await returnFailure(current);
-   }catch{await chrome.storage.local.set({status:'本机连接中断，未重发网页请求'});}
-  }else await chrome.storage.local.set({status:'等待本机 Koishi 连接：'+message});
+   }catch{await store(current,'本机连接中断，未重发网页请求');}
+  }else await store(null,'等待本机 Koishi 连接：'+message);
  }
 }
 return { step, page };

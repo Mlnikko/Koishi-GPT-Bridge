@@ -1,7 +1,7 @@
 'use strict';
 const { setTimeout: sleep } = require('node:timers/promises');
+const { codedError: failure } = require('../lib/feedback.cjs');
 
-const failure = (code, message) => Object.assign(Error(message), { code });
 const browserLabel = target => target.browserType === 'edge' ? 'Edge' : 'Chrome';
 
 // Start candidates only before submission. Shared waiters own the attempt:

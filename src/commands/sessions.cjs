@@ -1,7 +1,7 @@
 'use strict';
 const { modeOf, contextOf, modeLabel } = require('../core/modes.cjs');
 const { providerOf, providerContextOf } = require('../core/providers.cjs');
-const { reasoningLabel } = require('../core/reasoning.cjs');
+const { reasoningLabel } = require('../core/web-providers.cjs');
 function registerSessions({ command, manage, chats, busy }) {
   command('/chat new [名称:text]', '开启新对话；名称默认使用用户名或共享群名').action(manage((owner, chat, name, defaultName) => {
     const previous = chats.current(owner, chat);
@@ -19,7 +19,8 @@ function registerSessions({ command, manage, chats, busy }) {
     const selection = current ? `${current.name}（${current.id}）` : '暂无（发消息自动创建）';
     return `当前：${selection}\n`
       + (list.map(s => {
-        return `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${providerOf(s)}]${busy(s) ? ' [处理中]' : ''}${contextOf(s).skill ? ' [技能：' + contextOf(s).skill + ']' : ''}${providerContextOf(s).webModel ? ' [网页模型：' + providerContextOf(s).webModel + ']' : ''}${providerContextOf(s).reasoningEffort ? ' [推理：' + reasoningLabel(providerContextOf(s).reasoningEffort, modeOf(s)) + ']' : ''}`;
+        const mode = modeOf(s), provider = providerOf(s), settings = providerContextOf(s, mode, provider), skill = contextOf(s).skill;
+        return `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${provider}]${busy(s) ? ' [处理中]' : ''}${skill ? ' [技能：' + skill + ']' : ''}${settings.webModel ? ' [网页模型：' + settings.webModel + ']' : ''}${settings.reasoningEffort ? ' [推理：' + reasoningLabel(settings.reasoningEffort, mode, provider) + ']' : ''}`;
       }).join('\n') || '暂无会话');
   }));
   command('/chat rename [名称:text]', '重命名当前会话；最多 40 字').action(manage((owner, chat, name) => {

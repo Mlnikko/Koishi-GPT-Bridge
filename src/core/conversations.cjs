@@ -2,24 +2,29 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { writeJson } = require('../lib/state.cjs');
-const { normalizeReasoning } = require('./reasoning.cjs');
 const { providerOf, mutableProviderContext, providerThreadOf } = require('./providers.cjs');
-const { normalizeWebModel } = require('./web-model.cjs');
 const { skillName } = require('./skills.cjs');
 const { MODES, normalizeMode, modeOf } = require('./modes.cjs');
-const { WEB_PROVIDERS, webProvider, normalizeWebProvider, providersSupportingWebModelCommand } = require('./web-providers.cjs');
+const {
+  WEB_PROVIDERS,
+  webProvider,
+  normalizeWebProvider,
+  providersSupportingWebModelCommand,
+  normalizeReasoning,
+  normalizeWebModel,
+} = require('./web-providers.cjs');
 
 const DEFAULT_NAME = '默认会话';
 const FORMAT_VERSION = 2;
 
-function validateConversation(source) {
+function validateConversation(source, { clone = true } = {}) {
   if (!source || typeof source !== 'object' || Array.isArray(source)
     || !source.contexts || typeof source.contexts !== 'object' || Array.isArray(source.contexts))
     throw Error('会话上下文格式无效');
   if (source.mode !== undefined && !Object.hasOwn(MODES, source.mode)) {
     throw Error(`conversations.json 中存在未知的会话模式「${String(source.mode)}」（0.8.0 起仅支持 chat / work，请移除旧版 local 条目或重建该文件）`);
   }
-  const s = structuredClone(source);
+  const s = clone ? structuredClone(source) : source;
   s.mode = modeOf(source);
   for (const mode of Object.keys(MODES)) {
     if (s.contexts[mode] != null && (typeof s.contexts[mode] !== 'object' || Array.isArray(s.contexts[mode])))
@@ -56,7 +61,7 @@ class Conversations {
       throw Error(data.version > FORMAT_VERSION ? '会话数据来自更新版本，未修改原文件' : '会话数据版本不受支持，请检查数据文件');
     }
     if (!Array.isArray(data.items) || !data.current || typeof data.current !== 'object' || Array.isArray(data.current)) throw Error('会话数据格式无效');
-    this.data = { ...data, version: FORMAT_VERSION, items: data.items.map(validateConversation) };
+    this.data = { ...data, version: FORMAT_VERSION, items: data.items.map(item => validateConversation(item, { clone: false })) };
     this.index();
   }
   key(owner, chat) { return JSON.stringify([owner, chat]); }
@@ -112,6 +117,7 @@ class Conversations {
     return item;
   }
   current(owner, chat) { return this.get(this.data.current[this.key(owner, chat)], owner, chat); }
+  preview(owner, chat) { return this.current(owner, chat) || { contexts: { chat: { provider: this.defaultWebProvider } } }; }
   name(name) {
     name = name?.trim() || DEFAULT_NAME;
     if (name.length > 40) throw Error('会话名称最多 40 字');
@@ -153,24 +159,25 @@ class Conversations {
   updateContext(id, owner, chat, mode, update) {
     return this.commit(this.requireOpen(id, owner, chat), item => update(item.contexts[mode], item));
   }
-  setReasoning(id, owner, chat, value) {
+  setReasoning(id, owner, chat, value, { normalized = false } = {}) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
-    const provider = providerOf(s);
-    const level = normalizeReasoning(value, modeOf(s), provider);
-    return this.updateContext(id, owner, chat, modeOf(s), context => {
+    const provider = providerOf(s), mode = modeOf(s);
+    const level = normalized ? (value ?? 'default') : normalizeReasoning(value, mode, provider);
+    return this.updateContext(id, owner, chat, mode, context => {
       const target = mutableProviderContext(context, provider);
       if (level === 'default') delete target.reasoningEffort;
       else target.reasoningEffort = level;
     });
   }
-  setWebModel(id, owner, chat, value) {
+  setWebModel(id, owner, chat, value, { normalized = false } = {}) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
-    const provider = providerOf(s), site = webProvider(provider), model = normalizeWebModel(value, provider);
+    const provider = providerOf(s), site = webProvider(provider);
     if (site.webModel.kind === 'unsupported' || modeOf(s) !== 'chat') {
       const labels = providersSupportingWebModelCommand().map(item => item.label).join(' 和 ');
       throw Error(`网页模型选择适用于 ${labels} 聊天模式`);
     }
-    if (site.webModel.kind === 'reasoning-alias') return this.setReasoning(id, owner, chat, model || 'default');
+    const model = normalized ? value : normalizeWebModel(value, provider);
+    if (site.webModel.kind === 'reasoning-alias') return this.setReasoning(id, owner, chat, model || 'default', { normalized: true });
     return this.updateContext(id, owner, chat, 'chat', context => {
       const settings = mutableProviderContext(context, provider);
       if (model === undefined) delete settings.webModel; else settings.webModel = model;
@@ -190,12 +197,6 @@ class Conversations {
       item.closed = true;
       if (current[key] === id) delete current[key];
     });
-  }
-  bindWeb(s, threadId, mode = modeOf(s)) {
-    return this.bindProvider(s, 'chatgpt', threadId, mode);
-  }
-  unbindWeb(s, mode = modeOf(s)) {
-    return this.unbindProvider(s, 'chatgpt', mode);
   }
   setProvider(s, value) {
     const id = normalizeWebProvider(value);

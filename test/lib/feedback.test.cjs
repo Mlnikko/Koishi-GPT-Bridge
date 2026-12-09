@@ -62,4 +62,5 @@ test('numeric browser tab IDs cannot masquerade as HTTP quota or authentication 
  assert.equal(failureInfo({technical:'No tab with id: 1175825429.'}).code,'browser_interaction');
  assert.equal(failureInfo({technical:'No tab with id: 14011234.'}).code,'browser_interaction');
  assert.equal(failureInfo({technical:'HTTP 429'}).code,'rate_limit');
+ assert.match(failureInfo({technical:'401 Unauthorized',label:'Gemini'}).message,/^Gemini 网页登录认证失败/);
 });

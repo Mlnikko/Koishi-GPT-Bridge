@@ -1,8 +1,11 @@
 'use strict';
 const { MODES, modeOf, definitionOf, contextOf } = require('./modes.cjs');
-const { normalizeReasoning } = require('./reasoning.cjs');
-const { normalizeWebModel } = require('./web-model.cjs');
-const { WEB_PROVIDERS, webProvider } = require('./web-providers.cjs');
+const {
+  WEB_PROVIDERS,
+  webProvider,
+  normalizeReasoning,
+  normalizeWebModel,
+} = require('./web-providers.cjs');
 
 // Provider IDs are distinct from product modes.
 function providerOf(record) {

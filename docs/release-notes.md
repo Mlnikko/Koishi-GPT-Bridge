@@ -18,6 +18,7 @@
 - **修复 `ctx.chatgptBridge.web.run()` 超时预算**：修正 `ensureBrowser` 传参（`timeoutMs` 替代无效的 `deadline`）、将 `WebBridge` FIFO 排队时间纳入 `remaining` 剩余预算，并在进入浏览器前校验 `job.id`、`job.dir` 与关闭状态。
 - **统一 `/bridge.help` 展示与别名**：修正主桥帮助输出及控制台向导中的 `/help` 文案，移除与 Koishi 内置 `help` 冲突的命令别名（未加载 Koishi 帮助插件时仍保留 `/help` 兜底）。
 - **高频路径索引与冗余清理**：`JobQueue` 新增通用查找键（`byLookupKey`）O(1) 索引优化 `findImageJob(key)`，`Conversations` 新增 `usedIds` O(1) 集合用于短编号去重；移除过时示例 `examples/presets/`、过期文档 `docs/three-modes.md` 及拆分残留的死代码，并修正端口监听失败文案的硬编码端口。
+- **扩展状态机收敛与流式轮询/落盘优化**：抽取浏览器扩展共用工作流驱动 `createWebWorker` 与参数化 `createTaskFocus`，收敛 Gemini / DeepSeek 状态机与 ChatGPT 多套焦点管理；ChatGPT 页面脚本以原生 `compareDocumentPosition()` 替代全树 DOM 遍历并在流式生成期间跳过全量回复序列化；运行期 `onProgress` 改为纯内存更新避免高频写盘，传输大图读取异步化，并修复 `/result-asset` 越界校验漏判与任务/会话列表 `reasoningLabel` 漏传 `provider` 的问题。
 
 ### 升级步骤
 

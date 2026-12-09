@@ -7,11 +7,9 @@ const { submissionText, imagesOf, isEmpty } = require('./message.cjs');
 const { validateSegments, markDeliveredIfComplete } = require('../lib/reply.cjs');
 const { recoverAssets } = require('../lib/reply-assets.cjs');
 const { JobStore, JOB_VERSION } = require('./job-store.cjs');
-const { normalizeReasoning } = require('./reasoning.cjs');
-const { normalizeWebModel } = require('./web-model.cjs');
 const { validateSkillSnapshot } = require('./skills.cjs');
 const { providerOf } = require('./providers.cjs');
-const { webProvider } = require('./web-providers.cjs');
+const { webProvider, normalizeReasoning, normalizeWebModel } = require('./web-providers.cjs');
 const { modeOf, normalizeMode } = require('./modes.cjs');
 const { DEFAULT_JOB_POLICY } = require('./job-policy.cjs');
 
@@ -105,8 +103,12 @@ class JobQueue {
     return job ? this.readJob(job) : undefined;
   }
   busy(sessionId, scope) {
-    return Array.from(this.pendingJobs).some(j => j.sessionId === sessionId && pending(j)
-      && (!scope || (j.owner === scope.owner && j.conversation === scope.chat)));
+    if (!sessionId) return false;
+    for (const j of this.pendingJobs) {
+      if (j.sessionId === sessionId && pending(j)
+        && (!scope || (j.owner === scope.owner && j.conversation === scope.chat))) return true;
+    }
+    return false;
   }
   save(j) {
     j.updatedAt = Date.now();
@@ -132,7 +134,7 @@ class JobQueue {
       webModel = normalizeWebModel(webModel, site.id);
     }
     if (skill !== undefined) skill = validateSkillSnapshot(skill);
-    if (sessionId && Array.from(this.pendingJobs).some(j => j.sessionId === sessionId && j.owner === owner && j.conversation === conversation && pending(j))) {
+    if (this.busy(sessionId, { owner, chat: conversation })) {
       throw new Error('当前会话仍在处理上一条消息，请等待完成，或发送「/task stop」停止后再试。');
     }
     const list = Array.isArray(segments) ? segments : [];
@@ -141,7 +143,8 @@ class JobQueue {
     if (text.length > maxChars) throw new Error(`文字最多 ${maxChars} 字，请缩短后重新发送`);
     if (isEmpty(list)) throw new Error('消息里既没有文字也没有图片');
     if (imagesOf(list).length > this.maxImages) throw new Error(`一次最多发送 ${this.maxImages} 张图片`);
-    if (Array.from(this.pendingJobs).filter(pending).length >= MAX_QUEUED) throw new Error('队列已满，请稍后再试');
+    let activeCount = 0;
+    for (const j of this.pendingJobs) if (pending(j) && ++activeCount >= MAX_QUEUED) throw new Error('队列已满，请稍后再试');
     const id = randomUUID().replaceAll('-', '').slice(0, 12);
     const dir = path.join(this.root, id);
     const input = [];
@@ -179,12 +182,11 @@ class JobQueue {
   findByLookupKey(lookupKey) {
     return lookupKey ? this.byLookupKey.get(lookupKey)?.id : undefined;
   }
-  findImageJob(lookupKey) {
-    return this.findByLookupKey(lookupKey);
-  }
   async pump() {
     if (this.active || this.closed) return;
-    const job = Array.from(this.pendingJobs).find(j => j.status === 'queued'); if (!job) return;
+    let job;
+    for (const candidate of this.pendingJobs) if (candidate.status === 'queued') { job = candidate; break; }
+    if (!job) return;
     const controller = new AbortController(), active = { job, controller }; this.active = active;
     const unpin = this.store.pin(job);
     try {

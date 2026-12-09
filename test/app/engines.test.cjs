@@ -18,8 +18,8 @@ function setup(t, { mode = 'chat', run, replyTimeoutMs = 300000, timestamp = Dat
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const chats = new Conversations(path.join(root, 'conversations.json'));
   const chat = chats.create('alice', 'qq:alice', '话题', { mode });
-  chats.bindWeb(chat, OLD, mode);
-  chats.bindWeb(chat, OTHER, mode === 'chat' ? 'work' : 'chat');
+  chats.bindProvider(chat, 'chatgpt', OLD, mode);
+  chats.bindProvider(chat, 'chatgpt', OTHER, mode === 'chat' ? 'work' : 'chat');
   const job = { id: 'abcdef123456', sessionId: chat.id, owner: chat.owner, conversation: chat.chat,
     mode, reasoningEffort: 'high', ...(mode === 'work' ? { skill: { name: 'summarize-text' } } : {}),
     input: [{ type: 'text', text: '继续处理这张图' }, { type: 'image', file: 'input-0.png' }] };
@@ -73,7 +73,7 @@ test('recovery stops after one attempt even if the replacement thread also disap
 
 test('a task without an existing webpage binding cannot enter a recovery loop', async t => {
   const f = setup(t, { run: () => { throw gone(true); } });
-  f.chats.unbindWeb(f.chat);
+  f.chats.unbindProvider(f.chat, 'chatgpt');
   await assert.rejects(f.run(), err => err.code === 'thread_gone');
   assert.equal(f.calls.length, 1);
 });

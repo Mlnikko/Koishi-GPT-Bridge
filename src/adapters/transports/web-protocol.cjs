@@ -1,10 +1,13 @@
 'use strict';
-const { webProvider, WEB_PROVIDERS } = require('../../core/web-providers.cjs');
+const {
+  webProvider,
+  WEB_PROVIDERS,
+  normalizeReasoning,
+  normalizeWebModel,
+} = require('../../core/web-providers.cjs');
 const { MODES, modeOf } = require('../../core/modes.cjs');
-const { normalizeReasoning } = require('../../core/reasoning.cjs');
-const { normalizeWebModel } = require('../../core/web-model.cjs');
 const { imagesOf, submissionText } = require('../../core/message.cjs');
-const { failureInfo, safeReason } = require('../../lib/feedback.cjs');
+const { codedError: protocolError, failureInfo, safeReason } = require('../../lib/feedback.cjs');
 
 const PROTOCOL_VERSION = 2;
 const JSON_BODY_LIMIT = 2 * 1024 * 1024;
@@ -17,10 +20,6 @@ const PHASES = {
 };
 
 const siteOf = job => webProvider(job?.provider || 'chatgpt');
-
-function protocolError(code, message) {
-  return Object.assign(new Error(message), { code });
-}
 
 // Every worker callback and asset upload must declare the job's exact provider,
 // so one backend cannot supply another's progress, results, or binary assets.
@@ -143,14 +142,11 @@ function webFailure(reply, provider = 'chatgpt') {
   if (/会话不匹配|会话与任务不一致/.test(text)) {
     return protocolError('thread_mismatch', label + ' 网页没有停在任务指定的会话上，本次未提交：' + safeReason(text));
   }
-  if (/推理程度|强度档位|模型|深度思考|技能|模式/.test(text)) {
+  if (/推理程度|强度档位|模型|深度思考|技能|模式|页面加载|标签页|任务页|浏览器窗口|输入框|发送按钮|无法填写|提交状态|页面脚本|人工验证|参考图片|图片上传|解析失败|无法附加|回复文件|文件预览/.test(text)) {
     return protocolError('browser_interaction', label + ' 网页操作未完成：' + safeReason(text));
   }
-  if (/页面加载|标签页|任务页|浏览器窗口|输入框|发送按钮|无法填写|提交状态|页面脚本|人工验证|参考图片|图片上传|解析失败|无法附加|回复文件|文件预览/.test(text)) {
-    return protocolError('browser_interaction', label + ' 网页操作未完成：' + safeReason(text));
-  }
-  const info = failureInfo({ technical: text });
-  return protocolError(info.code, info.message.replace('ChatGPT', label));
+  const info = failureInfo({ technical: text, label });
+  return protocolError(info.code, info.message);
 }
 
 module.exports = {
