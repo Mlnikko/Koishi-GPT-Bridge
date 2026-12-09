@@ -29,35 +29,20 @@ Koishi Desktop 的依赖由插件市场管理。启用前填写：
 
 0.8.0 起主桥不再包含本地模型模式与旧本地兼容逻辑：升级前若原 `conversations.json` 中仍有 `mode: 'local'` 话题记录，请先清理对应条目或重建该文件（原 `jobs/` 中的旧本地任务目录会自动跳过并保留在磁盘，`koishi.yml` 中遗留的 `lmStudio*` 配置键会自动忽略且不进入运行时，建议顺手移至独立 `lmstudio` 插件配置）。本机对话统一使用独立插件的 `/lm`。
 
-## 安装群画廊与独立扩展插件
+## 安装配套插件
 
-群画廊（`koishi-plugin-group-gallery`）为可选 Koishi 插件，当前从本仓库源码构建安装。在仓库根目录运行 `npm run pack:plugins`，再在使用 npm 管理依赖的 Koishi 实例目录按需安装：
+以下配套插件均已发布到 Koishi 插件市场与 npm，可按需独立安装与启停，无需克隆源码：
 
-```bash
-npm install "/仓库路径/dist/plugins/koishi-plugin-group-gallery-0.1.1.tgz"
-```
-
-Coser 盲盒（`koishi-plugin-coser`）与 Danbooru 插画（`koishi-plugin-danbooru`）可按需独立安装与启停。启用 QQ 消息按钮菜单后，可把 `/coser`、`/anime` 等指令加到菜单中。
-
-在 `koishi.yml` 的 `plugins` 下按需启用：
-
-```yaml
-plugins:
-  group-gallery:
-    dataDir: data/chatgpt-bridge
-  coser:
-    dataDir: data/coser
-```
-
-- **群画廊**需要现有画廊服务。新安装在插件表单中填写 `url`、`groupId` 和 `key`。上面的最小配置适用于原数据目录中已有 `gallery-upload.json` 的实例。重启后插件会继续处理该目录的 `gallery-outbox/`。收到新图需要同时启用主桥。字段格式见[运维说明](operations.md#可选服务配置)。
-- **从内置群画廊升级**时，先等在途任务完成并停止旧实例，保留完整数据目录。在 `group-gallery` 的 `dataDir` 中填写 `gallery-outbox/` 的父目录。画廊沿用原发布地址与群标识即可续传。
+- **LM Studio 本地模型（`koishi-plugin-lmstudio`）**：见上文[安装本地模型插件](#安装本地模型插件)。
+- **QQ 消息按钮菜单（`koishi-plugin-qq-button-menu`）**：在 QQ 消息中展示可点击的 Koishi 指令按钮，并与主桥 `/bridge.help` 联动，见下文。
+- **Danbooru 插画（`koishi-plugin-danbooru`）**：在 Koishi 插件市场搜索 `danbooru` 或执行 `npm install koishi-plugin-danbooru` 安装，支持跨平台随机抽图、图库浏览与日榜推送；启用按钮菜单后可把 `/anime` 等指令加入菜单。[项目主页](https://github.com/Mlnikko/Koishi-Danbooru)
 
 ### QQ 消息按钮菜单
 
-独立项目 `Koishi-QQ-Button-Menu` 的 npm 包名为 `koishi-plugin-qq-button-menu`。从源码部署时，在该项目目录运行 `npm pack`，再从 Koishi 实例目录安装生成的包。
+在 Koishi 插件市场搜索安装 `qq-button-menu`，独立 npm 实例也可直接安装：[项目主页](https://github.com/Mlnikko/Koishi-QQ-Button-Menu)
 
 ```bash
-npm install "/源码路径/Koishi-QQ-Button-Menu/koishi-plugin-qq-button-menu-0.1.0.tgz"
+npm install koishi-plugin-qq-button-menu --registry=https://registry.npmjs.org
 ```
 
 在 `koishi.yml` 的 `plugins` 中加入 `qq-button-menu`。在控制台左侧打开 **QQ 消息按钮菜单**，或直接配置 `buttons` 和 `enabledSections`。同时启用主桥后，`/bridge.help` 可以打开带主桥帮助分类的菜单。见[菜单用法](commands.md#qq-消息按钮菜单)和[配置示例](../koishi.example.yml)。
@@ -141,7 +126,7 @@ setup 和 doctor 是 `koishi-plugin-chatgpt-bridge` 的命令，不是独立 npm
 - 保留原位置：将 `dataDir` 设为原目录的绝对路径。
 - 迁到新实例：停止实例，将完整数据复制到空的 `<实例>/data/chatgpt-bridge/`，或在配置中显式指定 `dataDir`。
 
-复制范围包括会话、偏好、`jobs/`、`skills/` 和 `web-bridge-token`（如同时使用群画廊插件且共用该父目录，一并备份 `gallery-outbox/`；旧版归档的 `lmstudio/`、`presets/` 按需保留），仅复制会话 JSON 会缺少图片及结果。外部 `skillsDir` 单独保留或调整。
+复制范围包括会话、偏好、`jobs/`、`skills/` 和 `web-bridge-token`（旧版归档的 `lmstudio/`、`presets/` 按需保留），仅复制会话 JSON 会缺少图片及结果。外部 `skillsDir` 单独保留或调整。
 使用同一数据目录重新导出扩展、重载并运行 doctor，再检查 `/chat`、`/task` 和新消息。插件不会自动移动或删除数据。
 
 ## 开发部署与安装验收

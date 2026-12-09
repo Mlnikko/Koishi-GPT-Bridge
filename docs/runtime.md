@@ -37,7 +37,7 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 ```
 
 过程通知默认关闭。开启后，接收确认与生成并行。最终回复或失败提示会等接收确认结束或超时后再发送。
-主桥通过 `src/adapters/koishi/register-commands.cjs` 将根命令原生注册到 Koishi Commander，其他 Koishi 插件通过标准指令注册的命令（含斜杠、空前缀及自定义前缀，如 `/danbooru`、`danbooru`、`/lm`、`/coser` 等）由 Koishi 指令管线直接路由，不会误报未知命令或被转发为聊天内容。其余授权普通内容通过 Koishi `next(fallback)` 转发。
+主桥通过 `src/adapters/koishi/register-commands.cjs` 将根命令原生注册到 Koishi Commander，其他 Koishi 插件通过标准指令注册的命令（含斜杠、空前缀及自定义前缀，如 `/danbooru`、`danbooru`、`/anime`、`/lm` 等）由 Koishi 指令管线直接路由，不会误报未知命令或被转发为聊天内容。其余授权普通内容通过 Koishi `next(fallback)` 转发。
 命令目录 `core/command-catalog.cjs` 共用路由、权限与帮助；未注册的未知斜杠命令返回帮助，图片和引用中的非外部命令仍按内容处理。
 
 ## 状态落盘
@@ -47,7 +47,6 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 | `conversations.json` | v2 话题归属、名称、选择、mode、各上下文设置与远端编号 |
 | `preferences.json` | 用户在各聊天中的通知偏好 |
 | `skills/<name>/SKILL.md` | 默认技能正文；外部 `skillsDir` 只读 |
-| `gallery-outbox/<目标摘要>/` | 独立 `group-gallery` 插件的待上传原图，按发布地址与 QQ 群隔离 |
 | `jobs/<id>/job.json` | v2 任务输入、mode/provider、技能快照、状态与发送游标 |
 | `jobs/<id>/summary.json` | 可重建的摘要索引，不含消息、回复或技能正文 |
 | `jobs/<id>/input-*`、`result-*` | 本次参考图与回复媒体，扩展名由 MIME 确定 |
@@ -58,7 +57,7 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 | `jobs/<id>/timing.json` | 最近等待原因与时间采样，覆盖更新而非追加轮询日志 |
 | `web-bridge-token`、`web-bridge-port` | 随机配对令牌与实际监听端口 |
 
-群画廊插件可在各自的 `dataDir` 保存运行状态，默认沿用实例的 `data/chatgpt-bridge`。独立运行的 `koishi-plugin-coser`（`/coser`）默认使用实例的 `data/coser`，`koishi-plugin-lmstudio`（`/lm`）默认使用实例的 `data/lmstudio-plugin`。
+独立运行的 `koishi-plugin-lmstudio`（`/lm`）默认使用实例的 `data/lmstudio-plugin`。
 
 `koishi-plugin-qq-button-menu` 在自己的 `dataDir/panel.json` 保存控制台覆盖配置。默认沿用实例中的 `data/qq-panel/panel.json`。覆盖配置通过 `baseConfigHash` 与该插件在 `koishi.yml` 中的基础布局关联。
 
@@ -164,7 +163,6 @@ QQ 已收到而游标未落盘时，手动重发可能重复最后一段，无�
 技术失败保存 `failure.json` 并归类反馈，公开错误隐藏常见凭据、服务地址和本机路径。模型的内容拒绝作为正常答案回传。
 默认无限保留任务；配置 `retentionDays` 后清理终态，保护运行、等待发送和回传中的任务。取消不保证远端立即停止或返还额度。
 
-### Coser 与画廊的恢复
+### 外部带文案生图的恢复
 
-- **Coser 盲盒回复**由主桥接先发送原生图片，再发送角色出处。发送游标分别记录两段回执。旧版单条 Markdown 图文在显式重发时转换为两条消息，复用原图和说明。审核或回执丢失时，可在原聊天显式取回。
-- **群画廊**启动时读取插件配置，发布地址、群号和密钥同时留空时读取 `gallery-upload.json`。订阅 `chatgpt-bridge/generated-images` 后，指定 QQ 群的新 ChatGPT 结果图进入上传队列，包含 Coser 盲盒。画廊回 HTTP 201 且返回有效的同源图片地址后删除待传文件。上传失败保留原图并退避重试。重启时可在桥接离线的情况下续传，停用期间生成的图片不会补入队列。画廊上传与 QQ 消息送达分别确认。
+外部插件通过 `ctx.chatgptBridge.images.submit` 提交的带文案生图回复，由主桥接先发送原生图片，再发送附带说明文案，发送游标分别记录两段回执。旧版单条 Markdown 图文在显式重发时转换为两条消息，复用原图和说明。审核或回执丢失时，可在原聊天用 `/task retry` 显式取回。

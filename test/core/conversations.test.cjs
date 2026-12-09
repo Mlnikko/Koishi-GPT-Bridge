@@ -231,7 +231,7 @@ test('unsupported modes fail closed without touching disk, and new topics inheri
     current: { '["alice","qq:a"]': 'legacy01' },
   });
   fs.writeFileSync(file, unsupported);
-  assert.throws(() => new Conversations(file), /未知的会话模式/);
+  assert.throws(() => new Conversations(file), /conversations\.json.*未知的会话模式.*local/);
   assert.equal(fs.readFileSync(file, 'utf8'), unsupported);
 
   const web = { id: 'web00001', owner: 'alice', chat: 'qq:a', name: '网页话题', createdAt: 1,

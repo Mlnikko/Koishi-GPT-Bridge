@@ -22,11 +22,14 @@ test('subcommands route before roots, normalize path whitespace and preserve the
   const { dispatch } = fixture();
   for (const [text, action, value] of [
     [' /CHAT\tNEW\t工作  话题 ', '/chat new', '工作  话题'],
+    ['/chat.new 独立话题', '/chat new', '独立话题'],
+    ['/chat.new', '/chat new', undefined],
     ['/chat use abc123', '/chat', 'abc123'], ['/chat abc123', '/chat', 'abc123'],
     ['/chat rename 名称 with 空格', '/chat rename', '名称 with 空格'],
     ['/chat close abc123', '/chat close', 'abc123'],
     ['/task', '/task', undefined],
-    ['/task stop abc123', '/task stop', 'abc123'], ['/task retry', '/task retry', undefined],
+    ['/task stop abc123', '/task stop', 'abc123'], ['/task.stop abc123', '/task stop', 'abc123'],
+    ['/task retry', '/task retry', undefined], ['/task.retry abc123', '/task retry', 'abc123'],
     ['/notify off', '/notify', 'off'],
     ['/ADMIN\tPROVIDER gemini', '/admin provider', 'gemini'],
     ['/admin webmodel 4 Hydrogen', '/admin webmodel', '4 Hydrogen'],

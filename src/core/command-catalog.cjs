@@ -1,7 +1,7 @@
 'use strict';
 
 // Single source of truth for Bridge's command catalog, roles, shared-group
-// mutation guards, help layout, and native Koishi root command registrations.
+// mutation guards, help layout, and native Koishi command registrations.
 const ROOT_COMMANDS = Object.freeze([
   Object.freeze({ name: 'bridge.help', definition: 'bridge.help [topic:text]', aliases: Object.freeze(['/bridge.help', '/bhelp']), description: '查看 Koishi AI Chat Bridge 帮助', canonical: '/help' }),
   Object.freeze({ name: 'chat', definition: 'chat [rest:text]', aliases: Object.freeze(['/chat']), description: '查看、新建、切换、重命名或关闭网页话题', canonical: '/chat' }),
@@ -12,6 +12,16 @@ const ROOT_COMMANDS = Object.freeze([
   Object.freeze({ name: 'admin', definition: 'admin [rest:text]', aliases: Object.freeze(['/admin']), description: '管理网页后台、网页模型与推理程度', canonical: '/admin' }),
 ]);
 
+// Space-free dot aliases for high-frequency subcommands (compatible with QQ
+// Bot Dashboard menu/command validation which disallows spaces).
+const SUBCOMMAND_SHORTCUTS = Object.freeze([
+  Object.freeze({ name: 'chat.new', definition: 'chat.new [name:text]', aliases: Object.freeze(['/chat.new']), description: '开启新的网页话题', canonical: '/chat new' }),
+  Object.freeze({ name: 'task.retry', definition: 'task.retry [id:string]', aliases: Object.freeze(['/task.retry']), description: '重发已取回的回复或图片', canonical: '/task retry' }),
+  Object.freeze({ name: 'task.stop', definition: 'task.stop [id:string]', aliases: Object.freeze(['/task.stop']), description: '停止当前或指定任务', canonical: '/task stop' }),
+]);
+
+const KOISHI_COMMANDS = Object.freeze([...ROOT_COMMANDS, ...SUBCOMMAND_SHORTCUTS]);
+
 const COMMAND_CATALOG = Object.freeze({
   '/help': Object.freeze({ path: '/help', section: 'chat', role: 'user', helpDefinition: '/bridge.help [分类]' }),
   '/chat': Object.freeze({
@@ -20,13 +30,22 @@ const COMMAND_CATALOG = Object.freeze({
       Object.freeze({ path: '/chat use', required: true, description: '切换到指定话题', summary: 'use 编号切换' }),
     ]),
   }),
-  '/chat new': Object.freeze({ path: '/chat new', section: 'chat', role: 'user', groupMutation: true, summary: 'new 新建' }),
+  '/chat new': Object.freeze({
+    path: '/chat new', section: 'chat', role: 'user', groupMutation: true, summary: 'new 新建',
+    routes: Object.freeze([Object.freeze({ path: '/chat.new', hidden: true })]),
+  }),
   '/chat rename': Object.freeze({ path: '/chat rename', section: 'chat', role: 'user', groupMutation: true, summary: 'rename 改名' }),
   '/chat close': Object.freeze({ path: '/chat close', section: 'chat', role: 'user', groupMutation: true, summary: 'close 关闭' }),
   '/mode': Object.freeze({ path: '/mode', section: 'chat', role: 'user' }),
   '/task': Object.freeze({ path: '/task', section: 'task', role: 'user' }),
-  '/task stop': Object.freeze({ path: '/task stop', section: 'task', role: 'user', groupMutation: true, summary: 'stop 停止' }),
-  '/task retry': Object.freeze({ path: '/task retry', section: 'task', role: 'user', summary: 'retry 取回回复' }),
+  '/task stop': Object.freeze({
+    path: '/task stop', section: 'task', role: 'user', groupMutation: true, summary: 'stop 停止',
+    routes: Object.freeze([Object.freeze({ path: '/task.stop', hidden: true })]),
+  }),
+  '/task retry': Object.freeze({
+    path: '/task retry', section: 'task', role: 'user', summary: 'retry 取回回复',
+    routes: Object.freeze([Object.freeze({ path: '/task.retry', hidden: true })]),
+  }),
   '/skill': Object.freeze({ path: '/skill', section: 'resource', role: 'user' }),
   '/notify': Object.freeze({ path: '/notify', section: 'preference', role: 'user' }),
   '/admin': Object.freeze({ path: '/admin', section: 'admin', role: 'admin' }),
@@ -60,6 +79,8 @@ const DAILY_COMMANDS = Object.freeze({
 
 module.exports = {
   ROOT_COMMANDS,
+  SUBCOMMAND_SHORTCUTS,
+  KOISHI_COMMANDS,
   COMMAND_CATALOG,
   COMMAND_ROLES,
   GROUP_MUTATIONS,

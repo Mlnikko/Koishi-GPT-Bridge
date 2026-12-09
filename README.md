@@ -23,17 +23,17 @@ Koishi 和所用浏览器需保持运行，手动连接时同一实例只启用�
 更新插件并重启实例后，重新获取 ZIP、覆盖原扩展文件夹并重新加载。保留原数据目录即可沿用网页会话与配对。
 无控制台安装、旧版源码部署迁移见[安装说明](docs/installation.md)。
 
-## 可选插件
+## 可选配套插件
+
+以下配套插件均已发布至 Koishi 插件市场与 npm，可按需直接安装：
 
 | Koishi 配置键 | 单独启用 | 搭配主桥 |
 | --- | --- | --- |
-| `group-gallery`（本仓库子包 `koishi-plugin-group-gallery`） | 连接现有画廊服务，续传本机积压的图片 | 收到指定 QQ 群的 ChatGPT 生成图后自动入队上传 |
-| `lmstudio`（独立插件 `koishi-plugin-lmstudio`） | 使用 `/lm` 与本机模型对话、问图或加载桌面预设 | 与主桥通过标准 Koishi 命令共存 |
-| `qq-button-menu`（独立插件 `koishi-plugin-qq-button-menu`） | 在 QQ 消息中展示可点击的 Koishi 指令按钮 | `/bridge.help` 可发送带主桥帮助分类的按钮菜单 |
-| `coser`（独立插件 `koishi-plugin-coser`） | 查看作品池与抽取 Cosplay 摄影提示词 | 通过 `ctx.chatgptBridge` 提交写实 Cosplay 生图，也可把 `/coser` 加入按钮菜单 |
-| `danbooru`（独立插件 `koishi-plugin-danbooru`） | 跨平台随机抽图、图库浏览与日榜推送 | 可把 `/anime` 等指令加入按钮菜单 |
+| `lmstudio`（[`koishi-plugin-lmstudio`](https://www.npmjs.com/package/koishi-plugin-lmstudio)） | 使用 `/lm` 与本机模型对话、问图或加载桌面预设 | 与主桥通过标准 Koishi 命令共存 |
+| `qq-button-menu`（[`koishi-plugin-qq-button-menu`](https://www.npmjs.com/package/koishi-plugin-qq-button-menu)） | 在 QQ 消息中展示可点击的 Koishi 指令按钮 | `/bridge.help` 可发送带主桥帮助分类的按钮菜单 |
+| `danbooru`（[`koishi-plugin-danbooru`](https://www.npmjs.com/package/koishi-plugin-danbooru)） | 跨平台随机抽图、图库浏览与日榜推送 | 可把 `/anime` 等指令加入按钮菜单 |
 
-本仓库运行 `npm run pack:plugins` 可生成 `group-gallery` 安装包。已有群画廊数据的实例可沿用原数据目录。[安装与迁移步骤](docs/installation.md#安装群画廊与独立扩展插件)
+以上配套插件均可在 Koishi 插件市场或 npm 直接安装，详细说明见[安装配套插件](docs/installation.md#安装配套插件)。
 
 ## 开始使用
 
@@ -57,14 +57,14 @@ Koishi 和所用浏览器需保持运行，手动连接时同一实例只启用�
 | 常用命令 | 作用 |
 | --- | --- |
 | `/bridge.help`、`/bridge.help all` | 当前模式帮助、当前账号可用的全部入口 |
-| `/chat`、`/chat new [名称]`、`/chat use 编号` | 查看、新建、切换话题 |
-| `/task [编号]`、`/task stop [编号]` | 查询、停止任务 |
-| `/task retry [编号]` | 取回已保存结果，不重新生成 |
+| `/chat`、`/chat new [名称]`（`/chat.new`）、`/chat use 编号` | 查看、新建、切换话题 |
+| `/task [编号]`、`/task stop [编号]`（`/task.stop`） | 查询、停止任务 |
+| `/task retry [编号]`（`/task.retry`） | 取回已保存结果，不重新生成 |
 | `/skill` | 工作模式的网页技能 |
 | `/notify [on或off]` | 过程通知默认关闭，`/notify on` 开启简短提醒 |
 | `/admin` | 管理账号的网页后台、具体模型与推理设置 |
 
-完整参数见[命令速查](docs/commands.md)。命令默认分级，后台设置和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。启用 `qq-button-menu` 后，可在控制台「QQ 消息按钮菜单」中选择帮助分类，并添加 `/anime`、`/coser`、`/lm.models` 等已安装的 Koishi 指令。见[菜单安装与配置](docs/installation.md#qq-消息按钮菜单)。
+完整参数见[命令速查](docs/commands.md)。命令默认分级，后台设置和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。启用 `qq-button-menu` 后，可在控制台「QQ 消息按钮菜单」中选择帮助分类，并添加 `/chat.new`、`/anime`、`/lm.models` 等已安装的 Koishi 指令。见[菜单安装与配置](docs/installation.md#qq-消息按钮菜单)。
 
 ## 配置与数据
 
@@ -72,7 +72,7 @@ Koishi 和所用浏览器需保持运行，手动连接时同一实例只启用�
 - `groupChat`：默认关闭，开启后群成员可 @ 调用；`groupChatShared` 默认 `false`，开启后同群共享话题与设置。
 - `defaultWebProvider`：新话题默认网页后台，默认 `chatgpt`，可选 `gemini`、`deepseek`；已有话题由管理员用 `/admin provider` 切换。
 - `dataDir`：默认 `<实例>/data/chatgpt-bridge`；`webBridgePort` 默认 `5141`，向导自动配对实际端口。
-- 群画廊、按钮菜单与本机 LM Studio 分别在各自独立插件中配置。
+- 按钮菜单、本机 LM Studio 与 Danbooru 分别在各自独立插件中配置。
 
 普通输入默认最多 1500 字、2 张图片、每图 10 MB。消息按所选后台提交，会话、任务及图片保存在部署电脑的数据目录。
 更多配置见 [koishi.example.yml](koishi.example.yml)。

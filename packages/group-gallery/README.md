@@ -1,6 +1,6 @@
 # QQ 群画廊
 
-独立的 Koishi 4 插件。它订阅 `chatgpt-bridge/generated-images` 事件，将指定 QQ 群的 ChatGPT 结果图上传到现有画廊服务。普通群任务和外部生图插件（如 Coser 盲盒）的新图都会进入上传队列。每次上传只发送生成的图片文件及发布所需的认证和群标识。
+独立的 Koishi 4 插件。它订阅 `chatgpt-bridge/generated-images` 事件，将指定 QQ 群的 ChatGPT 结果图上传到现有画廊服务。普通群任务和显式开启画廊发布的外部生图插件的新图都会进入上传队列。每次上传只发送生成的图片文件及发布所需的认证和群标识。
 
 在 Koishi 插件配置中启用 `group-gallery`，填写 `url`（HTTPS，路径为 `/api/koishi/publish`）、`groupId`（QQ 群的字符串 channelId）和 `key`（画廊密钥）。新图片由同一 Koishi 实例中已启用的 chatgpt-bridge 提供。只启用群画廊时，它也会继续处理此前的待传图片。
 

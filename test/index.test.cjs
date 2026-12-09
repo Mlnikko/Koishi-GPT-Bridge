@@ -970,7 +970,7 @@ test('daily help lists only common commands and stays local and authorized', asy
   assert.deepEqual(help.match(/^\/[a-z.]+/gm), ['/bridge.help', '/chat', '/mode', '/task']);
   assert.ok(help.length < 600, 'daily help should fit in one short message');
   const registered = app.stages.filter(s => s.kind === 'command').map(s => s.name);
-  assert.deepEqual(registered, ['bridge.help', 'chat', 'mode', 'task', 'skill', 'notify', 'admin']);
+  assert.deepEqual(registered, ['bridge.help', 'chat', 'mode', 'task', 'skill', 'notify', 'admin', 'chat.new', 'task.retry', 'task.stop']);
   assert.equal(await dispatch(app, session(), '/help'), help);
   assert.equal(await slash(app, '/help', { userId: 'bob' }), undefined);
   assert.equal(await slash(app, '/help', { isDirect: false }), undefined);
@@ -1909,6 +1909,9 @@ test('chatgptBridge.web.run enriches image segments with resolved asset paths an
   assert.equal(fs.existsSync(segments[0].file), true);
 
   // Sub-services are frozen and route sendImage through Platforms rather than hardcoding QQ.
+  const { Context } = require('koishi');
+  assert.equal(Reflect.getOwnPropertyDescriptor(app.ctx.chatgptBridge, Context.current)?.value, app.ctx);
+  assert.equal(Object.keys(app.ctx.chatgptBridge).includes(Context.current), false);
   assert.equal(typeof app.ctx.chatgptBridge.images.submit, 'function');
   assert.equal(typeof app.ctx.chatgptBridge.tasks.retry, 'function');
   assert.throws(() => app.ctx.chatgptBridge.images.send({ platform: 'telegram', userId: 'alice' }, visionPng(), 'image/png'), /未安装机器人平台/);

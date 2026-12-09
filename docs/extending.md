@@ -6,7 +6,7 @@
 
 外部 Koishi 插件可通过 `exports.inject = { optional: ['chatgptBridge'] }` 声明可选依赖，按需复用主桥能力（完整类型声明见 `index.d.ts`）：
 
-- **提交生图并自动图文回传**：`images.findJob(key)` / `findImageJob(key)` 与 `images.submit(session, { key, prompt, caption, publishToGallery, provider })` / `submitImage(...)`（支持声明了 `imageGeneration` 能力的网页供应商）。
+- **提交生图并自动图文回传**：`images.findJob(key)` / `findImageJob(key)` 与 `images.submit(session, { key, prompt, caption, provider })` / `submitImage(...)`（支持声明了 `imageGeneration` 能力的网页供应商）。
 - **直发单张命令图片**：`images.send(session, bytes, mime)` / `sendCommandImage(...)`，通过 `Platforms` 抽象路由到当前平台适配器发送。
 - **直接调度网页任务**：`ctx.chatgptBridge.web.health()`、`hasPendingWork()`、`run(job, options)`（供外部插件直接共用 `WebBridge` 与浏览器自动启动；返回的图片片段自动携带绝对路径 `file` 与 `kind: 'generated' | 'webReference'`）。
 - **查询任务与帮助元数据**：`tasks.current(session, id)` / `currentJob(...)`、`tasks.retry(session, id)` / `retry(...)` 与 `ctx.chatgptBridge.help`（`sections` / `describe` / `status`）。
@@ -17,9 +17,8 @@
 | --- | --- | --- |
 | 加命令、别名或帮助分类 | `src/core/command-catalog.cjs` 为命令路由、权限角色、帮助分类与 Koishi 根命令的单一真相；处理函数在 `src/commands/` 按功能分组，权限校验在 `src/core/command-permissions.cjs`，Koishi 注册在 `src/adapters/koishi/register-commands.cjs`。 | `test/commands/registry.test.cjs`、`test/core/command-permissions.test.cjs`、`test/app/external-commands.test.cjs`、`test/index.test.cjs` |
 | 改配置默认值或通知 | `src/core/config-schema.cjs` 定义 Koishi 表单，`src/core/config.cjs` 规范化运行时值。个人通知覆盖值由 `src/core/preferences.cjs` 保存，发送时机在 `src/app/bot.cjs`。 | `test/core/config.test.cjs`、`test/publishing.test.cjs`、`test/index.test.cjs` |
-| 改 QQ 消息按钮菜单或控制台配置页 | 独立项目 `Koishi-QQ-Button-Menu` 的 `lib/` 负责命令发现、按钮排布与回调，`client/index.js` 提供配置页。主桥在 `src/index.cjs` 通过 `ctx.qqButtonMenu` 注册帮助分类。 | 菜单插件的 `test/qq-button-menu.test.cjs`、`test/client.test.cjs`，主桥的 `test/index.test.cjs` |
+| 改 QQ 消息按钮菜单或控制台配置页 | 独立插件 `koishi-plugin-qq-button-menu`（仓库 `Koishi-QQ-Button-Menu`）的 `lib/` 负责命令发现、按钮排布与回调，`client/index.js` 提供配置页。主桥在 `src/index.cjs` 通过 `ctx.qqButtonMenu` 注册帮助分类。 | 菜单插件的 `test/qq-button-menu.test.cjs`、`test/client.test.cjs`，主桥的 `test/index.test.cjs` |
 | 改任务恢复、结果拆分或重发 | `src/core/queue.cjs` 与 `src/core/job-store.cjs` 负责任务恢复，`src/lib/reply.cjs` 拆分结果，`src/app/delivery.cjs` 记录各段发送进度。 | `test/core/queue.test.cjs`、`test/core/job-store.test.cjs`、`test/lib/reply.test.cjs`、`test/app/delivery.test.cjs` |
-| 改群画廊上传 | `src/app/generated-images.cjs` 发布结果事件。`packages/group-gallery/index.cjs` 订阅并管理生命周期，`packages/group-gallery/gallery-upload.cjs` 筛选群、持久化待传图片并重试。 | `packages/group-gallery/test/gallery-upload.test.cjs`、`test/app/generated-images.test.cjs`、`test/feature-plugins-koishi.test.cjs` |
 | 改消息元素或图片文件解析 | `src/adapters/koishi/message.cjs` 负责文本、图片、QQ 群图片文件及引用解析，`src/lib/image.cjs` 负责 SSRF 校验与下载。 | `test/adapters/message.test.cjs`、`test/lib/image.test.cjs`、`test/index.test.cjs` |
 
 改命令参数时，把普通用户、管理员和共享群会话放在同一组例子里，核对实际执行权限与 `/bridge.help` 显示一致。同步更新[命令速查](commands.md)和[权限表](command-permissions.md)。
@@ -47,7 +46,7 @@ ChatGPT、Gemini 和 DeepSeek 复用服务端网页适配器，各自维护站�
 2. `owner(session)` 提供持久化用户身份。保留已有 QQ 的用户键，为新平台标明平台及必要的机器人账号。`src/app/session-scope.cjs` 决定会话范围。用相同用户号、群号在两个平台上验证话题、任务重发和个人资源的隔离。
 3. `read(session)` 输出有序文字和图片来源，可复用 `src/adapters/koishi/message.cjs`。`generationDeadline(session)` 返回绝对截止毫秒数，无平台期限时返回 `Infinity`。`isFresh`、`assertFresh`、`expiredMessage` 与 `label` 一起定义何时还能提交或发送，以及用户看到的提示。
 4. `render(item, job, session)` 创建平台消息，`send(session, content, timeoutMs)` 在确认成功后返回。测文本长度、媒体限制、超时和部分发送后重发；应用层会在每次确认后推进游标。
-5. 检查平台专属入口。按钮菜单与空白 @ 由独立的 `koishi-plugin-qq-button-menu` 负责，群画廊限定 QQ 群，Coser 盲盒按消息或交互编号及其归属去重。扩展第二个平台时，在相应可选插件中定义支持范围，并测试同号用户的命令可见性、消息去重和卡片归属。
+5. 检查平台专属入口。按钮菜单与空白 @ 由独立的 `koishi-plugin-qq-button-menu` 负责，外部生图插件按提交的查重键（如消息或交互编号及其归属）去重。扩展第二个平台时，在相应可选插件中定义支持范围，并测试同号用户的命令可见性、消息去重和卡片归属。
 
 ## 必须保持的行为
 
@@ -66,10 +65,9 @@ npm ci --ignore-scripts
 npm run check
 npm test
 npm run check:package
-npm run pack:plugins
 ```
 
-`npm run check` 校验语法、版本、入口和扩展脚本导入。`npm test` 包含分层依赖、行为和跨模块集成。`npm run check:package` 实际打包主桥并在隔离的 Koishi 实例安装，验证控制台与配对扩展；`npm run pack:plugins` 验证 `group-gallery` 的独立打包与启停。标准验证使用本地回环服务，真实账号的收发另行验收。
+`npm run check` 校验语法、版本、入口和扩展脚本导入。`npm test` 包含分层依赖、行为和跨模块集成。`npm run check:package` 实际打包主桥并在隔离的 Koishi 实例安装，验证控制台与配对扩展。标准验证使用本地回环服务，真实账号的收发另行验收。
 
 ### 性能与真实链路
 

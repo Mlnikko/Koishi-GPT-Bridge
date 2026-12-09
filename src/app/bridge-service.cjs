@@ -18,7 +18,7 @@ function enrichWebSegments(dir, segments) {
   });
 }
 
-function createBridgeService({ config, bot, commands, platforms, providers, web, browser }) {
+function createBridgeService({ config, bot, commands, platforms, providers, web, browser, ownerCtx, contextKey = 'ctx' }) {
   const sendImage = (session, bytes, mime) => {
     const platform = platforms.forSession(session);
     if (typeof platform.sendImage !== 'function') {
@@ -83,7 +83,7 @@ function createBridgeService({ config, bot, commands, platforms, providers, web,
     retry: bot.retry,
   });
 
-  return Object.freeze({
+  const service = {
     dataDir: config.dataDir,
     findImageJob: imagesService.findJob,
     submitImage: imagesService.submit,
@@ -94,7 +94,13 @@ function createBridgeService({ config, bot, commands, platforms, providers, web,
     help: helpService,
     images: imagesService,
     tasks: tasksService,
-  });
+  };
+  if (ownerCtx) {
+    // Koishi Console's ServiceProvider reads the own Context.current property
+    // to associate a service with its providing plugin fork.
+    Object.defineProperty(service, contextKey, { value: ownerCtx, enumerable: false });
+  }
+  return Object.freeze(service);
 }
 
 module.exports = { createBridgeService, enrichWebSegments };

@@ -1,5 +1,6 @@
 'use strict';
 const path = require('node:path');
+const { Context } = require('koishi');
 const { normalizeConfig } = require('./core/config.cjs');
 const { Config } = require('./core/config-schema.cjs');
 const { resolveDataDir } = require('./core/data-paths.cjs');
@@ -84,7 +85,10 @@ exports.apply = (ctx, rawConfig) => {
     if (typeof disposeProvider === 'function') scope.on?.('dispose', disposeProvider);
   });
 
-  ctx.set('chatgptBridge', createBridgeService({ config, bot, commands, platforms, providers, web, browser }));
+  ctx.set('chatgptBridge', createBridgeService({
+    config, bot, commands, platforms, providers, web, browser,
+    ownerCtx: ctx, contextKey: Context.current,
+  }));
 
   const authorized = accessFilter(platforms);
   const scope = ctx.intersect(authorized);

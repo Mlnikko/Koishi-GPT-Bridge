@@ -1,11 +1,22 @@
 'use strict';
 const { toSegments } = require('./message.cjs');
 const { submissionText } = require('../../core/message.cjs');
-const { ROOT_COMMANDS } = require('../../core/command-catalog.cjs');
+const { ROOT_COMMANDS, KOISHI_COMMANDS } = require('../../core/command-catalog.cjs');
+
+const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function prefixPattern(spec) {
+  const candidates = [...new Set([spec.canonical, ...(spec.aliases || []), spec.name]
+    .map(item => String(item || '').replace(/^\//, '').trim())
+    .filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  const body = candidates.map(item => item.split(/\s+/).map(escapeRegex).join('\\s+')).join('|');
+  return new RegExp(`^\\/?(?:${body})(?=\\s|$)`, 'i');
+}
 
 function normalizeToCanonical(raw, spec) {
   const trimmed = String(raw || '').trim();
-  const rest = trimmed.replace(/^\/?[a-z0-9._-]+/i, '').trim();
+  const rest = trimmed.replace(prefixPattern(spec), '').trim();
   return rest ? `${spec.canonical} ${rest}` : spec.canonical;
 }
 
@@ -16,7 +27,7 @@ function normalizeToCanonical(raw, spec) {
  * even when Koishi enables an empty prefix `""`.
  */
 function registerKoishiCommands(scope, commands) {
-  for (const spec of ROOT_COMMANDS) {
+  for (const spec of KOISHI_COMMANDS) {
     const cmd = scope.command(spec.definition, spec.description, { checkUnknown: false, checkArgCount: false });
     if (typeof cmd.alias === 'function') cmd.alias(...spec.aliases);
     cmd.action(async (argv, ...positional) => {
@@ -37,4 +48,4 @@ function registerKoishiCommands(scope, commands) {
   }
 }
 
-module.exports = { registerKoishiCommands, ROOT_COMMANDS };
+module.exports = { registerKoishiCommands, ROOT_COMMANDS, KOISHI_COMMANDS };

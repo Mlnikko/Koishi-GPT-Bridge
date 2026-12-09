@@ -1,6 +1,6 @@
 # 项目架构
 
-主桥由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。群画廊（`packages/group-gallery`）消费生成图片事件。QQ 消息按钮菜单由独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过 Koishi 服务向菜单注册帮助分类。Coser 盲盒（`koishi-plugin-coser`）、Danbooru 插画（`koishi-plugin-danbooru`）与本机 LM Studio（`koishi-plugin-lmstudio`）通过标准 Koishi 命令与服务机制协同。按改动查找源码和测试见[扩展开发](extending.md)。
+主桥由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。QQ 消息按钮菜单由独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过 Koishi 服务向菜单注册帮助分类。Danbooru 插画（`koishi-plugin-danbooru`）与本机 LM Studio（`koishi-plugin-lmstudio`）等独立插件通过标准 Koishi 命令与服务机制协同。按改动查找源码和测试见[扩展开发](extending.md)。
 
 ## 运行关系
 
@@ -10,7 +10,7 @@ flowchart TD
   QQ -->|只 @ 机器人或点按钮| M["独立 QQ 消息按钮菜单"]
   A -->|无参帮助委托| M
   A -->|生成请求| Q["JobQueue：任务落盘与串行执行"]
-  M -->|菜单按钮触发外部命令| EXT["独立 Koishi 插件（Danbooru / Coser / LM Studio 等）"]
+  M -->|菜单按钮触发外部命令| EXT["独立 Koishi 插件（Danbooru / LM Studio 等）"]
   EXT -->|可选 chatgptBridge.submitImage| Q
   EXT -->|可选 chatgptBridge.web.run| W
   Q --> R["执行器与供应商注册表"]
@@ -18,12 +18,9 @@ flowchart TD
   W <--> B["浏览器扩展：ChatGPT / Gemini / DeepSeek"]
   Q -->|结果就绪| F["bot.cjs 完成回调"]
   F --> D["Delivery：按聊天发送到 QQ"]
-  F -->|chatgpt-bridge/generated-images| G["群画廊插件：匹配指定群 → 上传队列 → 画廊"]
 ```
 
 QQ 的 `JobQueue` 串行生成。结果落盘后先释放生成位置，再由完成回调安排发送，因此一条慢速 QQ 图片回复可以与下一条任务的生成同时进行。
-
-- **群画廊**由 `koishi-plugin-group-gallery` 启用。普通任务或外部生图插件的网页结果就绪时，通过 `chatgpt-bridge/generated-images` 发布带原 Koishi 会话的事件，载荷包含 `jobId`、`provider`、`platform`、`isDirect`、`channelId`、`conversation` 和结果图片绝对路径列表 `files`。画廊插件筛选目标 QQ 群的 ChatGPT 结果，独立排队、上传和重试。
 
 | 概念 | 当前取值 | 职责 |
 | --- | --- | --- |
@@ -49,8 +46,6 @@ src/
     koishi/                    Koishi 元素/引用解析与原生命令注册
     transports/                网页桥接 HTTP（web-bridge）、协议与错误归类（web-protocol）、产物落盘（web-artifacts）
   lib/                         回复工具、媒体、原子文件、系统保存窗口、扩展打包
-packages/
-  group-gallery/               独立群画廊插件、上传队列与测试
 browser-extension/
   background.js                配置、定时轮询、供应商分发
   providers.js                 明确注册已安装的网页工作流与能力声明
@@ -97,7 +92,6 @@ test/                          契约、行为回归、跨模块集成
 | `app/image-jobs.cjs` | 外部带文案生图任务的提交编排与双段图文 `Delivery` 策略 |
 | `adapters/providers/web.cjs` | 根据注册信息创建网页适配器，隔离各站点会话。确认原会话已失效且任务尚未提交时，可在新会话尝试一次 |
 | `adapters/platforms/qq.cjs` | 原有白名单/@门槛、270 秒提交窗口、298 秒发送窗口和 QQ 确认规则 |
-| `packages/group-gallery/` | 独立群画廊插件：监听 `chatgpt-bridge/generated-images`，持久化待传图片并退避重试 |
 
 供应商的 `run()` 收到 `signal`、`remaining()`、`onProgress()`、`onThread()` 和当前话题，返回有序的文字、代码或图片片段。媒体保留本地资产引用，平台负责转成 QQ 消息。`core/job-store.cjs` 保存任务，`app/delivery.cjs` 在平台确认每一段后推进发送游标。收据和重发规则见[运行机制](runtime.md)。
 
@@ -116,7 +110,6 @@ test/                          契约、行为回归、跨模块集成
 | 外部命令回调 | 菜单插件的 `lib/qq.cjs` 对 `INTERACTION_CREATE` 重投去重，并通过 `<passive eventId seq>` 包装 QQ 被动回复。 |
 | 桥接生图与网页服务 | 外部插件通过可选服务 `ctx.chatgptBridge` 接入：`images`（`findJob` / `submit` / `send`）、`tasks`（`current` / `retry`）、`web`（`health` / `hasPendingWork` / `run`，图片片段自动携带解析后的 `file` 路径与 `kind`）和 `help`（`sections` / `describe` / `status`），并保留原有顶层兼容别名，类型定义见 `index.d.ts`。 |
 | 选图与恢复 | `core/job-policy.cjs` 通过可注入策略钩子在带文案生图任务完成或重启恢复时取第一张图，`JobQueue` 的通用 `byLookupKey` 索引保证 `findImageJob(key)` 为 O(1) 查询。纯文字结果按生图失败处理。 |
-| 群画廊解耦 | 外部生图插件在调用 `submitImage()` 时可显式传入 `publishToGallery: true`（如独立插件 `koishi-plugin-coser`），主桥不再硬编码特定插件前缀或文案规则。 |
 | 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送原生图片，再发送图文出处。两段分别记录回执，`/task retry` 从未确认的片段继续发。 |
 
 ## 兼容边界

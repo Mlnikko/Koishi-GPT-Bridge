@@ -13,11 +13,12 @@ plugins:
   #   bannerUrl: https://example.com/banner.png
   #   enabledSections: [chat, task, resource, preference, admin]
   #   buttons:
+  #     - command: /chat.new
+  #       label: 开启新话题
+  #       mode: auto
   #     - command: /anime
   #       label: 二次元抽图
   #       mode: auto
-  #     - command: /coser
-  #       label: Coser 盲盒
   # 使用本机模型时，独立安装并配置 koishi-plugin-lmstudio，然后发送 /lm 消息。
   # lmstudio:
   #   baseUrl: http://127.0.0.1:1234/v1
@@ -124,15 +125,3 @@ plugins:
     # 设为大于 0 时，已结束（完成/失败/取消/中断）的任务超过该天数会在启动时
     # 及之后每 6 小时整体删除，回收参考图与结果图占用；排队中和运行中的永不删除。
     # retentionDays: 30
-
-  # 可选插件，分别安装并按需取消注释。以下配置键与 chatgpt-bridge 同级。
-  # group-gallery:
-  #   dataDir: data/chatgpt-bridge  # 已有 gallery-upload.json 和 gallery-outbox/ 的父目录
-  #   # 新安装可在插件表单填写 url、groupId、key，已有文件可直接复用。
-  # coser:                          # 独立插件 koishi-plugin-coser，可在 qq-button-menu 的 buttons 中添加 /coser
-  #   dataDir: data/coser
-  #   works:
-  #     - work: 间谍过家家
-  #     - work: 航海王
-  #       characters: 娜美、妮可·罗宾
-  #     - work: 原神

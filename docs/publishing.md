@@ -1,6 +1,6 @@
 # 发行包准备与发布
 
-本项目使用 npm workspaces 管理两个可分别安装的 Koishi 插件（主桥 `chatgpt-bridge` 与 `group-gallery`）。主桥入口为 `src/index.cjs`，当前版本为 0.8.0，插件市场标记为「开发中」。已拆出的 `koishi-plugin-lmstudio`、`Koishi-Danbooru`、`Koishi-QQ-Button-Menu` 与本地独立插件 `Koishi-Coser` 分别在各自独立目录/仓库维护。
+主桥入口为 `src/index.cjs`，当前版本为 0.8.0，插件市场标记为「开发中」。已拆出的线上独立插件 `koishi-plugin-lmstudio`、`koishi-plugin-danbooru` 与 `koishi-plugin-qq-button-menu` 分别在各自独立仓库维护与发布。
 遵循 [Koishi 发布规范](https://koishi.chat/zh-CN/guide/develop/publish) 和
 [npm 包文件规范](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#files)。
 
@@ -24,7 +24,6 @@ npm ci --ignore-scripts
 npm run check
 npm test
 npm run check:package
-npm run pack:plugins
 ```
 
 `check:package` 实际生成 tarball，将它安装到含中文和空格路径的临时实例，启动真实 Koishi，
@@ -44,8 +43,6 @@ CI 配置为 macOS/Windows、Node 20/22/24；Node 22 额外执行发行包验收
 本地成功不代表远端 CI 或真实浏览器、QQ 回传已通过。
 
 ## GitHub Actions 发布
-
-`pack:plugins` 为 `koishi-plugin-group-gallery`（群画廊）生成 tarball，安装到临时 Koishi 实例并验证启停，安装包位于 `dist/plugins/`。下述 Git 标签工作流发布主桥。
 
 工作流为仓库的 `.github/workflows/release.yml`，在 GitHub 的 **Actions → Release** 查看运行记录。发布脚本不随 npm 包分发。
 
@@ -90,7 +87,7 @@ git push origin refs/tags/v0.8.0
 
 GitHub 的 `npm` environment 仅允许 `main` 分支和 `v*` 标签；工作流进一步检查标签指向的提交属于 `main`。发布任务单独获得 `id-token: write`，安装验收任务没有该权限；GitHub Release 任务单独获得 `contents: write`。无需配置 `NPM_TOKEN`。
 
-工作流使用 GitHub 托管 runner、Node 24 和固定的 npm 11.21.2。当前源码仓库为私有，npm 不为私有仓库生成 provenance；这不影响 OIDC 发布，也不需要修改仓库可见性。
+工作流使用 GitHub 托管 runner、Node 24 和固定的 npm 11.21.2，通过 OIDC 完成 npm 发布。
 
 新建可信发布配置须在 48 小时内完成首次成功发布，否则会过期；演练不能激活它。首次发布前完成 npm 的安全密钥认证和上述绑定，随后由工作流完成真实发布。不要把配置成功或 `npm publish --dry-run` 当成 OIDC 实测通过。
 
@@ -116,4 +113,4 @@ Chrome / Edge 扩展通过开发者模式手动加载，升级说明必须包含
 
 `prepublishOnly` 会在从源码目录执行 `npm publish` 时运行语法检查、测试和发行包验收；
 直接发布已有 tarball 时，须先手动完成上述检查，不能依赖源码生命周期钩子。
-README 的文档链接固定到对应版本的公开包文件视图，可在私有源码仓库下正常阅读。源码提交与标签同步用于追溯；npm 凭据不进入仓库。
+README 的文档链接固定到对应版本的公开包文件视图，保证 npm 页面可直接阅读与版本一致的文档。源码提交与标签同步用于追溯；npm 凭据不进入仓库。

@@ -102,7 +102,7 @@ class CommandRegistry {
   }
   async execute(session, text) {
     const trimmed = String(text || '').trim();
-    const match = /^(\/[a-z]+)(?=\s|$)/i.exec(trimmed);
+    const match = /^(\/[a-z][a-z0-9._-]*)(?=\s|$)/i.exec(trimmed);
     if (!match) return;
     const command = this.routes.find(route => route.pattern.test(trimmed) && (!route.accepts || route.accepts(session)));
     if (!command) return '没有这个命令：' + match[1] + '。/bridge.help 查看常用命令。';
@@ -119,7 +119,7 @@ class CommandRegistry {
     const segments = this.readCommand(session.elements);
     if (segments.some(segment => segment.type === 'image')) return next();
     const text = shortcut ?? (session.stripped?.content ?? submissionText(segments)).trim();
-    if (!/^\/[a-z]+(?=\s|$)/i.test(text)) return next();
+    if (!/^\/[a-z][a-z0-9._-]*(?=\s|$)/i.test(text)) return next();
     return this.execute(session, text);
   }
 }

@@ -16,6 +16,9 @@ function validateConversation(source) {
   if (!source || typeof source !== 'object' || Array.isArray(source)
     || !source.contexts || typeof source.contexts !== 'object' || Array.isArray(source.contexts))
     throw Error('会话上下文格式无效');
+  if (source.mode !== undefined && !Object.hasOwn(MODES, source.mode)) {
+    throw Error(`conversations.json 中存在未知的会话模式「${String(source.mode)}」（0.8.0 起仅支持 chat / work，请移除旧版 local 条目或重建该文件）`);
+  }
   const s = structuredClone(source);
   s.mode = modeOf(source);
   for (const mode of Object.keys(MODES)) {

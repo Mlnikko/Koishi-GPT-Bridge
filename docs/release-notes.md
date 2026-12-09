@@ -9,11 +9,12 @@
 ### 架构拆分与破坏性变更
 - **主桥专注 ChatGPT / Gemini / DeepSeek 网页运行时**：彻底移除主桥内置的 `/mode 本地`、`/admin model`、`/preset` 公共预设、LM Studio 传输适配及相关旧兼容逻辑。旧 `koishi.yml` 中的废弃配置键会在配置归一化时按白名单剥离而不阻塞启动，历史 `jobs/` 中不兼容的本地任务目录会自动跳过并保留在磁盘，`conversations.json` 仅接受 `chat` / `work` 网页话题。[安装说明](installation.md#安装本地模型插件)
 - **移除群友模式（`group-friend`）**：从主桥与工作区彻底移除群友模式、`groupFriend*` 配置项及相关子包与文档，进一步收敛主桥职责。
-- **移除 `qq-image-draw`、`studio-worker` 与自然语言图片路由**：Coser 盲盒由独立插件 `koishi-plugin-coser` 提供；QQ 按钮菜单、横幅和空白 `@` 唤起由独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过可选 `ctx.qqButtonMenu` 注册帮助分类。
-- **原生注册 Koishi 命令与新增只读子服务**：主桥通过 `src/adapters/koishi/register-commands.cjs` 原生注册 `/bridge.help`、`/chat`、`/mode`、`/task`、`/skill`、`/notify`、`/admin` 到 Koishi Commander，避免与内置 `/help` 及周边插件指令冲突；`ctx.chatgptBridge` 新增 `web`（`health()` / `hasPendingWork()` / `run()`）与 `help` 子服务，且 `submitImage()` 支持可选 `provider: 'chatgpt' | 'gemini'`。[项目架构](architecture.md)
+- **移除内置图片抽卡、生图工作台与自然语言图片路由**：移除旧子包 `qq-image-draw`、`studio-worker` 及自然语言图片分类路由，主桥通过 `ctx.chatgptBridge.images` 对外提供通用的带文案生图与回传能力；QQ 按钮菜单、横幅和空白 `@` 唤起由线上独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过可选 `ctx.qqButtonMenu` 注册帮助分类。
+- **原生注册 Koishi 命令与新增只读子服务**：主桥通过 `src/adapters/koishi/register-commands.cjs` 原生注册 `/bridge.help`、`/chat`、`/mode`、`/task`、`/skill`、`/notify`、`/admin` 及高频无空格点号别名 `/chat.new`、`/task.retry`、`/task.stop`（适配 QQ 开放平台指令无空格校验），避免与内置 `/help` 及周边插件指令冲突；`ctx.chatgptBridge` 新增 `web`（`health()` / `hasPendingWork()` / `run()`，图片片段自动附带解析后的绝对路径 `file` 与 `kind`）、`help`、`images`、`tasks` 子服务，且 `submitImage()` 支持可选 `provider: 'chatgpt' | 'gemini'`。[项目架构](architecture.md)
 - **精简控制台向导为纯 ZIP 安装**：移除浏览器扩展管理页启动器与多余操作，统一在控制台提供 Chrome / Edge 配对 ZIP 保存（Desktop 走系统另存为窗口，独立浏览器直接下载）。
 
 ### 缺陷修复与性能优化
+- **修复 Koishi 控制台服务状态识别**：为 `ctx.chatgptBridge` 服务对象挂载不可枚举的 `Context.current` 自身属性，使 Koishi 控制台 `ServiceProvider` 准确识别服务已加载并关联到当前插件实例。
 - **修复 `ctx.chatgptBridge.web.run()` 超时预算**：修正 `ensureBrowser` 传参（`timeoutMs` 替代无效的 `deadline`）、将 `WebBridge` FIFO 排队时间纳入 `remaining` 剩余预算，并在进入浏览器前校验 `job.id`、`job.dir` 与关闭状态。
 - **统一 `/bridge.help` 展示与别名**：修正主桥帮助输出及控制台向导中的 `/help` 文案，移除与 Koishi 内置 `help` 冲突的命令别名（未加载 Koishi 帮助插件时仍保留 `/help` 兜底）。
 - **高频路径索引与冗余清理**：`JobQueue` 新增通用查找键（`byLookupKey`）O(1) 索引优化 `findImageJob(key)`，`Conversations` 新增 `usedIds` O(1) 集合用于短编号去重；移除过时示例 `examples/presets/`、过期文档 `docs/three-modes.md` 及拆分残留的死代码，并修正端口监听失败文案的硬编码端口。
@@ -23,7 +24,7 @@
 1. 等待在途任务结束，将主桥更新至 0.8.0 并重启 Koishi，保留原数据目录。
 2. 从控制台「浏览器扩展安装与连接」重新获取 0.8.0 配对 ZIP，覆盖原扩展文件夹并在 Chrome / Edge 中重新加载（启用后备浏览器时两端都需更新）。
 3. 原 `koishi.yml` 中遗留的 `lmStudio*`、`groupFriend*`、`helpBanner` 字段不会阻塞启动且会被自动忽略，建议顺手清理；原 `conversations.json` 中若保留有旧版 `mode: 'local'` 话题，请先移除对应条目或重建该文件。
-4. 原使用 `/mode 本地` 或 `/preset` 的实例，请使用独立插件 `koishi-plugin-lmstudio` 的 `/lm`；原使用 QQ 按钮菜单或 Coser 盲盒的实例，请分别安装启用 `koishi-plugin-qq-button-menu` 与 `koishi-plugin-coser`。
+4. 原使用 `/mode 本地` 或 `/preset` 的实例，请在插件市场或 npm 安装启用 `koishi-plugin-lmstudio` 并使用 `/lm`；原使用 QQ 按钮菜单的实例，请安装启用 `koishi-plugin-qq-button-menu`。
 
 ## 0.7.1 · 2026-12-08
 
