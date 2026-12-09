@@ -5,7 +5,6 @@ const { normalizeConfig } = require('./core/config.cjs');
 const { Config } = require('./core/config-schema.cjs');
 const { resolveDataDir } = require('./core/data-paths.cjs');
 const { Conversations } = require('./core/conversations.cjs');
-const { Preferences } = require('./core/preferences.cjs');
 const { Skills } = require('./core/skills.cjs');
 const { CommandPermissions } = require('./core/command-permissions.cjs');
 const { WebBridge } = require('./adapters/transports/web-bridge.cjs');
@@ -40,7 +39,6 @@ exports.apply = (ctx, rawConfig) => {
   });
   const skills = new Skills(config.skillsDir || path.join(root, 'skills'),
     config.skillsDir ? undefined : path.join(__dirname, '..', 'examples', 'skills'));
-  const preferences = new Preferences(path.join(root, 'preferences.json'), config.notifyProgress);
   const web = new WebBridge({ root, port: config.webBridgePort, timeoutMs: config.replyTimeoutMs, pluginVersion: version });
   const logger = Object.fromEntries(['info', 'warn'].map(level => [level, message => {
     try { ctx.logger('chatgpt-bridge')[level](message); } catch {}
@@ -61,7 +59,7 @@ exports.apply = (ctx, rawConfig) => {
       ensureBrowser: options => browser.ensureConnected(options) })),
     { onClose: () => { browser.close(); web.close(); } },
   );
-  const bot = createBot(config, { chats, skills, preferences, providers, platforms, permissions, logger,
+  const bot = createBot(config, { chats, skills, providers, platforms, permissions, logger,
     onGeneratedImages: (job, session) => publishGeneratedImages(ctx, job, session) });
   const commands = createCommands({ bot, chats, skills, config, permissions, readCommand: toSegments,
     sendMenu: session => ctx.qqButtonMenu?.send?.(session) });

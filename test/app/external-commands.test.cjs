@@ -110,8 +110,64 @@ test('Bridge yields slash commands registered by sibling Koishi plugins across D
   // Space-free dot aliases route cleanly through Koishi Commander (QQ menu compatible) while bare words still yield.
   assert.match((await send('/chat.new 快捷话题')).join('\n'), /已开启：快捷话题/);
   assert.match((await send('/task.stop')).join('\n'), /未找到你的任务|已取消|已请求停止/);
-  assert.match((await send('/task.retry')).join('\n'), /未找到你的任务|排队中|处理中/);
+  assert.match((await send('/task retry')).join('\n'), /未找到你的任务|排队中|处理中/);
   assert.match((await send('/chat new 空格话题')).join('\n'), /已开启：空格话题/);
+});
+
+test('Bridge resolves /bridge.help under Koishi default prefix in both DM and groups', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-default-prefix-'));
+  const sent = [];
+  const app = new App(); // Koishi default prefix: [""]
+  app.baseDir = root;
+  class MockQQ extends Bot {
+    async start() { this.online(); }
+    async stop() {}
+    async sendMessage(_channel, content) { sent.push(String(content)); return ['ack']; }
+  }
+  let bot;
+  const botFork = app.plugin(ctx => { bot = new MockQQ(ctx, {}, 'qq'); bot.user = { id: 'bot-1' }; });
+  t.after(async () => {
+    await botFork.dispose();
+    await app.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const dataDir = path.join(root, 'bridge-state');
+  app.plugin(bridge, { allowedUsers: ['*'], groupChat: true, dataDir, webBridgePort: 0, notifyProgress: false });
+  await app.start();
+
+  let seq = 0;
+  async function send(text, { isDirect = true } = {}) {
+    sent.length = 0;
+    const id = String(++seq);
+    const elements = isDirect ? h.parse(text) : [h.at('bot-1'), ...h.parse(' ' + text)];
+    const session = bot.session({
+      type: 'message',
+      timestamp: Date.now(),
+      user: { id: 'alice' },
+      channel: { id: isDirect ? 'alice' : 'g1', type: isDirect ? 1 : 0 },
+      guild: isDirect ? undefined : { id: 'g1' },
+      message: { id, elements },
+    });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { off(); reject(Error('middleware timed out: ' + text)); }, 3000);
+      const off = app.on('middleware', s => {
+        if (s.messageId !== id) return;
+        clearTimeout(timer); off(); resolve();
+      });
+      bot.dispatch(session);
+    });
+    return sent.join('\n');
+  }
+
+  assert.match(await send('/bridge.help'), /^\/bridge\.help\b/m);
+  assert.match(await send('/bridge.help', { isDirect: false }), /^\/bridge\.help\b/m);
+  assert.match(await send('/bridge.help 会话', { isDirect: false }), /会话命令：/);
+  assert.match(await send('/bridge.help all'), /\/task/);
+  assert.match(await send('/bhelp'), /没有这个命令：\/bhelp/);
+  assert.match(await send('/notify'), /没有这个命令：\/notify/);
+  assert.match(await send('/task.retry'), /没有这个命令：\/task\.retry/);
+  const jobsDir = path.join(dataDir, 'jobs');
+  assert.equal(fs.existsSync(jobsDir) ? fs.readdirSync(jobsDir).length : 0, 0);
 });
 
 test('Bridge yields sibling commands under custom non-slash Koishi prefixes', async t => {

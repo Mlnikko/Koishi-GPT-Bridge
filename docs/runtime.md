@@ -45,7 +45,6 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 | 路径 | 内容 |
 | --- | --- |
 | `conversations.json` | v2 话题归属、名称、选择、mode、各上下文设置与远端编号 |
-| `preferences.json` | 用户在各聊天中的通知偏好 |
 | `skills/<name>/SKILL.md` | 默认技能正文；外部 `skillsDir` 只读 |
 | `jobs/<id>/job.json` | v2 任务输入、mode/provider、技能快照、状态与发送游标 |
 | `jobs/<id>/summary.json` | 可重建的摘要索引，不含消息、回复或技能正文 |
@@ -80,7 +79,7 @@ DOM 解析保留标题、列表、引用、表格、链接、代码及图片顺�
 `/chat new` 继承设置但清除新话题各网页绑定，模式和供应商历史分别保存。
 ChatGPT 沿用 `webThreadId`；Gemini、DeepSeek 编号在 `contexts.chat.providers.<provider>.threadId`。未知 provider 直接拒绝，缺失字段的旧记录才推断默认值。
 
-开启 `groupChatShared` 后，`app/session-scope.cjs` 按平台、机器人账号和群生成共享 owner；通知偏好继续使用实际操作者身份。开关两种历史分别保存，不迁移或合并。
+开启 `groupChatShared` 后，`app/session-scope.cjs` 按平台、机器人账号和群生成共享 owner。开关两种历史分别保存，不迁移或合并。
 
 ## 网页协议与安装向导
 

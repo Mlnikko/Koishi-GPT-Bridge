@@ -16,14 +16,14 @@
 | 准备调整 | 从这里开始 | 优先运行的回归测试 |
 | --- | --- | --- |
 | 加命令、别名或帮助分类 | `src/core/command-catalog.cjs` 为命令路由、权限角色、帮助分类与 Koishi 根命令的单一真相；处理函数在 `src/commands/` 按功能分组，权限校验在 `src/core/command-permissions.cjs`，Koishi 注册在 `src/adapters/koishi/register-commands.cjs`。 | `test/commands/registry.test.cjs`、`test/core/command-permissions.test.cjs`、`test/app/external-commands.test.cjs`、`test/index.test.cjs` |
-| 改配置默认值或通知 | `src/core/config-schema.cjs` 定义 Koishi 表单，`src/core/config.cjs` 规范化运行时值。个人通知覆盖值由 `src/core/preferences.cjs` 保存，发送时机在 `src/app/bot.cjs`。 | `test/core/config.test.cjs`、`test/publishing.test.cjs`、`test/index.test.cjs` |
+| 改配置默认值或通知 | `src/core/config-schema.cjs` 定义 Koishi 表单，`src/core/config.cjs` 规范化运行时值。过程通知由 `notifyProgress` 控制，发送时机在 `src/app/bot.cjs`。 | `test/core/config.test.cjs`、`test/publishing.test.cjs`、`test/index.test.cjs` |
 | 改 QQ 消息按钮菜单或控制台配置页 | 独立插件 `koishi-plugin-qq-button-menu`（仓库 `Koishi-QQ-Button-Menu`）的 `lib/` 负责命令发现、按钮排布与回调，`client/index.js` 提供配置页。主桥在 `src/index.cjs` 通过 `ctx.qqButtonMenu` 注册帮助分类。 | 菜单插件的 `test/qq-button-menu.test.cjs`、`test/client.test.cjs`，主桥的 `test/index.test.cjs` |
 | 改任务恢复、结果拆分或重发 | `src/core/queue.cjs` 与 `src/core/job-store.cjs` 负责任务恢复，`src/lib/reply.cjs` 拆分结果，`src/app/delivery.cjs` 记录各段发送进度。 | `test/core/queue.test.cjs`、`test/core/job-store.test.cjs`、`test/lib/reply.test.cjs`、`test/app/delivery.test.cjs` |
 | 改消息元素或图片文件解析 | `src/adapters/koishi/message.cjs` 负责文本、图片、QQ 群图片文件及引用解析，`src/lib/image.cjs` 负责 SSRF 校验与下载。 | `test/adapters/message.test.cjs`、`test/lib/image.test.cjs`、`test/index.test.cjs` |
 
 改命令参数时，把普通用户、管理员和共享群会话放在同一组例子里，核对实际执行权限与 `/bridge.help` 显示一致。同步更新[命令速查](commands.md)和[权限表](command-permissions.md)。
 
-改默认值时，同时验证省略配置、显式配置、重启后读取旧设置三种情况。以通知为例，`/notify` 返回当前用户在当前聊天中的有效值，已有的个人选择优先于实例默认值。用户可编辑的配置示例见 [koishi.example.yml](../koishi.example.yml)。
+改默认值时，同时验证省略配置、显式配置、重启后读取旧设置三种情况。用户可编辑的配置示例见 [koishi.example.yml](../koishi.example.yml)。
 
 调整 QQ 消息按钮菜单时，核对 QQ 5 行 × 5 按钮上限、群回调重投去重和目标插件卸载后的按钮隐藏行为。主桥在带 `imageReply` 标记的任务完成和启动恢复时取第一张结果图，通过 `/task retry` 可取回已保存的图片与出处。
 

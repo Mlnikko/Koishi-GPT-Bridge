@@ -10,13 +10,12 @@ const tick = () => new Promise(setImmediate);
 
 function fixture(t, overrides = {}, web = { close() {}, run: async () => [{ type: 'text', text: '网页回复' }] }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-test-'));
-  const config = normalizeConfig({ allowedUsers: ['alice'], ...overrides }, root);
+  const config = normalizeConfig({ allowedUsers: ['alice'], notifyProgress: true, ...overrides }, root);
   const chats = new Conversations(path.join(root, 'conversations.json'));
   chats.ensure('alice', 'qq:alice');
   const bot = createBot(config, {
     chats,
     skills: {},
-    preferences: { enabled: () => true },
     ...adapters({ chats, config, web }),
     logger: { info() {}, warn() {} },
     imageLoader: () => assert.fail('over-budget inputs must fail before downloading'),

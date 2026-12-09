@@ -34,7 +34,7 @@ function formatJobStatus(j, { providers }) {
     + (j.error ? `\n${textMessage(j.error)}` : '');
 }
 
-function createBot(config, { chats, skills, preferences, providers, platforms, logger, onGeneratedImages, permissions = new CommandPermissions(config, { platforms }), imageLoader = downloadImage }) {
+function createBot(config, { chats, skills, providers, platforms, logger, onGeneratedImages, permissions = new CommandPermissions(config, { platforms }), imageLoader = downloadImage }) {
   const { dataDir: root, maxTextChars, maxReplyChars, maxInputImages, maxInputBytes,
     sendTimeoutMs, mediaSendTimeoutMs, replyTimeoutMs } = config;
   const sessions = new Map();
@@ -73,7 +73,6 @@ function createBot(config, { chats, skills, preferences, providers, platforms, l
   const owner = s => conversationOwner(s, userOwner(s), config);
   const imageJobs = createImageJobs({ queue: q, providers, sessions, userOwner, conversation });
   const send = (...args) => delivery.send(...args);
-  const notifications = s => preferences.enabled(userOwner(s), conversation(s));
   const status = j => formatJobStatus(j, { providers });
   const delivery = new Delivery({ platforms, save: job => q.save(job), status, maxChars: maxTextChars,
     maxTotal: maxReplyChars, sendTimeoutMs, mediaSendTimeoutMs });
@@ -100,7 +99,7 @@ function createBot(config, { chats, skills, preferences, providers, platforms, l
     let duplicate;
     try { duplicate = q.duplicate(owner(session), conversation(session), session.messageId); }
     catch (err) { return textMessage(safeReason(err.message)); }
-    if (duplicate) return notifications(session) ? status(duplicate) : undefined;
+    if (duplicate) return config.notifyProgress ? status(duplicate) : undefined;
     if (busy(chat)) return permissions.denial(session, '/task stop')
       ? '当前会话仍在处理上一条消息，请等待完成，或联系开发/管理账号停止后再试。'
       : '当前会话仍在处理上一条消息，请等待完成，或发送「/task stop」停止后再试。';
@@ -125,9 +124,9 @@ function createBot(config, { chats, skills, preferences, providers, platforms, l
         messageId: session.messageId, sessionId: chat.id, mode, provider: provider.id, reasoningEffort: settings.reasoningEffort,
         webModel: mode === 'chat' ? settings.webModel : undefined,
         skill, segments: prepared });
-      if (again) return notifications(session) ? status(job) : undefined;
+      if (again) return config.notifyProgress ? status(job) : undefined;
       sessions.set(job.id, session);
-      if (notifications(session)) {
+      if (config.notifyProgress) {
         const acknowledgement = send(session, `已接收 ${job.id}。`).catch(() => {
           job.acceptanceError = '接收确认未送达';
           try { q.save(job); } catch {}
@@ -177,18 +176,9 @@ function createBot(config, { chats, skills, preferences, providers, platforms, l
     const job = currentJob(session, id);
     return job ? status(job) : id ? '未找到你的任务' : '当前会话暂无任务';
   }
-  function logs(session, value) {
-    const option = value?.trim().toLowerCase();
-    if (option) {
-      if (!['on', 'off', '开启', '关闭', '开', '关'].includes(option)) return '用法：/notify [on|off]';
-      try { preferences.set(userOwner(session), conversation(session), ['on', '开启', '开'].includes(option)); }
-      catch { return '通知设置保存失败，请稍后重试。'; }
-    }
-    return notifications(session) ? '过程通知已开启。' : '过程通知已关闭。';
-  }
   async function notifyProgress() {
     const j = q.active?.job, s = j && sessions.get(j.id);
-    if (!j || imageJobs.isImageJob(j) || j.status !== 'running' || !s || j.progressNotified || !notifications(s)
+    if (!j || imageJobs.isImageJob(j) || j.status !== 'running' || !s || j.progressNotified || !config.notifyProgress
       || Date.now() - j.startedAt < 60000 || !fresh(s)) return;
     j.progressNotified = true;
     await send(s, `任务 ${j.id} 仍在处理。`).catch(() => {});
@@ -197,7 +187,7 @@ function createBot(config, { chats, skills, preferences, providers, platforms, l
     forward,
     findImageJob: imageJobs.findImageJob,
     submitImage: imageJobs.submitImage,
-    busy, owner, userOwner, currentChat, previewChat, ensureChat, currentJob, connectionStatus, taskStatus, switchMode, logs, notifyProgress,
+    busy, owner, userOwner, currentChat, previewChat, ensureChat, currentJob, connectionStatus, taskStatus, switchMode, notifyProgress,
     stop(session, id) {
       const job = currentJob(session, id);
       if (!job) return '未找到你的任务';

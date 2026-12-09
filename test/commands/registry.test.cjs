@@ -6,8 +6,8 @@ const { CommandPermissions } = require('../../src/core/command-permissions.cjs')
 
 function fixture(config = { commandPermissions: false }) {
   const registry = new CommandRegistry({ readCommand: () => [], permissions: new CommandPermissions(config) });
-  for (const definition of ['/chat [编号:string]', '/chat new [名称:text]', '/chat rename [名称:text]', '/chat close [编号:string]',
-    '/task [编号:string]', '/task stop [编号:string]', '/task retry [编号:string]', '/notify [on|off:string]',
+  for (const definition of ['/help [分类:string]', '/chat [编号:string]', '/chat new [名称:text]', '/chat close [编号:string]',
+    '/task [编号:string]', '/task stop [编号:string]', '/task retry [编号:string]',
     '/admin', '/admin provider [后台:string]', '/admin webmodel [名称:text]', '/admin reasoning [程度:string]', '/skill [名称:text]']) {
     const argStart = definition.indexOf('[');
     const action = (argStart < 0 ? definition : definition.slice(0, argStart)).trim();
@@ -21,16 +21,15 @@ function fixture(config = { commandPermissions: false }) {
 test('subcommands route before roots, normalize path whitespace and preserve the remaining value', async () => {
   const { dispatch } = fixture();
   for (const [text, action, value] of [
+    ['/bridge.help', '/help', undefined], ['/bridge.help 会话', '/help', '会话'],
     [' /CHAT\tNEW\t工作  话题 ', '/chat new', '工作  话题'],
     ['/chat.new 独立话题', '/chat new', '独立话题'],
     ['/chat.new', '/chat new', undefined],
-    ['/chat use abc123', '/chat', 'abc123'], ['/chat abc123', '/chat', 'abc123'],
-    ['/chat rename 名称 with 空格', '/chat rename', '名称 with 空格'],
+    ['/chat abc123', '/chat', 'abc123'],
     ['/chat close abc123', '/chat close', 'abc123'],
     ['/task', '/task', undefined],
     ['/task stop abc123', '/task stop', 'abc123'], ['/task.stop abc123', '/task stop', 'abc123'],
-    ['/task retry', '/task retry', undefined], ['/task.retry abc123', '/task retry', 'abc123'],
-    ['/notify off', '/notify', 'off'],
+    ['/task retry', '/task retry', undefined], ['/task retry abc123', '/task retry', 'abc123'],
     ['/ADMIN\tPROVIDER gemini', '/admin provider', 'gemini'],
     ['/admin webmodel 4 Hydrogen', '/admin webmodel', '4 Hydrogen'],
     ['/skill summarize-text', '/skill', 'summarize-text'],
@@ -40,11 +39,12 @@ test('subcommands route before roots, normalize path whitespace and preserve the
 test('required arguments, scalar values and unknown legacy aliases reject malformed input locally', async () => {
   const { dispatch } = fixture();
   for (const [text, usage] of [
-    ['/chat use', '/chat use 编号'], ['/chat use one two', '/chat use 编号'],
+    ['/chat one two', '/chat [编号]'],
+    ['/chat rename foo', '/chat [编号]'],
     ['/task stop one two', '/task stop [编号]'],
-    ['/notify off extra', '/notify [on|off]'], ['/admin unknown', '/admin'],
+    ['/admin unknown', '/admin'],
   ]) assert.equal(await dispatch(text), '用法：' + usage, text);
-  for (const legacy of ['/notacommand value', '/backend web', '/new topic', '/logs on', '/status']) {
+  for (const legacy of ['/notacommand value', '/backend web', '/new topic', '/logs on', '/status', '/bhelp', '/notify', '/task.retry']) {
     assert.match(await dispatch(legacy), /没有这个命令/, legacy);
   }
 });
@@ -54,8 +54,7 @@ test('canonical routes authorize actions before executing handlers', async () =>
   for (const text of ['/admin provider gemini', '/admin reasoning high', '/admin webmodel Hydrogen', '/admin']) {
     assert.match(await dispatch(text), /需要开发 \/ 管理权限/, text);
   }
-  for (const text of ['/chat new', '/chat id', '/chat use id', '/chat rename 名称',
-    '/chat close', '/task stop'])
+  for (const text of ['/chat new', '/chat id', '/chat close', '/task stop'])
     assert.match(await dispatch(text, { isDirect: false }), /共享会话.*需要开发 \/ 管理权限/, text);
   assert.deepEqual(await dispatch('/chat', { isDirect: false }), { action: '/chat', value: undefined });
   assert.deepEqual(await dispatch('/task retry id', { isDirect: false }), { action: '/task retry', value: 'id' });

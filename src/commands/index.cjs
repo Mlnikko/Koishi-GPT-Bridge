@@ -27,7 +27,6 @@ function createCommands({ bot, chats, skills, config, readCommand, sendMenu, per
     ? bot.connectionStatus(session, id) : bot.taskStatus(session, id));
   command('/task stop [任务编号:string]', '停止当前或指定任务').action(({ session }, id) => bot.stop(session, id));
   command('/task retry [任务编号:string]', '重发已取回的回复，不重新生成').action(({ session }, id) => bot.retry(session, id));
-  command('/notify [on|off:string]', '过程通知 on/off').action(({ session }, mode) => bot.logs(session, mode));
   return registry;
 }
 module.exports = { createCommands };

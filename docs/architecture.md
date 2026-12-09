@@ -99,7 +99,7 @@ test/                          契约、行为回归、跨模块集成
 
 ### 会话归属与权限
 
-- **普通对话**由 `Conversations` 按用户和聊天索引。打开 `groupChatShared` 后，`app/session-scope.cjs` 用平台、机器人账号和群构造共享 owner，供话题、队列和供应商历史共用。通知偏好仍按实际用户保存。
+- **普通对话**由 `Conversations` 按用户和聊天索引。打开 `groupChatShared` 后，`app/session-scope.cjs` 用平台、机器人账号和群构造共享 owner，供话题、队列和供应商历史共用。
 - **命令权限**由 `core/command-permissions.cjs` 定义。注册表在执行命令前检查角色及参数，并据此生成可见帮助。共享群会话的变更检查管理权限，详见[命令权限](command-permissions.md)。
 
 ## QQ 消息按钮菜单与外部插件桥接服务

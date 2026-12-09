@@ -10,7 +10,7 @@ function registerSessions({ command, manage, chats, busy }) {
       + `\n当前模式：${modeLabel(s)} / ${providerOf(s)}。`
       + (contextOf(s).skill ? `\n沿用技能：${contextOf(s).skill}。` : '');
   }));
-  command('/chat [会话编号:string]', '话题列表').action(manage((owner, chat, id) => {
+  command('/chat [会话编号:string]', '话题列表；带编号切换').action(manage((owner, chat, id) => {
     if (id) {
       const s = chats.select(id, owner, chat); return `已切换：${s.name}（${s.id}）`;
     }
@@ -22,13 +22,6 @@ function registerSessions({ command, manage, chats, busy }) {
         const mode = modeOf(s), provider = providerOf(s), settings = providerContextOf(s, mode, provider), skill = contextOf(s).skill;
         return `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${provider}]${busy(s) ? ' [处理中]' : ''}${skill ? ' [技能：' + skill + ']' : ''}${settings.webModel ? ' [网页模型：' + settings.webModel + ']' : ''}${settings.reasoningEffort ? ' [推理：' + reasoningLabel(settings.reasoningEffort, mode, provider) + ']' : ''}`;
       }).join('\n') || '暂无会话');
-  }));
-  command('/chat rename [名称:text]', '重命名当前会话；最多 40 字').action(manage((owner, chat, name) => {
-    if (!name?.trim()) throw Error('用法：/chat rename 新名称');
-    const current = chats.current(owner, chat);
-    if (!current) throw Error('暂无当前会话，请先发消息或用 /chat new 创建');
-    const s = chats.rename(current.id, owner, chat, name);
-    return `已重命名：${s.name}（${s.id}）`;
   }));
   command('/chat close [会话编号:string]', '关闭当前或指定会话').action(manage((owner, chat, id) => {
     const s = chats.get(id || chats.current(owner, chat)?.id, owner, chat);

@@ -57,11 +57,10 @@ Koishi 和所用浏览器需保持运行，手动连接时同一实例只启用�
 | 常用命令 | 作用 |
 | --- | --- |
 | `/bridge.help`、`/bridge.help all` | 当前模式帮助、当前账号可用的全部入口 |
-| `/chat`、`/chat new [名称]`（`/chat.new`）、`/chat use 编号` | 查看、新建、切换话题 |
+| `/chat`、`/chat 编号`、`/chat new [名称]`（`/chat.new`） | 查看、切换、新建话题 |
 | `/task [编号]`、`/task stop [编号]`（`/task.stop`） | 查询、停止任务 |
-| `/task retry [编号]`（`/task.retry`） | 取回已保存结果，不重新生成 |
+| `/task retry [编号]` | 取回已保存结果，不重新生成 |
 | `/skill` | 工作模式的网页技能 |
-| `/notify [on或off]` | 过程通知默认关闭，`/notify on` 开启简短提醒 |
 | `/admin` | 管理账号的网页后台、具体模型与推理设置 |
 
 完整参数见[命令速查](docs/commands.md)。命令默认分级，后台设置和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。启用 `qq-button-menu` 后，可在控制台「QQ 消息按钮菜单」中选择帮助分类，并添加 `/chat.new`、`/anime`、`/lm.models` 等已安装的 Koishi 指令。见[菜单安装与配置](docs/installation.md#qq-消息按钮菜单)。

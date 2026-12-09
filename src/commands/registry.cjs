@@ -56,7 +56,7 @@ class CommandRegistry {
     return roots.map(root => {
       const item = items.find(item => item.path === root), children = items.filter(item => rootOf(item) === root && item.path !== root);
       if (!item) return '';
-      const description = daily && item.section === 'resource' ? item.description.split('；')[0] : item.description;
+      const description = daily && item.name === '/skill' ? item.description.split('；')[0] : item.description;
       return displayDefinition(item) + '：' + description
         + (children.length ? '；' + children.map(child => child.summary).join('，') : '');
     }).filter(Boolean).join('\n');
@@ -79,7 +79,7 @@ class CommandRegistry {
     let mode = modeOf(chat);
     if (key && !all && !section) {
       try { mode = normalizeMode(key); }
-      catch { throw Error('用法：/bridge.help [会话|任务|资源|通知|管理|all]'); }
+      catch { throw Error('用法：/bridge.help [会话|任务|管理|聊天|工作|all]'); }
     }
     const items = this.visibleRoutes(session);
     const header = '当前模式：' + modeLabel(chat) + '；命令权限：' + this.permissions.label(session) + '。\n';
@@ -91,11 +91,11 @@ class CommandRegistry {
     if (all) return textMessage(header + HELP_SECTIONS.map(section => {
       const content = this.summaries(items.filter(item => item.section === section.id));
       return content ? section.label + '：\n' + content : '';
-    }).filter(Boolean).join('\n') + '\n发送 /bridge.help 会话、/bridge.help 任务、/bridge.help 资源 查看详细用法。');
+    }).filter(Boolean).join('\n') + '\n发送 /bridge.help 会话、/bridge.help 任务 查看详细用法。');
     const daily = dailyRoutes(items, mode);
     return textMessage(header + '直接发文字、图片或引用即可对话；群内命令需 @ 机器人。\n'
       + this.summaries(daily, true)
-      + '\n详细用法：/bridge.help 会话、/bridge.help 任务、/bridge.help 资源；/bridge.help all 查看全部。'
+      + '\n详细用法：/bridge.help 会话、/bridge.help 任务；/bridge.help all 查看全部。'
       + (this.permissions.canManage(session) ? '\n管理设置：/admin。' : ''));
   }
   async execute(session, text) {

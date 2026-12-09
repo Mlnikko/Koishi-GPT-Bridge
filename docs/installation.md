@@ -126,7 +126,7 @@ setup 和 doctor 是 `koishi-plugin-chatgpt-bridge` 的命令，不是独立 npm
 - 保留原位置：将 `dataDir` 设为原目录的绝对路径。
 - 迁到新实例：停止实例，将完整数据复制到空的 `<实例>/data/chatgpt-bridge/`，或在配置中显式指定 `dataDir`。
 
-复制范围包括会话、偏好、`jobs/`、`skills/` 和 `web-bridge-token`（旧版归档的 `lmstudio/`、`presets/` 按需保留），仅复制会话 JSON 会缺少图片及结果。外部 `skillsDir` 单独保留或调整。
+复制范围包括 `conversations.json`、`jobs/`、`skills/` 和 `web-bridge-token`（旧版归档的 `lmstudio/`、`presets/` 按需保留），仅复制会话 JSON 会缺少图片及结果。外部 `skillsDir` 单独保留或调整。
 使用同一数据目录重新导出扩展、重载并运行 doctor，再检查 `/chat`、`/task` 和新消息。插件不会自动移动或删除数据。
 
 ## 开发部署与安装验收

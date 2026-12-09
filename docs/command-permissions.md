@@ -30,10 +30,9 @@ adminUsers:
 | --- | --- | --- | --- |
 | 普通文字、图片、引用消息 | 可用 | 可用 | 日常对话 |
 | `/bridge.help`、`/bridge.help all`、`/bridge.help 聊天/工作` | 可用 | 可用 | 只显示本账号可执行的命令与操作 |
-| `/chat`、`/chat new`（`/chat.new`）、`/chat use`、`/chat rename`、`/chat close` | 可用 | 可用 | 管理自己的话题 |
+| `/chat`、`/chat 编号`、`/chat new`（`/chat.new`）、`/chat close` | 可用 | 可用 | 管理自己的话题 |
 | `/task [任务编号]` | 当前会话任务查询 | 任务查询与后台连接诊断 | 普通用户无需探测部署服务 |
-| `/task stop [任务编号]`（`/task.stop`）、`/task retry [任务编号]`（`/task.retry`） | 可用 | 可用 | 停止自己的任务、取回已有结果 |
-| `/notify on/off` | 可用 | 可用 | 个人通知偏好 |
+| `/task stop [任务编号]`（`/task.stop`）、`/task retry [任务编号]` | 可用 | 可用 | 停止自己的任务、取回已有结果 |
 | `/mode`、`/mode 聊天/工作` | 可用 | 可用 | 切换聊天或工作模式，各自保留历史 |
 | `/skill`、list/show、选择名称、off | 可用 | 可用 | 使用已安装的技能；聊天命令不提供技能文件写入 |
 | QQ 消息按钮菜单中的指令（如 `/anime`、`/lm`） | 遵循对应指令的权限 | 可用范围由指令和菜单插件共同决定 | 用 `qq-button-menu` 的 `buttons` 或控制台「QQ 消息按钮菜单」配置。`adminOnly` 依据菜单插件的 `adminUsers` |
@@ -49,14 +48,14 @@ adminUsers:
 
 | 操作 | 普通用户 | 开发/管理账号 |
 | --- | --- | --- |
-| 普通聊天、`/task`、`/task retry`、个人 `/notify` | 可用 | 可用 |
+| 普通聊天、`/task`、`/task retry` | 可用 | 可用 |
 | `/chat`、`/mode`，技能的 list/show | 只读可用 | 可用 |
-| `/chat new`（`/chat.new`）、`/chat use 编号`、`/chat rename`、`/chat close`、`/task stop`（`/task.stop`） | 不可用 | 可用 |
+| `/chat 编号`、`/chat new`（`/chat.new`）、`/chat close`、`/task stop`（`/task.stop`） | 不可用 | 可用 |
 | 切换模式或技能（包括 `/skill off`） | 不可用 | 可用 |
 
 普通用户仍可接着大家的对话提问；首次消息会自动创建共享话题。需要重开、切换或停止共享话题时由管理账号处理。关闭 `groupChatShared` 后，普通用户恢复各自会话的管理操作。
 
 ## 帮助可见性与独立插件权限
 
-`/bridge.help all` 仅显示当前账号可用的全部命令。普通用户看不到 `/admin` 管理命令；共享群中还会隐藏新建、切换、改名、关闭、停止等管理操作。权限或账号配置在保存并重载插件后生效。
+`/bridge.help all` 仅显示当前账号可用的全部命令。普通用户看不到 `/admin` 管理命令；共享群中还会隐藏新建、切换、关闭、停止等管理操作。权限或账号配置在保存并重载插件后生效。
 

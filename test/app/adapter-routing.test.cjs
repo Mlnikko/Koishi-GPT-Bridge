@@ -7,7 +7,6 @@ const path = require('node:path');
 const { Providers, providerOf } = require('../../src/core/providers.cjs');
 const { Platforms } = require('../../src/core/platforms.cjs');
 const { Conversations } = require('../../src/core/conversations.cjs');
-const { Preferences } = require('../../src/core/preferences.cjs');
 const { normalizeConfig } = require('../../src/core/config.cjs');
 const { JobStore } = require('../../src/core/job-store.cjs');
 const { createBot } = require('../../src/app/bot.cjs');
@@ -51,8 +50,7 @@ test('another provider and platform use the real queue, durable ID, delivery and
   }, close: () => { closed = true; } })]);
   const platforms = new Platforms([fixturePlatform(), createQQPlatform(config)]);
   const bot = createBot(config, { chats, providers, platforms,
-    skills: {}, preferences: new Preferences(path.join(root, 'preferences.json'), false),
-    logger: { info() {}, warn() {} } });
+    skills: {}, logger: { info() {}, warn() {} } });
   t.after(() => bot.close());
   await bot.forward(session);
   for (let i = 0; i < 100 && bot.currentJob(session)?.delivery !== 'sent'; i++) await tick();

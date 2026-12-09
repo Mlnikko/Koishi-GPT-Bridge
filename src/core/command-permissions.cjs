@@ -44,8 +44,8 @@ class CommandPermissions {
     const readonlyDefinitions = {
       '/chat': '/chat', '/mode': '/mode', '/skill': '/skill [list|show 名称]',
     };
-    const definition = (this.shared(session) && readonlyDefinitions[item.name]) || item.definition;
-    return { ...item, definition, description: descriptions[item.name] || item.description };
+    const helpDefinition = (this.shared(session) && readonlyDefinitions[item.name]) || item.helpDefinition;
+    return { ...item, helpDefinition, description: descriptions[item.name] || item.description };
   }
 }
 

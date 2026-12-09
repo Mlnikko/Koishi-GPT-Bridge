@@ -207,37 +207,6 @@ test('default names fall back safely and explicit names take priority', async ()
   assert.match(await dispatch(app, Object.assign(session(), { username: '小明' }), '/chat new 自定义 名称'), /已开启：自定义 名称/);
 });
 
-test('rename persists without changing context and only changes the current owned conversation', async () => {
-  const app = apply({ groupChat: true });
-  const s = Object.assign(session(), { username: '小明' });
-  assert.match(await dispatch(app, s, '/chat rename 新名称'), /暂无当前会话/);
-  await dispatch(app, s, '/chat new');
-  const file = path.join(app.root, 'conversations.json');
-  const { Conversations } = require('../src/core/conversations.cjs');
-  const c = new Conversations(file), first = c.current('alice', 'qq:alice');
-  c.bindProvider(first, 'chatgpt', THREAD);
-  // Reload to model an existing conversation with a bound web history.
-  const restored = apply({ dataDir: app.root, groupChat: true });
-  const before = JSON.parse(fs.readFileSync(file)).items[0];
-  assert.match(await dispatch(restored, session({ userId: 'bob' }), '/chat rename 偷改'), /暂无当前会话/);
-  assert.match(await dispatch(restored, session({ isDirect: false, channelId: 'group', stripped: { appel: true } }), '/chat rename 偷改'), /暂无当前会话/);
-  assert.match(await dispatch(restored, s, '/chat rename'), /用法/);
-  assert.match(await dispatch(restored, s, `/chat rename ${'长'.repeat(41)}`), /最多 40 字/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file)).items[0], before);
-  assert.match(await dispatch(restored, s, '/chat rename 我的 绘图'), /已重命名：我的 绘图/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file)).items[0], { ...before, name: '我的 绘图' });
-  await dispatch(restored, s, '/mode 聊天');
-  assert.match(await dispatch(restored, s, '/chat'), /我的 绘图/);
-  await dispatch(restored, s, '/chat new 第二个');
-  await dispatch(restored, s, `/chat ${first.id}`);
-  await dispatch(restored, s, '/chat rename 再次修改');
-  const recovered = new Conversations(file);
-  assert.equal(recovered.current('alice', 'qq:alice').name, '再次修改');
-  assert.equal(recovered.list('alice', 'qq:alice')[1].name, '第二个');
-  assert.deepEqual(jobFiles(app.root), []);
-  assert.match(await dispatch(apply({ dataDir: app.root }), s, '/chat'), /再次修改/);
-});
-
 test('a private message is forwarded as-is and persisted as a job', async () => {
   const app = apply({ notifyProgress: true });
   const s = session({ elements: [{ type: 'img', attrs: { src: png() } }, { type: 'text', attrs: { content: '把背景改成夜晚' } }] });
@@ -495,10 +464,9 @@ test('a group message is inert unless the bot is mentioned', async () => {
 });
 
 test('a mentioned group message lands in the group conversation', async () => {
-  const app = apply({ groupChat: true });
+  const app = apply({ groupChat: true, notifyProgress: true });
   const s = session({ isDirect: false, channelId: 'group-1', stripped: { appel: true, content: '帮我写首诗' },
     elements: [{ type: 'at', attrs: { id: 'bot' } }, { type: 'text', attrs: { content: '帮我写首诗' } }] });
-  await dispatch(app, s, '/notify on');
   await dispatch(app, s, undefined);
   const jobs = jobFiles(app.root);
   assert.equal(jobs.length, 1);
@@ -602,14 +570,12 @@ test('canonical chat operations share conversation state and ownership checks', 
   const first = read().items[0];
   assert.match(await slash(app, '/chat new 第二个'), /已开启：第二个/);
   const second = read().items[1];
-  assert.match(await slash(app, '/chat use ' + first.id), /已切换：话题 一/);
-  assert.match(await slash(app, '/chat rename 改名 含空格'), /已重命名：改名 含空格/);
-  assert.match(await slash(app, '/chat rename 再改名'), /已重命名：再改名/);
-  assert.match(await slash(app, '/chat'), /再改名/);
-  assert.match(await slash(app, '/chat use ' + first.id, { userId: 'bob' }), /未找到你的会话/);
+  assert.match(await slash(app, '/chat ' + first.id), /已切换：话题 一/);
+  assert.match(await slash(app, '/chat'), /话题 一 \[当前\]/);
+  assert.match(await slash(app, '/chat ' + first.id, { userId: 'bob' }), /未找到你的会话/);
   assert.match(await slash(app, '/chat close ' + second.id, { userId: 'bob' }), /未找到你的会话/);
   assert.match(await slash(app, '/chat close ' + second.id), /已关闭：第二个/);
-  assert.match(await slash(app, '/chat close'), /已关闭：再改名/);
+  assert.match(await slash(app, '/chat close'), /已关闭：话题 一/);
   assert.deepEqual(jobFiles(app.root), []);
 });
 
@@ -646,7 +612,8 @@ test('help separates detailed categories and hides compatibility aliases', async
   assert.doesNotMatch(help, /\/(?:new|rename|close|status|stop|retry|logs|backend|provider|model|reasoning|admin|groupfriend|preset)\b/);
   const chats = await slash(app, '/help 会话');
   assert.equal(chats, await slash(app, '/help session'));
-  for (const action of ['new', 'use', 'rename', 'close']) assert.ok(chats.includes('/chat ' + action));
+  for (const action of ['new', 'close']) assert.ok(chats.includes('/chat ' + action));
+  assert.match(chats, /\/mode/); assert.match(chats, /\/skill/);
   const tasks = await slash(app, '/help task');
   assert.match(tasks, /\/task stop/); assert.match(tasks, /\/task retry/);
   const management = await slash(app, '/admin', { userId: 'manager' });
@@ -698,10 +665,9 @@ test('shared groups synchronize topic management and isolate other groups, bots 
   await dispatch(app, bob, '/chat new 第二个话题');
   assert.match(await dispatch(app, alice, '/chat'), /当前：第二个话题/);
   await dispatch(app, alice, '/chat ' + first.id);
-  await dispatch(app, bob, '/chat rename 大家的话题');
-  assert.match(await dispatch(app, alice, '/chat'), /当前：大家的话题/);
+  assert.match(await dispatch(app, bob, '/chat'), /当前：测试群/);
   await dispatch(app, bob, '/chat close');
-  assert.doesNotMatch(await dispatch(app, alice, '/chat'), /大家的话题/);
+  assert.doesNotMatch(await dispatch(app, alice, '/chat'), /测试群/);
 });
 
 test('switching group sharing preserves separate personal and shared topics across restarts', async () => {
@@ -750,10 +716,6 @@ test('shared group web task controls work across members and restart', async () 
   assert.equal(bob.sent.at(-1), '共享回答');
   const outsider = groupSession('outside', '', { channelId: 'other-group', stripped: { appel: true } });
   assert.match(await dispatch(app, outsider, '/task ' + first.id), /未找到你的任务/);
-  await dispatch(app, alice, '/notify off');
-  await dispatch(app, bob, '/notify on');
-  assert.match(await dispatch(app, alice, '/notify'), /已关闭/);
-  assert.match(await dispatch(app, bob, '/notify'), /已开启/);
   for (const dispose of app.disposes) dispose();
   fs.rmSync(path.join(app.root, 'web-bridge-port'));
   app = apply({ ...config, dataDir: app.root });
@@ -837,15 +799,14 @@ test('command permissions default to user access and deny management commands be
   const help = await slash(app, '/help all');
   assert.match(help, /命令权限：普通用户/);
   assert.doesNotMatch(help, /\/provider|\/webmodel|\/model|\/backend|\/reasoning|create|edit|delete/);
-  for (const name of ['/bridge.help', '/chat', '/mode', '/skill', '/task', '/notify'])
+  for (const name of ['/bridge.help', '/chat', '/mode', '/skill', '/task'])
     assert.ok(help.includes(name), name);
-  assert.doesNotMatch(help, /\/new|\/rename|\/close|\/status|\/stop|\/retry|\/logs|\/groupfriend|\/preset/);
+  assert.doesNotMatch(help, /\/new|\/rename|\/close|\/status|\/stop|\/retry|\/logs|\/notify|\/groupfriend|\/preset/);
 });
 
 test('command permissions allow everyday personal conversations, skills and task controls', async () => {
   const app = apply({ commandPermissions: true, adminUsers: ['manager'], notifyProgress: false });
   assert.match(await slash(app, '/chat new 日常话题'), /已开启/);
-  assert.match(await slash(app, '/chat rename 我的话题'), /已重命名/);
   const chat = JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items[0];
   assert.match(await slash(app, '/chat ' + chat.id), /已切换/);
   assert.match(await slash(app, '/skill summarize-text'), /已选择技能/);
@@ -873,7 +834,6 @@ test('command permissions allow everyday personal conversations, skills and task
   assert.equal(retry.sent.at(-1), '网页回答 日常提问');
   assert.equal(jobFiles(app.root).length, 1);
   assert.match(await slash(app, '/task stop'), /任务已结束/);
-  assert.match(await slash(app, '/notify off'), /已关闭/);
   assert.match(await slash(app, '/task ' + job.id, { userId: 'manager' }), /未找到你的任务/);
   assert.match(await slash(app, '/chat ' + chat.id, { userId: 'manager' }), /未找到你的会话/);
   assert.match(await slash(app, '/chat close'), /已关闭/);
@@ -900,8 +860,8 @@ test('command permissions protect shared group changes while users can read and 
   await dispatch(app, manager, '/chat new 群共享话题');
   const file = path.join(app.root, 'conversations.json'), before = fs.readFileSync(file, 'utf8');
   const chat = JSON.parse(before).items[0];
-  for (const text of ['/chat new', '/chat ' + chat.id, '/chat rename 改名', '/chat close', '/task stop',
-    '/chat use ' + chat.id, '/mode 工作', '/skill summarize-text', '/skill off', '/skill SHOW summarize-text'])
+  for (const text of ['/chat new', '/chat ' + chat.id, '/chat close', '/task stop',
+    '/mode 工作', '/skill summarize-text', '/skill off', '/skill SHOW summarize-text'])
     assert.match(await dispatch(app, bob, text), /需要开发 \/ 管理权限/, text);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
   assert.deepEqual(jobFiles(app.root), []);
@@ -910,7 +870,9 @@ test('command permissions protect shared group changes while users can read and 
   assert.match(await dispatch(app, bob, '/skill show summarize-text'), /技能：summarize-text/);
   const help = await dispatch(app, bob, '/help all');
   assert.doesNotMatch(help, /\/new|\/rename|\/close|\/stop|\/provider|\/webmodel|\/model|\/backend|\/reasoning|create|edit|delete/);
-  assert.doesNotMatch(await dispatch(app, bob, '/help 会话'), /\/chat (?:new|use|rename|close)/);
+  const chatHelp = await dispatch(app, bob, '/help 会话');
+  assert.match(chatHelp, /^\/chat：查看本群共享话题列表/m);
+  assert.doesNotMatch(chatHelp, /\/chat (?:new|close|\[编号\])/);
   assert.doesNotMatch(await dispatch(app, bob, '/help 任务'), /\/task stop/);
   const { port, token } = await bridgeOf(app.root);
   const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
@@ -928,7 +890,7 @@ test('command permissions protect shared group changes while users can read and 
   assert.match(await dispatch(app, bob, '/task'), /回复已取回/);
   const nativeAdmin = groupSession('native-admin', '', { stripped: { appel: true }, event: { member: { roles: [{ id: 'admin' }] } } });
   assert.match(await dispatch(app, nativeAdmin, '/admin provider gemini'), /需要开发 \/ 管理权限/);
-  assert.match(await dispatch(app, manager, '/chat rename 管理员改名'), /已重命名/);
+  assert.match(await dispatch(app, manager, '/chat new 管理员新话题'), /已开启：管理员新话题/);
 });
 
 test('command permissions reserve backend connection probes for management accounts', async () => {
@@ -970,7 +932,7 @@ test('daily help lists only common commands and stays local and authorized', asy
   assert.deepEqual(help.match(/^\/[a-z.]+/gm), ['/bridge.help', '/chat', '/mode', '/task']);
   assert.ok(help.length < 600, 'daily help should fit in one short message');
   const registered = app.stages.filter(s => s.kind === 'command').map(s => s.name);
-  assert.deepEqual(registered, ['bridge.help', 'chat', 'mode', 'task', 'skill', 'notify', 'admin', 'chat.new', 'task.retry', 'task.stop']);
+  assert.deepEqual(registered, ['bridge.help', 'chat', 'mode', 'task', 'skill', 'admin', 'chat.new', 'task.stop']);
   assert.equal(await dispatch(app, session(), '/help'), help);
   assert.equal(await slash(app, '/help', { userId: 'bob' }), undefined);
   assert.equal(await slash(app, '/help', { isDirect: false }), undefined);
@@ -1137,54 +1099,37 @@ test('mode help stays concise, advanced commands remain available, and invalid s
   assert.deepEqual(jobFiles(app.root), []);
 });
 
-test('notification preferences persist and remain isolated by user and chat', async () => {
-  const app = apply({ groupChat: true });
-  assert.match(await slash(app, '/notify'), /已关闭/);
-  assert.match(await slash(app, '/notify on'), /已开启/);
-  assert.match(await slash(app, '/notify wat'), /用法/);
-  assert.match(await slash(app, '/notify'), /已开启/);
-  assert.match(await slash(app, '/notify', { userId: 'bob' }), /已关闭/);
-  assert.match(await slash(app, '/notify', { isDirect: false, channelId: 'group', stripped: { appel: true, content: '/notify' } }), /已关闭/);
-  const { Preferences } = require('../src/core/preferences.cjs');
-  assert.equal(new Preferences(path.join(app.root, 'preferences.json')).enabled('alice', 'qq:alice'), true);
-  assert.match(await dispatch(app, session(), '/notify off'), /已关闭/);
-  assert.match(await slash(app, '/notify'), /已关闭/);
-  assert.equal(new Preferences(path.join(app.root, 'preferences.json'), true).enabled('alice', 'qq:alice'), false);
-  assert.deepEqual(jobFiles(app.root), []);
-});
-
 test('slash routing preserves full names, accepts case and whitespace, and rejects extra arguments locally', async () => {
   const app = apply();
   assert.match(await slash(app, '  /CHAT\tNEW\t新 话题  '), /已开启：新 话题/);
   assert.match(await slash(app, '/chat'), /新 话题/);
   assert.match(await slash(app, '/help extra'), /用法：\/bridge\.help/);
   assert.match(await slash(app, '/task one two'), /用法：\/task/);
+  assert.match(await slash(app, '/chat one two'), /用法：\/chat/);
   assert.match(await slash(app, '/chat close one two'), /用法：\/chat close/);
-  assert.match(await slash(app, '/notify on extra'), /用法：\/notify/);
-  assert.match(await slash(app, '/notify'), /已关闭/);
   assert.deepEqual(jobFiles(app.root), []);
 });
 
 test('removed legacy slash aliases report unknown command without creating jobs or state', async () => {
   const app = apply();
-  for (const text of ['/backend web', '/new 旧名称', '/rename 新名称', '/close', '/status', '/stop', '/retry', '/logs off', '/provider gemini', '/model', '/reasoning high', '/preset list'])
+  for (const text of ['/backend web', '/new 旧名称', '/rename 新名称', '/close', '/status', '/stop', '/retry', '/logs off', '/notify', '/notify on', '/bhelp', '/task.retry', '/provider gemini', '/model', '/reasoning high', '/preset list'])
     assert.match(await slash(app, text), /没有这个命令/);
+  assert.match(await slash(app, '/chat rename 改名'), /用法：\/chat/);
+  assert.match(await slash(app, '/chat use id'), /用法：\/chat/);
   assert.deepEqual(jobFiles(app.root), []);
   assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
-  assert.equal(fs.existsSync(path.join(app.root, 'preferences.json')), false);
 });
 
 test('all short commands remain gated by private authorization and group mentions', async () => {
   const app = apply({ allowedUsers: ['alice'], groupChat: true });
-  for (const text of ['/help', '/bridge.help', '/chat new', '/chat', '/chat use id', '/chat rename 名称', '/chat close',
-    '/task', '/task stop', '/task retry', '/notify off', '/admin', '/admin provider gemini', '/admin webmodel 4 Hydrogen', '/admin reasoning high',
+  for (const text of ['/help', '/bridge.help', '/chat new', '/chat', '/chat close',
+    '/task', '/task stop', '/task retry', '/admin', '/admin provider gemini', '/admin webmodel 4 Hydrogen', '/admin reasoning high',
     '/mode 工作', '/skill', '/skill show summarize-text', '/skill summarize-text', '/skill off']) {
     assert.equal(await slash(app, text, { userId: 'mallory' }), undefined);
     assert.equal(await slash(app, text, { isDirect: false, channelId: 'group', stripped: { appel: false, content: text } }), undefined);
   }
   assert.deepEqual(jobFiles(app.root), []);
   assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
-  assert.equal(fs.existsSync(path.join(app.root, 'preferences.json')), false);
 });
 test('/admin reasoning stays local, validates input and follows the selected conversation', async () => {
   const app = apply({ groupChat: true });
@@ -1269,8 +1214,12 @@ test('bare words and image captions are forwarded; unknown slash commands return
   assert.equal(jobs.find(j => j.messageId === 'caption').input[0].text, '/task stop');
 });
 
-test('receipts and progress are silent by default and live toggles take effect', async () => {
-  const app = apply();
+test('receipts and progress are silent by default and obey notifyProgress', async () => {
+  const dataDir = temp();
+  const legacyFile = path.join(dataDir, 'preferences.json');
+  const legacyPreferences = JSON.stringify({ [JSON.stringify(['alice', 'qq:alice'])]: true });
+  fs.writeFileSync(legacyFile, legacyPreferences);
+  const app = apply({ dataDir });
   const { port, token } = await bridgeOf(app.root);
   const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: { 'x-bridge-token': token } });
   await beat();
@@ -1283,26 +1232,14 @@ test('receipts and progress are silent by default and live toggles take effect',
     if (!job) await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.ok(job);
-  // Move only Date.now forward: no real minute-long sleeps or timeout expiry.
   const [{ startedAt }] = jobFiles(app.root);
   const now = Date.now;
-  let elapsed = 59999;
+  let elapsed = 60000;
   Date.now = () => startedAt + elapsed;
   try {
     const tick = app.timers.find(t => t.ms === 10000).fn;
-    await slash(app, '/notify on');
     await tick();
     assert.deepEqual(s.sent, []);
-    await slash(app, '/notify off');
-    elapsed = 60000;
-    await tick();
-    assert.deepEqual(s.sent, []);
-    assert.match(await dispatch(app, s, '/task'), /任务/);
-    await slash(app, '/notify on');
-    await tick();
-    await tick();
-    assert.deepEqual(s.sent, [`任务 ${job.id} 仍在处理。`]);
-    await slash(app, '/notify off');
   } finally { Date.now = now; }
   const response = await fetch(`http://127.0.0.1:${port}/result`, {
     method: 'POST', headers: { 'x-bridge-token': token, 'Content-Type': 'application/json' },
@@ -1312,7 +1249,40 @@ test('receipts and progress are silent by default and live toggles take effect',
   await settle(app.root);
   assert.equal(s.sent.at(-1), '最终结果');
   assert.equal(await dispatch(app, s), undefined, 'duplicate deliveries stay silent');
-  assert.equal(jobFiles(app.root).length, 1);
+  assert.equal(fs.readFileSync(legacyFile, 'utf8'), legacyPreferences);
+
+  const loud = apply({ notifyProgress: true });
+  const loudBridge = await bridgeOf(loud.root);
+  const loudBeat = () => fetch(`http://127.0.0.1:${loudBridge.port}/state`, { headers: { 'x-bridge-token': loudBridge.token } });
+  await loudBeat();
+  const s2 = session({ elements: [{ type: 'text', attrs: { content: '你好' } }] });
+  await dispatch(loud, s2);
+  let job2;
+  for (let attempt = 0; attempt < 300 && !job2; attempt++) {
+    job2 = (await (await loudBeat()).json()).job;
+    if (!job2) await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(job2);
+  assert.deepEqual(s2.sent, [`已接收 ${job2.id}。`]);
+  const [{ startedAt: started2 }] = jobFiles(loud.root);
+  elapsed = 59999;
+  Date.now = () => started2 + elapsed;
+  try {
+    const tick2 = loud.timers.find(t => t.ms === 10000).fn;
+    await tick2();
+    assert.deepEqual(s2.sent, [`已接收 ${job2.id}。`]);
+    elapsed = 60000;
+    await tick2();
+    await tick2();
+    assert.deepEqual(s2.sent, [`已接收 ${job2.id}。`, `任务 ${job2.id} 仍在处理。`]);
+  } finally { Date.now = now; }
+  const done2 = await fetch(`http://127.0.0.1:${loudBridge.port}/result`, {
+    method: 'POST', headers: { 'x-bridge-token': loudBridge.token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: job2.id, provider: 'chatgpt', threadId: THREAD, segments: [{ type: 'text', text: '完成' }] }),
+  });
+  assert.equal(done2.status, 200);
+  await settle(loud.root);
+  assert.equal(s2.sent.at(-1), '完成');
 });
 
 test('the default notification setting still reports terminal failures', async () => {
@@ -1424,10 +1394,10 @@ test('quoted content shares input limits and never becomes a management command'
   assert.match(await dispatch(app, s), /文字最多/);
   s.quote = { elements: Array.from({ length: 3 }, () => ({ type: 'img', attrs: { src: png() } })) };
   assert.match(await dispatch(app, s), /最多发送 2 张/);
-  s.quote = { elements: [{ type: 'text', attrs: { content: '/notify off' } }] };
+  s.quote = { elements: [{ type: 'text', attrs: { content: '/chat new 不会被执行' } }] };
   await dispatch(app, s);
   assert.equal(jobFiles(app.root).length, 1);
-  assert.equal(fs.existsSync(path.join(app.root, 'preferences.json')), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items.length, 1);
 });
 
 
@@ -1618,7 +1588,7 @@ test('mode switching is blocked while image preparation owns the conversation', 
   const chats = new Conversations(file);
   const config = normalizeConfig({ allowedUsers: ['alice'], dataDir: root, notifyProgress: false }, root);
   let release; const gate = new Promise(resolve => { release = resolve; });
-  const bot = createBot(config, { chats, skills: {}, preferences: { enabled: () => false },
+  const bot = createBot(config, { chats, skills: {},
     ...require('./helpers/adapters.cjs').adapters({ chats, config, web: { run: async () => { throw Error('offline'); }, close: () => {} } }), logger: { warn: () => {} },
     imageLoader: async (...args) => { await gate; return downloadImage(...args); } });
   const s = session({ messageId: 'preparing', elements: [{ type: 'img', attrs: { src: png() } }] });
