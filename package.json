@@ -1,12 +1,11 @@
 {
   "name": "koishi-plugin-chatgpt-bridge",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页接入 QQ，支持连续对话、图片问答、网页生图改图、原生技能及多话题管理，并暴露 ctx.chatgptBridge 服务供生态插件复用。",
   "main": "src/index.cjs",
   "types": "index.d.ts",
   "workspaces": [
-    "packages/group-gallery",
-    "packages/group-friend"
+    "packages/group-gallery"
   ],
   "author": "Mlnikko",
   "homepage": "https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge#readme",
@@ -19,7 +18,6 @@
     "chatgpt",
     "gemini",
     "qq",
-    "lmstudio",
     "ai",
     "deepseek"
   ],
@@ -33,6 +31,7 @@
     "browser-extension/worker-state.js",
     "browser-extension/provider-settings.js",
     "browser-extension/providers/gemini/page.js",
+    "browser-extension/providers/gemini/settings.js",
     "browser-extension/providers/gemini/worker.js",
     "browser-extension/providers.js",
     "browser-extension/providers/chatgpt/page.js",
@@ -48,16 +47,15 @@
     "docs/release-notes.md",
     "docs/operations.md",
     "docs/user-guide.md",
-    "docs/three-modes.md",
     "docs/publishing.md",
     "docs/architecture.md",
     "docs/extending.md",
     "docs/runtime.md",
     "docs/gemini.md",
     "browser-extension/providers/deepseek/page.js",
+    "browser-extension/providers/deepseek/settings.js",
     "browser-extension/providers/deepseek/worker.js",
     "docs/deepseek.md",
-    "docs/group-friend.md",
     "docs/command-permissions.md",
     "docs/commands.md",
     "docs/release-readiness.md"

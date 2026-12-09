@@ -3,7 +3,7 @@ const { modeOf, modeLabel, normalizeMode } = require('../core/modes.cjs');
 const { submissionText } = require('../core/message.cjs');
 const { textMessage, safeReason } = require('../lib/feedback.cjs');
 const { CommandPermissions, COMMAND_ROLES } = require('../core/command-permissions.cjs');
-const { COMMAND_CATALOG, HELP_SECTIONS, ROOT_ORDER, DAILY_COMMANDS } = require('./catalog.cjs');
+const { COMMAND_CATALOG, HELP_SECTIONS, ROOT_ORDER, DAILY_COMMANDS } = require('../core/command-catalog.cjs');
 
 const rootOf = item => item.path.split(' ')[0];
 const rootOrder = item => ROOT_ORDER.indexOf(rootOf(item));

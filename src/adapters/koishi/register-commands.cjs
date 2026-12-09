@@ -1,16 +1,7 @@
 'use strict';
 const { toSegments } = require('./message.cjs');
 const { submissionText } = require('../../core/message.cjs');
-
-const ROOT_COMMANDS = Object.freeze([
-  { name: 'bridge.help', definition: 'bridge.help [topic:text]', aliases: ['/bridge.help', '/bhelp', '/help'], description: '查看 Koishi AI Chat Bridge 帮助', canonical: '/help' },
-  { name: 'chat', definition: 'chat [rest:text]', aliases: ['/chat'], description: '查看、新建、切换、重命名或关闭网页话题', canonical: '/chat' },
-  { name: 'mode', definition: 'mode [rest:text]', aliases: ['/mode'], description: '切换聊天或工作模式', canonical: '/mode' },
-  { name: 'task', definition: 'task [rest:text]', aliases: ['/task'], description: '查询、停止或重发网页任务', canonical: '/task' },
-  { name: 'skill', definition: 'skill [rest:text]', aliases: ['/skill'], description: '管理工作模式原生 @技能', canonical: '/skill' },
-  { name: 'notify', definition: 'notify [rest:text]', aliases: ['/notify'], description: '开关过程通知（on / off）', canonical: '/notify' },
-  { name: 'admin', definition: 'admin [rest:text]', aliases: ['/admin'], description: '管理网页后台、网页模型与推理程度', canonical: '/admin' },
-]);
+const { ROOT_COMMANDS } = require('../../core/command-catalog.cjs');
 
 function normalizeToCanonical(raw, spec) {
   const trimmed = String(raw || '').trim();

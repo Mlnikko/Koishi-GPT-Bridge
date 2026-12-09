@@ -35,7 +35,8 @@ async function loadInputs(task){
 }
 async function api(route,body){
  const timeoutMs=route==='/result'&&body?.segments?.some(part=>part.webImageUrl)?30000:10000;
- const response=await bridgeFetch(bridgeConfig.url+route,{method:body?'POST':'GET',headers:{'x-bridge-token':bridgeConfig.token,'x-bridge-capabilities':'reasoning,native-skills,web-modes,provider-gemini-v1,provider-deepseek-v1,provider-gemini-settings-v1,provider-deepseek-settings-v1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(timeoutMs)});
+ const capabilities=typeof bridgeCapabilities==='function'?bridgeCapabilities():'';
+ const response=await bridgeFetch(bridgeConfig.url+route,{method:body?'POST':'GET',headers:{'x-bridge-token':bridgeConfig.token,'x-bridge-capabilities':capabilities,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(timeoutMs)});
  try{return await response.json();}catch(err){err.retryable=true;throw err;}
 }
 // Reply images travel as raw bytes: base64 inside the JSON result would inflate

@@ -23,3 +23,17 @@ test('management roles use the actual platform account rather than names or grou
   assert.equal(permissions.isAdmin({ platform: 'qq', userId: 'user', username: 'admin',
     event: { member: { roles: [{ id: 'owner' }] } } }), false);
 });
+
+test('management roles resolve through injected Platforms adapters without hardcoding QQ', () => {
+  const { Platforms } = require('../../src/core/platforms.cjs');
+  const stub = id => ({
+    id, label: id, accepts: () => true, owner: s => `${id}:${s.userId}`,
+    read: () => [], generationDeadline: () => Infinity, expiredMessage: () => '',
+    isFresh: () => true, assertFresh() {}, render: () => '', send: async () => {},
+  });
+  const platforms = new Platforms([stub('telegram')]);
+  const permissions = new CommandPermissions({ adminUsers: ['telegram:boss'] }, { platforms });
+  assert.equal(permissions.isAdmin({ platform: 'telegram', userId: 'boss' }), true);
+  assert.equal(permissions.isAdmin({ platform: 'telegram', userId: 'guest' }), false);
+  assert.equal(permissions.isAdmin({ platform: 'qq', userId: 'boss' }), false);
+});

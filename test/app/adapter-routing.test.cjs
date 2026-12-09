@@ -69,13 +69,14 @@ test('another provider and platform use the real queue, durable ID, delivery and
   bot.close(); assert.equal(closed, true);
 });
 
-test('legacy provider inference is read-only and an unknown or incompatible provider never falls back', () => {
-  const records = [{}, { skill: { name: 'skill' } }, { backend: 'lmstudio' }];
+test('default provider inference is read-only and an unknown or uninstalled provider never falls back', () => {
+  const records = [{}, { skill: { name: 'skill' } }, { provider: 'lmstudio' }];
   const snapshot = structuredClone(records);
-  assert.deepEqual(records.map(providerOf), ['chatgpt', 'chatgpt', 'chatgpt']);
+  assert.deepEqual(records.map(providerOf), ['chatgpt', 'chatgpt', 'lmstudio']);
   assert.deepEqual(records, snapshot);
   const providers = new Providers([provider()]);
   assert.throws(() => providers.forRecord({ provider: 'unknown' }), /未安装/);
+  assert.throws(() => providers.forRecord({ provider: 'lmstudio' }), /未安装/);
   assert.throws(() => providers.forRecord({ provider: 'fixture-web', mode: 'work' }), /不支持/);
   assert.throws(() => new Providers([provider(), provider()]), /重复/);
 });

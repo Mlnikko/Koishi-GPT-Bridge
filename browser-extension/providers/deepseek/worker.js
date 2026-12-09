@@ -4,7 +4,7 @@ const deepseekWorker=(()=>{
  const post=(route,body)=>api(route,{...body,provider:'deepseek'});
  const store=storeCurrent;
  const {activateTask,restoreFocus}=createTaskFocus('DeepSeek');
- const settings=createTaskSettings('DeepSeek',page,store);
+ const settings=createTaskSettings('DeepSeek',page,store,{verifyStep:'verify'});
  async function page(current,op,extra={}){
   const tab=await chrome.tabs.get(current.tabId);
   if(!tab.url||tab.url==='about:blank'||/^(?:chrome|edge):\/\/newtab/.test(tab.url)){
@@ -14,7 +14,7 @@ const deepseekWorker=(()=>{
   if(!tab.url.startsWith('https://chat.deepseek.com/'))throw Error('专用标签页已离开 DeepSeek，请检查登录状态');
   if(tab.status==='loading')return {pageLoading:true};
   const results=await chrome.scripting.executeScript({target:{tabId:current.tabId},
-   func:op==='settings'?webSettingsPageStep:deepseekPageStep,args:[op,{...current,...extra,workerRevision:WORKFLOW_REVISION}]});
+   func:op==='settings'?deepseekSettingsPageStep:deepseekPageStep,args:[op,{...current,...extra,workerRevision:WORKFLOW_REVISION}]});
   const result=results[0]?.result;
   if(!result)throw Error('DeepSeek 页面脚本未返回结果');
   if(op==='inspect'){result.tabActive=tab.active;result.windowId=tab.windowId;}

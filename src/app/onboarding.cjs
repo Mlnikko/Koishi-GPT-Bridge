@@ -23,19 +23,22 @@ function registerOnboarding(ctx, { web, version, baseDir, packageRoot = path.joi
     const saveJobs = new Map();
     const dialog = new AbortController();
     scope.on?.('dispose', () => dialog.abort());
+    const connection = () => web.connectionInfo();
     const ready = async () => {
-      await web.ready;
-      if (web.closed || dialog.signal.aborted) throw Error('插件已停用，请启用后重新打开安装向导。');
+      await connection().ready;
+      if (connection().closed || dialog.signal.aborted) throw Error('插件已停用，请启用后重新打开安装向导。');
     };
     scope.console.addEntry(consoleEntry(packageRoot, baseDir));
     scope.console.addListener('chatgpt-bridge/setup', async () => {
       await ready();
+      const info = connection();
       const health = web.health();
-      return { version, bridgeUrl: `http://127.0.0.1:${web.port}`, browserOnline: health.online, busy: health.busy };
+      return { version, bridgeUrl: `http://127.0.0.1:${info.port}`, browserOnline: health.online, busy: health.busy };
     }, { authority: 4 });
     scope.console.addListener('chatgpt-bridge/download-extension', async () => {
       await ready();
-      const archive = extensionPackage({ packageRoot, version, port: web.port, token: web.token });
+      const info = connection();
+      const archive = extensionPackage({ packageRoot, version, port: info.port, token: info.token });
       return { filename: archive.filename, base64: archive.bytes.toString('base64') };
     }, { authority: 4 });
     scope.console.addListener('chatgpt-bridge/save-extension', async options => {
@@ -52,14 +55,16 @@ function registerOnboarding(ctx, { web, version, baseDir, packageRoot = path.joi
           Promise.resolve().then(async () => {
             const outputFile = await chooseFile({ filename: `chatgpt-bridge-${version}.zip`, signal: dialog.signal });
             await ready();
+            const info = connection();
             job.result = outputFile === null ? { cancelled: true }
-              : saveExtensionArchive({ packageRoot, version, port: web.port, token: web.token, outputFile });
+              : saveExtensionArchive({ packageRoot, version, port: info.port, token: info.token, outputFile });
           }).catch(cause => { job.error = cause; }).finally(() => { job.pending = false; });
         }
         return { saveId: saveJob.id };
       }
-      return saveExtensionArchive({ packageRoot, version, port: web.port, token: web.token,
-        outputDir: path.join(web.root, 'downloads') });
+      const info = connection();
+      return saveExtensionArchive({ packageRoot, version, port: info.port, token: info.token,
+        outputDir: path.join(info.root, 'downloads') });
     }, { authority: 4 });
     scope.console.addListener('chatgpt-bridge/extension-save-status', async saveId => {
       await ready();
@@ -69,10 +74,12 @@ function registerOnboarding(ctx, { web, version, baseDir, packageRoot = path.joi
       if (job.error) throw job.error;
       return job.result;
     }, { authority: 4 });
+    // Retained as a compatible admin RPC alongside the ZIP-only setup UI.
     scope.console.addListener('chatgpt-bridge/export-extension', async () => {
       await ready();
-      return exportExtension({ packageRoot, version, port: web.port, token: web.token,
-        outputDir: path.join(web.root, 'browser-extension') });
+      const info = connection();
+      return exportExtension({ packageRoot, version, port: info.port, token: info.token,
+        outputDir: path.join(info.root, 'browser-extension') });
     }, { authority: 4 });
   });
 }

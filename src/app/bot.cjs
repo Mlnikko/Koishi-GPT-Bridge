@@ -13,13 +13,12 @@ const { downloadImage } = require('../lib/image.cjs');
 const { createRunner } = require('./engines.cjs');
 const { conversation, conversationOwner, defaultChatName } = require('./session-scope.cjs');
 const { CommandPermissions } = require('../core/command-permissions.cjs');
-const { isImageJob, shouldPublishImageJob, imageJobCaption } = require('../lib/image-job.cjs');
+const { createImageJobs } = require('./image-jobs.cjs');
 
-function createBot(config, { chats, skills, preferences, providers, platforms, logger, onGeneratedImages, imageLoader = downloadImage }) {
+function createBot(config, { chats, skills, preferences, providers, platforms, logger, onGeneratedImages, permissions = new CommandPermissions(config, { platforms }), imageLoader = downloadImage }) {
   const { dataDir: root, maxTextChars, maxReplyChars, maxInputImages, maxInputBytes,
     sendTimeoutMs, mediaSendTimeoutMs, replyTimeoutMs } = config;
   const sessions = new Map();
-  const permissions = new CommandPermissions(config);
   const acknowledgements = new Map();
   const preparing = new Set();
   function busy(chat) {
@@ -35,27 +34,26 @@ function createBot(config, { chats, skills, preferences, providers, platforms, l
     if (j.status !== 'running') sessions.delete(j.id);
     if (!session) return;
     if (j.status === 'ready') {
-      if (shouldPublishImageJob(j)) onGeneratedImages?.(j, session);
+      if (imageJobs.shouldPublish(j)) onGeneratedImages?.(j, session);
       const message = await deliver(j, session);
       if (message) await send(session, message).catch(() => {});
-    }
-    else if (j.status === 'failed') {
+    } else if (j.status === 'failed') {
       await acknowledgements.get(j.id);
       try {
-        const heading = isImageJob(j) ? `${imageJobCaption(j)}\n图片生成失败（任务 ${j.id}）` : `任务 ${j.id} 失败`;
-        await send(session, textMessage(`${heading}：${safeReason(j.error)}`));
+        await send(session, textMessage(`${imageJobs.failureHeading(j)}：${safeReason(j.error)}`));
         j.feedbackDelivery = 'sent';
-      }
-      catch (err) {
+      } catch (err) {
         j.feedbackDelivery = 'failed'; j.deliveryError = String(err.message).slice(0, 300);
         try { logger.warn(`任务 ${j.id} 的失败反馈未送达，请使用「/task ${j.id}」查询。`); } catch {}
       }
       q.save(j);
     }
   }, { maxImages: maxInputImages, maxChars: maxTextChars });
+
   const fresh = s => platforms.forSession(s).isFresh(s);
   const userOwner = s => platforms.forSession(s).owner(s);
   const owner = s => conversationOwner(s, userOwner(s), config);
+  const imageJobs = createImageJobs({ queue: q, providers, sessions, userOwner, conversation });
   const send = (...args) => delivery.send(...args);
   const notifications = s => preferences.enabled(userOwner(s), conversation(s));
   const executionLabel = record => {
@@ -75,7 +73,8 @@ function createBot(config, { chats, skills, preferences, providers, platforms, l
   const delivery = new Delivery({ platforms, save: job => q.save(job), status, maxChars: maxTextChars,
     maxTotal: maxReplyChars, sendTimeoutMs, mediaSendTimeoutMs });
   const deliver = (job, session) => delivery.deliver(job, session, {
-    beforeSend: acknowledgements.get(job.id), imageCaption: imageJobCaption(job),
+    beforeSend: acknowledgements.get(job.id),
+    policy: imageJobs.deliveryPolicy(job),
   });
 
   async function forward(session) {
@@ -132,37 +131,22 @@ function createBot(config, { chats, skills, preferences, providers, platforms, l
         void acknowledgement.then(() => acknowledgements.delete(job.id));
       }
       void q.pump();
+    } catch (err) {
+      return textMessage(safeReason(err.message));
+    } finally {
+      preparing.delete(chat);
+      if (staging) { try { fs.rmSync(staging, { recursive: true, force: true }); } catch {} }
     }
-    catch (err) { return textMessage(safeReason(err.message)); }
-    finally { preparing.delete(chat); if (staging) { try { fs.rmSync(staging, { recursive: true, force: true }); } catch {} } }
   }
 
   const currentChat = session => chats.current(owner(session), conversation(session));
-  const findImageJob = key => q.jobs.find(job => isImageJob(job) && job.messageId === key)?.id;
-  function submitImage(session, { key, prompt, caption, publishToGallery = false }) {
-    if (typeof key !== 'string' || !key || typeof caption !== 'string' || !caption.trim()
-      || typeof prompt !== 'string' || !prompt.trim()) throw Error('生图任务需要唯一编号、提示词和图片说明');
-    const known = findImageJob(key);
-    if (known) return known;
-    const input = [{ type: 'text', text: prompt }];
-    const task = { mode: 'chat', provider: 'chatgpt', input };
-    providers.forTask(task);
-    const { job, duplicate } = q.enqueue({ owner: userOwner(session), conversation: conversation(session),
-      messageId: key, mode: task.mode, provider: task.provider, segments: input, imageCaption: caption,
-      publishToGallery: Boolean(publishToGallery) });
-    if (!duplicate) {
-      sessions.set(job.id, session);
-      setImmediate(() => q.pump());
-    }
-    return job.id;
-  }
   const ensureChat = session => chats.ensure(owner(session), conversation(session), defaultChatName(session, config));
   const currentJob = (session, id) => {
     const channel = conversation(session), chatOwner = owner(session);
     const job = q.find(id, chatOwner, channel, currentChat(session)?.id);
     if (job || !id || chatOwner === userOwner(session)) return job;
     const personal = q.find(id, userOwner(session), channel);
-    return isImageJob(personal) ? personal : undefined;
+    return imageJobs.isImageJob(personal) ? personal : undefined;
   };
   async function switchMode(session, target) {
     const mode = normalizeMode(target);
@@ -198,13 +182,15 @@ function createBot(config, { chats, skills, preferences, providers, platforms, l
   }
   async function notifyProgress() {
     const j = q.active?.job, s = j && sessions.get(j.id);
-    if (!j || isImageJob(j) || j.status !== 'running' || !s || j.progressNotified || !notifications(s)
+    if (!j || imageJobs.isImageJob(j) || j.status !== 'running' || !s || j.progressNotified || !notifications(s)
       || Date.now() - j.startedAt < 60000 || !fresh(s)) return;
     j.progressNotified = true;
     await send(s, `任务 ${j.id} 仍在处理。`).catch(() => {});
   }
   return {
-    forward, findImageJob, submitImage,
+    forward,
+    findImageJob: imageJobs.findImageJob,
+    submitImage: imageJobs.submitImage,
     busy, owner, userOwner, currentChat, ensureChat, currentJob, connectionStatus, taskStatus, switchMode, logs, notifyProgress,
     stop(session, id) {
       const job = currentJob(session, id);

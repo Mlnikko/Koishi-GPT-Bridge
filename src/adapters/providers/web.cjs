@@ -1,6 +1,6 @@
 'use strict';
 const { modeOf } = require('../../core/modes.cjs');
-const { providerContextOf } = require('../../core/providers.cjs');
+const { providerThreadOf } = require('../../core/providers.cjs');
 const { webProvider } = require('../../core/web-providers.cjs');
 
 // Websites share transport/recovery policy, while their DOM workflows and
@@ -13,8 +13,7 @@ function createWebProvider(id, { web, chats, ensureBrowser }) {
       const mode = modeOf(job);
       if (ensureBrowser) await ensureBrowser({ signal, timeoutMs: remaining(), onProgress });
       for (let recovered = false; ; recovered = true) {
-        const settings = providerContextOf(chat, mode, id);
-        const threadId = id === 'chatgpt' ? settings.webThreadId : settings.threadId;
+        const threadId = providerThreadOf(chat, mode, id);
         try {
           return await web.run(job, { signal, timeoutMs: remaining(), remaining, onProgress, threadId,
             requestId: recovered ? job.id + '-recovery' : job.id,
@@ -24,8 +23,7 @@ function createWebProvider(id, { web, chats, ensureBrowser }) {
           if (chat) chats.unbindProvider(chat, id, mode);
           if (recovered || !threadId || err.beforeSubmission !== true || signal?.aborted) throw err;
           onThread(undefined);
-          onProgress(id === 'chatgpt' ? '原网页会话已失效，正在新建会话并自动重试本条消息（仅一次）'
-            : '原 ' + site.label + ' 会话已失效，正在新建会话并重试本条消息（仅一次）');
+          onProgress(site.recoveryNotice);
         }
       }
     },
@@ -33,7 +31,7 @@ function createWebProvider(id, { web, chats, ensureBrowser }) {
       try {
         await web.ready;
         const health = web.health();
-        return '桥接 ' + health.pluginVersion + (id === 'chatgpt' ? '' : '；' + site.label + ' 网页') + '；浏览器'
+        return '桥接 ' + health.pluginVersion + site.statusSuffix + '；浏览器'
           + (health.online ? !site.capability || web.supportsProvider(id) ? '已连接' : '需更新并重载扩展以支持 ' + site.label
             : '未连接，请检查浏览器扩展');
       } catch { return '本机桥接未启动，请检查端口并重启实例'; }

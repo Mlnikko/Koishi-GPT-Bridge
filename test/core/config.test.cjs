@@ -10,6 +10,7 @@ test('configuration normalizes defaults and deduplicates user IDs', () => {
   assert.equal(config.replyTimeoutMs, 300000);
   assert.equal(config.sendTimeoutMs, 20000);
   assert.equal(config.mediaSendTimeoutMs, 60000);
+  assert.equal(config.groupChat, false);
   assert.equal(config.groupChatShared, false);
   assert.equal(config.notifyProgress, false);
   assert.equal(config.commandPermissions, true);
@@ -68,14 +69,41 @@ test('media confirmation has a separate configurable budget and follows a longer
  assert.equal(normalizeConfig({allowedUsers:['*'],mediaSendTimeoutMs:100},'/tmp/bridge').mediaSendTimeoutMs,100);
 });
 
+test('obsolete pre-0.8 config keys are ignored without leaking into normalized runtime config', () => {
+  const config = normalizeConfig({
+    allowedUsers: ['alice'],
+    groupChat: true,
+    lmStudioBaseUrl: 'http://127.0.0.1:1234/v1',
+    lmStudioModel: 'qwen3-8b',
+    lmStudioApiKey: 'secret-token',
+    lmStudioPresetsDir: '/tmp/presets',
+    groupFriendGroups: ['group-1'],
+    groupFriendProvider: 'lmstudio',
+    helpBanner: true,
+    unknownExtra: 'ignored',
+  }, '/tmp/bridge');
+  assert.equal(config.groupChat, true);
+  for (const dropped of [
+    'lmStudioBaseUrl', 'lmStudioModel', 'lmStudioApiKey', 'lmStudioPresetsDir',
+    'groupFriendGroups', 'groupFriendProvider', 'helpBanner', 'unknownExtra',
+  ]) {
+    assert.equal(Object.hasOwn(config, dropped), false, dropped + ' must not leak into runtime config');
+  }
+});
+
 test('malformed access, timing, port and retention settings fail immediately', () => {
   for (const bad of [{ allowedUsers: '*' }, { allowedUsers: [1] }, { allowedUsers: [''] },
     { groupChat: 'false' }, { groupChatShared: 'false' }, { groupChatShared: 1 }, { notifyProgress: 'false' }, { dataDir: {} }, { dataDir: '' },
     { skillsDir: {} }, { skillsDir: '' }, { skillsDir: 'bad\x00path' },
+    { defaultWebProvider: 'lmstudio' }, { defaultWebProvider: 'unknown' }, { defaultWebProvider: 123 },
     { webBridgePort: -1 }, { webBridgePort: 65536 }, { webBridgePort: 1.5 },
     { sendTimeoutMs: 2147483648 }, { mediaSendTimeoutMs: 0 }, { mediaSendTimeoutMs: NaN },
     { mediaSendTimeoutMs: 2147483648 }, { replyTimeoutMs: Infinity }, { retentionDays: -1 },
     { retentionDays: 'invalid' }, { maxInputImages: 11 }]) {
     assert.throws(() => normalizeConfig({ allowedUsers: ['*'], ...bad }, '/tmp/bridge'));
   }
+  assert.throws(
+    () => normalizeConfig({ allowedUsers: ['*'], defaultWebProvider: 'lmstudio' }, '/tmp/bridge'),
+    /defaultWebProvider 必须是/,
+  );
 });

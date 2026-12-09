@@ -7,8 +7,7 @@ const { conversation, defaultChatName } = require('../app/session-scope.cjs');
 const { textMessage } = require('../lib/feedback.cjs');
 const { CommandPermissions } = require('../core/command-permissions.cjs');
 
-function createCommands({ bot, chats, skills, config, readCommand, sendMenu }) {
-  const permissions = new CommandPermissions(config);
+function createCommands({ bot, chats, skills, config, readCommand, sendMenu, permissions = new CommandPermissions(config) }) {
   const registry = new CommandRegistry({ readCommand, permissions });
   const command = (definition, description) => registry.command(definition, description);
   const manage = fn => ({ session }, value) => textMessage(fn(bot.owner(session), conversation(session), value,

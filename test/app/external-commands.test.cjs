@@ -7,7 +7,7 @@ const path = require('node:path');
 const { App, Bot, h } = require('koishi');
 const bridge = require('../../src/index.cjs');
 
-test('Bridge yields slash commands registered by sibling Koishi plugins across DM, groups, group-friend rooms, prefixes, and blocked permissions', async t => {
+test('Bridge yields slash commands registered by sibling Koishi plugins across DM, groups, prefixes, and blocked permissions', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-external-cmds-'));
   const sent = [];
   const app = new App({ prefix: ['/', ''] });
@@ -86,8 +86,11 @@ test('Bridge yields slash commands registered by sibling Koishi plugins across D
 
   // When Koishi already registers 'help', /help resolves to Koishi's help while /bridge.help resolves to Bridge's help.
   assert.deepEqual(await send('/help'), ['koishi-help']);
+  const bridgeHelpCmd = app.$commander.get('bridge.help');
+  assert.ok(!('/help' in (bridgeHelpCmd?._aliases || {})), 'bridge.help should not register a conflicting /help alias');
   const helpReply = await send('/bridge.help');
   assert.match(helpReply.join('\n'), /当前模式：/);
+  assert.match(helpReply.join('\n'), /^\/bridge\.help\b/m);
 
   // Blocked user invoking a sibling plugin's command is neither intercepted nor forwarded to Bridge chat.
   assert.deepEqual(await send('/secret hidden', { userId: 'bob' }), []);

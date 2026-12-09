@@ -462,7 +462,7 @@ test('the open-conversation limit is reported to the user, not thrown into the m
   // ensure() 在转发路径上运行，它抛错必须变成一条回复，否则会变成中间件里的未处理拒绝。
   const root = temp();
   const items = Array.from({ length: 20 }, (_, index) =>
-    ({ id: `aaaaaaa${index}`, owner: 'alice', chat: 'qq:alice', name: `会话${index}`, createdAt: Date.now(), mode: 'chat', contexts: { chat: {}, work: {}, local: {} } }));
+    ({ id: `aaaaaaa${index}`, owner: 'alice', chat: 'qq:alice', name: `会话${index}`, createdAt: Date.now(), mode: 'chat', contexts: { chat: {}, work: {} } }));
   fs.writeFileSync(path.join(root, 'conversations.json'), JSON.stringify({ version: 2, items, current: {} }));
   const built = harness();
   plugin.apply(built.ctx, { allowedUsers: ['*'], dataDir: root, webBridgePort: 0 });
@@ -837,7 +837,7 @@ test('command permissions default to user access and deny management commands be
   const help = await slash(app, '/help all');
   assert.match(help, /命令权限：普通用户/);
   assert.doesNotMatch(help, /\/provider|\/webmodel|\/model|\/backend|\/reasoning|create|edit|delete/);
-  for (const name of ['/help', '/chat', '/mode', '/skill', '/task', '/notify'])
+  for (const name of ['/bridge.help', '/chat', '/mode', '/skill', '/task', '/notify'])
     assert.ok(help.includes(name), name);
   assert.doesNotMatch(help, /\/new|\/rename|\/close|\/status|\/stop|\/retry|\/logs|\/groupfriend|\/preset/);
 });
@@ -967,7 +967,7 @@ test('disabling command permissions restores open commands', async () => {
 test('daily help lists only common commands and stays local and authorized', async () => {
   const app = apply({ allowedUsers: ['alice'], groupChat: true });
   const help = await slash(app, '/help');
-  assert.deepEqual(help.match(/^\/[a-z]+/gm), ['/help', '/chat', '/mode', '/task']);
+  assert.deepEqual(help.match(/^\/[a-z.]+/gm), ['/bridge.help', '/chat', '/mode', '/task']);
   assert.ok(help.length < 600, 'daily help should fit in one short message');
   const registered = app.stages.filter(s => s.kind === 'command').map(s => s.name);
   assert.deepEqual(registered, ['bridge.help', 'chat', 'mode', 'task', 'skill', 'notify', 'admin']);
@@ -1124,12 +1124,11 @@ test('mode help stays concise, advanced commands remain available, and invalid s
   assert.match(await slash(app, '/mode'), /当前模式：聊天/);
   assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
   assert.match(await slash(app, '/mode 工作'), /已切换到工作/);
-  assert.deepEqual((await slash(app, '/help')).match(/^\/[a-z]+/gm), ['/help', '/chat', '/mode', '/task', '/skill']);
+  assert.deepEqual((await slash(app, '/help')).match(/^\/[a-z.]+/gm), ['/bridge.help', '/chat', '/mode', '/task', '/skill']);
   assert.match(await slash(app, '/help all'), /\/admin.*reasoning/);
   assert.doesNotMatch(await slash(app, '/help all'), /\/backend|\/preset/);
   assert.match(await slash(app, '/mode Chat'), /已切换到聊天/);
-  assert.match(await slash(app, '/mode 本地'), /独立插件|\/lm/);
-  for (const bad of ['/mode unknown', '/mode 聊天 extra'])
+  for (const bad of ['/mode 本地', '/mode local', '/mode unknown', '/mode 聊天 extra'])
     assert.match(await slash(app, bad), /用法/);
   for (const command of ['/mode 工作', '/admin provider gemini']) {
     assert.equal(await slash(app, command, { userId: 'mallory' }), undefined);
@@ -1804,38 +1803,10 @@ for (const provider of ['gemini', 'deepseek']) test(provider + ' native settings
  else assert.match(await slash(app,'/admin webmodel arbitrary-version'),/没有独立模型/);
 });
 
-test('a retired local topic cannot forward messages before the user opens a web topic', async t => {
-  const root = temp();
-  const file = path.join(root, 'conversations.json');
-  const legacy = { id: 'legacy01', owner: 'alice', chat: 'qq:alice', name: '旧话题测试', createdAt: 1,
-    mode: 'local', contexts: { chat: {}, work: {}, local: { model: 'fixture-local' } } };
-  fs.writeFileSync(file, JSON.stringify({
-    version: 2, items: [legacy], current: { '["alice","qq:alice"]': legacy.id },
-  }));
-  const app = apply({ dataDir: root, notifyProgress: false });
-  t.after(() => {
-    for (const dispose of app.disposes) dispose();
-    fs.rmSync(root, { recursive: true, force: true });
-  });
-
-  const elements = [{ type: 'text', attrs: { content: '普通消息' } }];
-  assert.match(await dispatch(app, session({ elements })), /原本地话题已停用.*\/lm.*\/chat new/);
-  const list = await slash(app, '/chat');
-  assert.match(list, /原本地话题已停用/);
-  assert.doesNotMatch(list, /旧话题测试|发消息自动创建/);
-  assert.deepEqual(jobFiles(root), []);
-
-  assert.match(await slash(app, '/chat new 网页话题'), /已开启：网页话题/);
-  await dispatch(app, session({ messageId: 'web-message', elements }));
-  const [job] = await settle(root);
-  assert.equal(job.provider, 'chatgpt');
-  assert.notEqual(job.sessionId, legacy.id);
-});
-
-test('Bridge rejects removed local mode cleanly and does not hardcode sibling /lm commands', async () => {
+test('Bridge rejects unsupported modes cleanly and does not hardcode sibling /lm commands', async () => {
   const app = apply({ groupChat: true });
   const direct = session({ messageId: 'lm-direct', elements: [{ type: 'text', attrs: { content: '/lm 你好' } }] });
-  assert.match(await dispatch(app, direct, '/mode 本地'), /独立插件|\/lm/);
+  assert.match(await dispatch(app, direct, '/mode 本地'), /用法：\/mode 聊天 或 \/mode 工作/);
   assert.match(await dispatch(app, direct, '/mode'), /聊天/);
   assert.match(await dispatch(app, direct, '/admin model'), /用法：\/admin/);
   const unmentioned = session({ isDirect: false, channelId: 'room', messageId: 'lm-unmentioned',
@@ -1847,4 +1818,98 @@ test('Bridge rejects removed local mode cleanly and does not hardcode sibling /l
     stripped: { appel: true, content: '/lm 你好' } });
   assert.match(await dispatch(app, mentioned, '/lm 你好'), /没有这个命令：\/lm/);
   assert.deepEqual(jobFiles(app.root), []);
+});
+
+test('chatgptBridge.web.run validates inputs, honors timeoutMs across browser startup and FIFO wait, and rejects after dispose', async t => {
+  const dir = temp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const missingExecutable = path.join(dir, 'nonexistent-browser-bin');
+  const app = apply({
+    autoLaunchBrowser: true,
+    browserExecutablePath: missingExecutable,
+    browserLaunchTimeoutMs: 5000,
+  });
+  const webSvc = app.ctx.chatgptBridge.web;
+
+  // Missing job.id / job.dir / input / unsupported mode fail upfront before touching the browser.
+  await assert.rejects(webSvc.run(null), /网页任务参数无效/);
+  await assert.rejects(webSvc.run({ dir, input: [{ type: 'text', text: 'hi' }] }), /缺少有效编号/);
+  await assert.rejects(webSvc.run({ id: 'j1', input: [{ type: 'text', text: 'hi' }] }), /缺少有效目录/);
+  await assert.rejects(webSvc.run({ id: 'j1', dir, provider: 'deepseek', mode: 'work', input: [{ type: 'text', text: 'hi' }] }), /不支持模式/);
+  await assert.rejects(webSvc.run({ id: 'j1', dir, input: [] }), /缺少输入内容/);
+
+  // ensureBrowser must honor the caller's short timeoutMs instead of falling back to totalTimeoutMs.
+  const startedAt = Date.now();
+  await assert.rejects(
+    webSvc.run({ id: 'j-timeout', dir, input: [{ type: 'text', text: 'hi' }] }, { timeoutMs: 120, ensureBrowser: true }),
+    /超时|不可用/,
+  );
+  assert.ok(Date.now() - startedAt < 2000, 'ensureBrowser ignored caller timeoutMs budget');
+
+  // FIFO waiting deducts from the queued caller's remaining budget.
+  const app2 = apply({ autoLaunchBrowser: false });
+  const { port, token } = await bridgeOf(app2.root);
+  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  await fetch(`http://127.0.0.1:${port}/state`, { headers });
+  const jobDir1 = path.join(dir, 'job1'), jobDir2 = path.join(dir, 'job2');
+  fs.mkdirSync(jobDir1); fs.mkdirSync(jobDir2);
+  const first = app2.ctx.chatgptBridge.web.run({
+    id: 'w1', dir: jobDir1, provider: 'chatgpt', mode: 'chat', input: [{ type: 'text', text: 'first' }],
+  }, { timeoutMs: 5000 });
+  const secondOutcome = app2.ctx.chatgptBridge.web.run({
+    id: 'w2', dir: jobDir2, provider: 'chatgpt', mode: 'chat', input: [{ type: 'text', text: 'second' }],
+  }, { timeoutMs: 80 }).then(() => null, err => err);
+  await new Promise(resolve => setTimeout(resolve, 120));
+  const pending = (await (await fetch(`http://127.0.0.1:${port}/state`, { headers })).json()).job;
+  assert.equal(pending.id, 'w1');
+  await fetch(`http://127.0.0.1:${port}/result`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ id: 'w1', provider: 'chatgpt', threadId: THREAD, segments: [{ type: 'text', text: 'ok' }] }),
+  });
+  assert.deepEqual(await first, [{ type: 'text', text: 'ok' }]);
+  const secondErr = await secondOutcome;
+  assert.match(secondErr?.message || '', /超时/);
+  assert.equal(secondErr?.code, 'reply_expired');
+
+  // Closed bridge rejects immediately.
+  for (const dispose of app2.disposes) dispose();
+  await assert.rejects(
+    app2.ctx.chatgptBridge.web.run({ id: 'w3', dir: jobDir2, input: [{ type: 'text', text: 'after close' }] }),
+    /已关闭/,
+  );
+});
+
+test('chatgptBridge.web.run enriches image segments with resolved asset paths and kind, and exposes scoped sub-services', async t => {
+  const dir = temp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const app = apply({ autoLaunchBrowser: false, allowedUsers: ['alice'] });
+  const { port, token } = await bridgeOf(app.root);
+  const headers = { 'x-bridge-token': token };
+  await fetch(`http://127.0.0.1:${port}/state`, { headers });
+
+  const jobDir = path.join(dir, 'img-job');
+  fs.mkdirSync(jobDir);
+  const running = app.ctx.chatgptBridge.web.run({
+    id: 'w-img', dir: jobDir, provider: 'chatgpt', mode: 'chat', input: [{ type: 'text', text: 'draw' }],
+  }, { timeoutMs: 5000 });
+  await wait();
+  const up = await fetch(`http://127.0.0.1:${port}/result-asset?id=w-img&i=0`, {
+    method: 'POST', headers: { ...headers, 'x-bridge-provider': 'chatgpt' }, body: visionPng(),
+  });
+  assert.equal(up.status, 200);
+  const res = await fetch(`http://127.0.0.1:${port}/result`, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: 'w-img', provider: 'chatgpt', threadId: THREAD, segments: [{ type: 'image', asset: 0 }] }),
+  });
+  assert.equal(res.status, 200);
+  const segments = await running;
+  assert.equal(segments.length, 1);
+  assert.equal(segments[0].kind, 'generated');
+  assert.equal(segments[0].file, path.resolve(jobDir, 'result-0.png'));
+  assert.equal(fs.existsSync(segments[0].file), true);
+
+  // Sub-services are frozen and route sendImage through Platforms rather than hardcoding QQ.
+  assert.equal(typeof app.ctx.chatgptBridge.images.submit, 'function');
+  assert.equal(typeof app.ctx.chatgptBridge.tasks.retry, 'function');
+  assert.throws(() => app.ctx.chatgptBridge.images.send({ platform: 'telegram', userId: 'alice' }, visionPng(), 'image/png'), /未安装机器人平台/);
 });

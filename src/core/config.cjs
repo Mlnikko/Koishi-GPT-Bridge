@@ -1,6 +1,6 @@
 'use strict';
 const path = require('node:path');
-const { normalizeWebProvider } = require('./web-providers.cjs');
+const { WEB_PROVIDERS } = require('./web-providers.cjs');
 
 // Validate the whole configuration before opening files, sockets or timers.
 function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
@@ -50,16 +50,22 @@ function normalizeConfig(config, defaultRoot, baseDir = process.cwd()) {
       throw Error(`${key} 必须是明确的编号数组，不支持 *`);
     return [...new Set(value.map(id => id.trim()))];
   };
+  const rawDefaultWebProvider = config.defaultWebProvider ?? 'chatgpt';
+  const defaultWebProvider = typeof rawDefaultWebProvider === 'string'
+    ? rawDefaultWebProvider.trim().toLowerCase() : '';
+  if (!Object.hasOwn(WEB_PROVIDERS, defaultWebProvider)) {
+    throw Error(`defaultWebProvider 必须是 ${Object.keys(WEB_PROVIDERS).join('、')}`);
+  }
   return {
-    ...config,
     allowedUsers: [...new Set(config.allowedUsers.map(user => user.trim()))],
+    groupChat: config.groupChat ?? false,
     groupChatShared: config.groupChatShared ?? false,
     notifyProgress: config.notifyProgress ?? false,
     commandPermissions: config.commandPermissions ?? true,
     adminUsers: ids('adminUsers'),
     dataDir: path.resolve(baseDir, config.dataDir || defaultRoot),
     skillsDir: config.skillsDir == null ? undefined : path.resolve(baseDir, config.skillsDir),
-    defaultWebProvider: normalizeWebProvider(config.defaultWebProvider ?? 'chatgpt'),
+    defaultWebProvider,
     autoLaunchBrowser: config.autoLaunchBrowser ?? false,
     ...primaryBrowser,
     browserFallbacks,

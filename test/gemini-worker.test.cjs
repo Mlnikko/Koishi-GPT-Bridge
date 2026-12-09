@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-const source=['worker-state.js','provider-settings.js','providers/gemini/worker.js'].map(file=>fs.readFileSync(path.join(__dirname,'../browser-extension',file),'utf8')).join('\n');
+const source=['worker-state.js','provider-settings.js','providers/gemini/settings.js','providers/gemini/worker.js'].map(file=>fs.readFileSync(path.join(__dirname,'../browser-extension',file),'utf8')).join('\n');
 const task={id:'gemini-task',provider:'gemini',mode:'chat',text:'prompt',images:[]};
 const plain=v=>JSON.parse(JSON.stringify(v));
 function worker(current,result,tabs={},windows){

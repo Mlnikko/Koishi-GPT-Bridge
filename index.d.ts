@@ -47,6 +47,7 @@ export interface SubmitImageOptions {
   prompt: string;
   caption: string;
   publishToGallery?: boolean;
+  provider?: 'chatgpt' | 'gemini';
 }
 
 export interface WebBridgeHealth {
@@ -78,16 +79,32 @@ export interface WebTaskOptions {
   ensureBrowser?: boolean;
 }
 
+export type WebResultSegment =
+  | { type: 'text'; text: string }
+  | { type: 'code'; text: string; language?: string }
+  | { type: 'image'; asset: number; mime: string; file: string; kind: 'generated' | 'webReference'; webReference?: boolean };
+
 export interface ChatGPTBridgeWebService {
   health(): WebBridgeHealth;
   hasPendingWork(): boolean;
-  run(job: WebTaskInput, options?: WebTaskOptions): Promise<Array<Record<string, unknown>>>;
+  run(job: WebTaskInput, options?: WebTaskOptions): Promise<WebResultSegment[]>;
 }
 
 export interface ChatGPTBridgeHelpService {
   sections(session: Session): Array<{ id: string; label: string }>;
   describe(session: Session, topic?: string): string;
   status(session: Session): { mode: string; role: string };
+}
+
+export interface ChatGPTBridgeImagesService {
+  findJob(key: string): string | undefined;
+  submit(session: Session, options: SubmitImageOptions): string;
+  send(session: Session, bytes: Buffer, mime: string): Promise<void>;
+}
+
+export interface ChatGPTBridgeTasksService {
+  current(session: Session, id?: string): Record<string, unknown> | undefined;
+  retry(session: Session, id?: string): Promise<string | void> | string | void;
 }
 
 export interface ChatGPTBridgeService {
@@ -99,6 +116,8 @@ export interface ChatGPTBridgeService {
   retry(session: Session, id?: string): Promise<string | void> | string | void;
   readonly web: ChatGPTBridgeWebService;
   readonly help: ChatGPTBridgeHelpService;
+  readonly images: ChatGPTBridgeImagesService;
+  readonly tasks: ChatGPTBridgeTasksService;
 }
 
 export function apply(ctx: Context, config: Config): void;

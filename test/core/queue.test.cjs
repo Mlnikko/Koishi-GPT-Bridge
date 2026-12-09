@@ -321,18 +321,25 @@ test('restart marks uncertain tasks interrupted and preserves completed replies'
   assert.equal(recovered.find(a.id,'alice','qq:alice').status, 'interrupted');
   assert.equal(recovered.find(b.id,'alice','qq:alice').status, 'ready');
 });
-test('job directories from the image-generation era are neither loaded nor deleted', () => {
-  // 生图任务的负载（prompt + inputImages）与现在完全不同，语义也已经不适用。
-  // 跳过而不是删除，是因为那是用户的数据，不该由程序替他决定。
+test('unreadable or unsupported historical job directories are neither loaded nor deleted', () => {
+  // 旧版生图任务或已移除模式（如 mode: 'local'）的目录不加载、不删盘，避免阻塞启动。
   const dir = root();
-  const legacy = path.join(dir, 'aaaaaaaaaaaa');
-  fs.mkdirSync(legacy);
-  fs.writeFileSync(path.join(legacy, 'job.json'), JSON.stringify({
+  const legacyImage = path.join(dir, 'aaaaaaaaaaaa');
+  fs.mkdirSync(legacyImage);
+  fs.writeFileSync(path.join(legacyImage, 'job.json'), JSON.stringify({
     id: 'aaaaaaaaaaaa', owner: 'alice', conversation: 'qq:alice', status: 'ready', prompt: 'a cat', kind: 'image',
+  }));
+  const legacyLocal = path.join(dir, 'bbbbbbbbbbbb');
+  fs.mkdirSync(legacyLocal);
+  fs.writeFileSync(path.join(legacyLocal, 'job.json'), JSON.stringify({
+    version: JOB_VERSION, id: 'bbbbbbbbbbbb', owner: 'alice', conversation: 'qq:alice',
+    createdAt: 1, status: 'ready', delivery: 'sent', mode: 'local', provider: 'lmstudio',
+    input: [{ type: 'text', text: 'hi' }],
   }));
   const q = new JobQueue(dir, async () => {});
   assert.deepEqual(q.jobs, []);
-  assert.equal(fs.existsSync(path.join(legacy, 'job.json')), true);
+  assert.equal(fs.existsSync(path.join(legacyImage, 'job.json')), true);
+  assert.equal(fs.existsSync(path.join(legacyLocal, 'job.json')), true);
 });
 test('tasks remain bound to original conversation and default lookup follows selected conversation', () => {
   const q = new JobQueue(root(), async () => {});
@@ -468,4 +475,19 @@ for(const provider of [undefined,'chatgpt','gemini'])test('Gemini restart accept
  fs.writeFileSync(path.join(job.dir,'result.json'),JSON.stringify({id:job.id,provider,threadId:'0123456789abcdef',segments:[{type:'text',text:'reply'}]}));
  const recovered=new JobQueue(dir,()=>assert.fail('must not resubmit'));
  assert.equal(recovered.jobs[0].status,provider==='gemini'?'ready':'interrupted');queue.close();recovered.close();fs.rmSync(dir,{recursive:true,force:true});
+});
+
+test('image job lookup stays indexed across restart and retention pruning',()=>{
+ const dir=root(),queue=new JobQueue(dir,async()=>[]);
+ const plain=queue.enqueue(input('plain-key')).job;
+ const image=queue.enqueue({...input('image-key'),imageCaption:'角色 · 《作品》'}).job;
+ assert.equal(queue.findImageJob('plain-key'),undefined);
+ assert.equal(queue.findImageJob('image-key'),image.id);
+ image.status='ready';image.finishedAt=Date.now()-10*86400000;queue.save(image);
+ plain.status='ready';plain.finishedAt=Date.now();queue.save(plain);
+ const reloaded=new JobQueue(dir,async()=>[]);
+ assert.equal(reloaded.findImageJob('image-key'),image.id);
+ assert.equal(reloaded.prune(7),1);
+ assert.equal(reloaded.findImageJob('image-key'),undefined);
+ queue.close();reloaded.close();fs.rmSync(dir,{recursive:true,force:true});
 });

@@ -10,15 +10,13 @@
 | --- | --- |
 | `/bridge.help [分类或 all]` | 常用帮助与分类用法 |
 | `/chat` | 话题列表；new/use/rename/close 管理话题 |
-| `/mode [聊天或工作或本地]` | 查看或切换模式，各自保留上下文（本地模式需启用可选 `lmstudio` 插件） |
+| `/mode [聊天或工作]` | 查看或切换聊天/工作模式，各自保留上下文 |
 | `/task [任务编号]` | 任务进度；stop 停止，retry 取回回复 |
-| `/skill [名称或操作]` | 查看、选择已安装技能 |
-| `/preset [名称或操作]` | 查看、选择本地模型预设 |
+| `/skill [名称或操作]` | 查看、选择工作模式原生 @技能 |
 | `/notify [on或off]` | 查看或开关当前聊天的个人过程通知，默认关闭 |
-| `/admin` | 开发/管理账号的后台、模型与推理设置 |
-| `/groupfriend [操作]` | 已配置群的群友状态与管理 |
+| `/admin` | 开发/管理账号的网页后台、网页模型与推理设置 |
 
-普通用户看不到管理入口，未配置群友模式的聊天不显示 `/groupfriend`。工作模式的常用帮助显示技能，本地模式显示技能和预设。
+普通用户看不到管理入口，工作模式的常用帮助显示技能。本机模型 `/lm` 由独立的 `koishi-plugin-lmstudio` 提供。
 
 ## QQ 消息按钮菜单
 
@@ -33,7 +31,7 @@
 | 命令 | 作用 |
 | --- | --- |
 | `/chat` | 列出当前聊天中自己的话题与编号 |
-| `/chat new [名称]` | 开启空白上下文，沿用模式、技能和预设等设置，保留旧话题 |
+| `/chat new [名称]` | 开启空白上下文，沿用模式、后台、技能与推理设置，保留旧话题 |
 | `/chat use 编号` | 切回指定话题及其历史 |
 | `/chat rename 名称` | 重命名当前话题，最多 40 字，可包含空格 |
 | `/chat close [编号]` | 关闭当前或指定话题；处理中需先停止 |
@@ -44,30 +42,24 @@
 同一话题一次处理一条消息。个人话题和任务始终检查所属用户与聊天位置，管理账号也不能访问其他人的私聊记录。
 `groupChatShared: true` 时，同群成员共用话题。普通用户可查看、提问和取回结果，新建、切换、改名、关闭、停止及修改共享设置需要管理账号；通知偏好仍各自保存。
 
-## 技能与预设
+## 工作模式技能
 
-技能和预设都支持用 `list [页码]` 查看列表，用 `show [名称]` 查看正文，直接填写名称选择，或用 `off` 关闭。
+技能支持用 `list [页码]` 查看列表，用 `show [名称]` 查看正文，直接填写名称选择，或用 `off` 关闭：
 
 ```text
 /skill summarize-text
-/preset show 角色设定
-/preset 角色设定
+/skill show summarize-text
+/skill off
 ```
 
-`/skill` 在工作模式调用网页已安装的原生技能，在本地模式使用本机技能正文。`/preset` 作用于本地模式。
+`/skill` 在工作模式调用 ChatGPT 网页已安装的原生 @技能；从聊天模式选择技能会切换到工作模式。技能目录由部署方在本机维护，不提供聊天内写入。
 
-开发/管理账号可以用 `/preset create 名称` 或 `/preset edit 名称`，然后换行填写完整正文。用 `/preset delete 名称` 删除公共预设。普通用户可以浏览和使用预设。技能文件由部署方在本机维护。
-
-启用可选 `lmstudio` 插件并在其中配置 `presetsDir` 后，`/preset list` 也会列出 LM Studio 桌面预设。用 `/preset lmstudio/名称` 选择，用 `/preset show lmstudio/名称` 查看系统提示词和可应用的推理参数。桌面预设在 LM Studio 中维护。[配置与参数说明](user-guide.md#使用-lm-studio-桌面预设)
-
-## 管理与群友
+## 管理设置
 
 | 命令 | 作用 |
 | --- | --- |
 | `/admin provider [后台]` | 查看或切换 chatgpt/gemini/deepseek，各后台历史分别保留 |
-| `/admin model [模型编号]` | 列出本机模型；带编号选择模型并进入本地模式（需启用可选 `lmstudio` 插件） |
 | `/admin webmodel [名称]` | Gemini 按网页模型或模式名称选择；DeepSeek chat/reasoner 对应普通／深度思考模式；default 跟随网页 |
 | `/admin reasoning [程度]` | ChatGPT 聊天 default/instant/medium/high/xhigh/pro，工作 default/instant/pro 或档位 1–9；Gemini default/low/medium/high；DeepSeek default/on/off |
 
 管理账号由 `adminUsers` 配置，分级由 `commandPermissions` 控制，具体见[命令权限表](command-permissions.md)。
-群友模式有独立的群权限：普通成员用 `/groupfriend` 查看状态，群主、群管理员、配置的群友管理员或开发/管理账号可用 on/off/clear/provider 管理本群。详见[群友模式](group-friend.md)。

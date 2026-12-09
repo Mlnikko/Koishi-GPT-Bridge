@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { Skills, parseSkill, validateSkillSnapshot, skillContext, MAX_SKILL_CHARS } = require('../../src/core/skills.cjs');
+const { Skills, parseSkill, validateSkillSnapshot, MAX_SKILL_CHARS } = require('../../src/core/skills.cjs');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-library-'));
@@ -28,8 +28,7 @@ test('skill discovery supports UTF-8, quoted and folded descriptions and ignores
   ], invalid: [] });
   const skill = library.read('summarize');
   assert.match(skill.instructions, /保留事实/);
-  assert.doesNotMatch(skillContext(skill), /allowed-tools|Bash|short-description/);
-  assert.match(skillContext(skill), /没有本机文件、脚本、CLI 或 MCP/);
+  assert.doesNotMatch(JSON.stringify(skill), /allowed-tools|Bash|short-description/);
 });
 
 test('each read sees edits but earlier snapshots stay intact', t => {

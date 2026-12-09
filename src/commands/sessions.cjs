@@ -16,8 +16,7 @@ function registerSessions({ command, manage, chats, busy }) {
     }
     const current = chats.current(owner, chat);
     const list = chats.list(owner, chat);
-    const selection = current ? `${current.name}（${current.id}）`
-      : chats.retiredLocalNotice(owner, chat) || '暂无（发消息自动创建）';
+    const selection = current ? `${current.name}（${current.id}）` : '暂无（发消息自动创建）';
     return `当前：${selection}\n`
       + (list.map(s => {
         return `${s.id} ${s.name}${s.id === current?.id ? ' [当前]' : ''} [${modeLabel(s)} / ${providerOf(s)}]${busy(s) ? ' [处理中]' : ''}${contextOf(s).skill ? ' [技能：' + contextOf(s).skill + ']' : ''}${providerContextOf(s).webModel ? ' [网页模型：' + providerContextOf(s).webModel + ']' : ''}${providerContextOf(s).reasoningEffort ? ' [推理：' + reasoningLabel(providerContextOf(s).reasoningEffort, modeOf(s)) + ']' : ''}`;
@@ -26,7 +25,7 @@ function registerSessions({ command, manage, chats, busy }) {
   command('/chat rename [名称:text]', '重命名当前会话；最多 40 字').action(manage((owner, chat, name) => {
     if (!name?.trim()) throw Error('用法：/chat rename 新名称');
     const current = chats.current(owner, chat);
-    if (!current) throw Error(chats.retiredLocalNotice(owner, chat) || '暂无当前会话，请先发消息或用 /chat new 创建');
+    if (!current) throw Error('暂无当前会话，请先发消息或用 /chat new 创建');
     const s = chats.rename(current.id, owner, chat, name);
     return `已重命名：${s.name}（${s.id}）`;
   }));

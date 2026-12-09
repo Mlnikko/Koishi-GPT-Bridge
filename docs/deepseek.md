@@ -2,7 +2,7 @@
 
 与其他网页后台共用扩展和配对流程，无需 DeepSeek API Key。按[安装说明](installation.md)更新并加载完整扩展，在同一浏览器用户配置登录 `https://chat.deepseek.com/`。
 管理员发送 `/admin provider deepseek` 后正常聊天；`/admin provider chatgpt` 或 `gemini` 切回。各后台历史独立保存，`/chat new` 清除新话题的所有网页绑定。
-`defaultWebProvider: deepseek` 只影响之后新建话题；工作模式仍使用 ChatGPT，本地模式仍使用 LM Studio（需启用可选 `lmstudio` 插件）。
+`defaultWebProvider: deepseek` 只影响之后新建话题；工作模式仍使用 ChatGPT。本机模型推理请使用独立插件 `koishi-plugin-lmstudio` 的 `/lm`。
 
 | 能力 | 行为 |
 | --- | --- |

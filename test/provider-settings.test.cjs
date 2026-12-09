@@ -2,12 +2,16 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {el,createDocument,matches}=require('./helpers/dom.cjs');
-const source=fs.readFileSync(path.join(__dirname,'../browser-extension/provider-settings.js'),'utf8');
+const sources={
+ gemini:fs.readFileSync(path.join(__dirname,'../browser-extension/providers/gemini/settings.js'),'utf8'),
+ deepseek:fs.readFileSync(path.join(__dirname,'../browser-extension/providers/deepseek/settings.js'),'utf8'),
+};
 function runtime(document,provider){
  const augment=e=>{if(e.nodeType!==1)return;e.matches=s=>matches(e,s);e.getBoundingClientRect=()=>{let n=e;while(n){if(n.hidden)return {width:0};n=n.parentElement;}return {width:20};};for(const c of e.children)augment(c);};augment(document.body);
  const sandbox={document,location:{origin:provider==='gemini'?'https://gemini.google.com':'https://chat.deepseek.com',pathname:'/app'},inputs:new Map()};
- vm.createContext(sandbox);vm.runInContext(source,sandbox);
- return {run:job=>sandbox.webSettingsPageStep('settings',{provider,...job}),sandbox};
+ vm.createContext(sandbox);vm.runInContext(sources[provider],sandbox);
+ const fn=provider==='gemini'?sandbox.geminiSettingsPageStep:sandbox.deepseekSettingsPageStep;
+ return {run:job=>fn('settings',{provider,...job}),sandbox};
 }
 function gemini(){
  const document=createDocument();document.visibilityState='visible';

@@ -121,7 +121,7 @@ const SetupPage = {
           h('p', '手动切换浏览器前，请先停用原浏览器中的此扩展。启用插件配置中的后备浏览器时，两种浏览器均需加载当前扩展，由插件选择一个执行任务。'),
         ]),
         step(4, '确认连接并开始使用', [
-          h('p', { role: 'status' }, info.value?.browserOnline ? '浏览器已连接，可以在 QQ 私聊机器人发送 /help 开始使用。' : '正在等待扩展连接。安装并登录后，状态会自动更新。'),
+          h('p', { role: 'status' }, info.value?.browserOnline ? '浏览器已连接，可以在 QQ 私聊机器人发送 /bridge.help 开始使用。' : '正在等待扩展连接。安装并登录后，状态会自动更新。'),
           button(loading.value ? '正在检查…' : '刷新连接状态', refresh, loading.value),
           info.value && h('p', { style: 'font-size: 13px; opacity: .75;' }, `当前桥接地址：${info.value.bridgeUrl}`),
         ]),

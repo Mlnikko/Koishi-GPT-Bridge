@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {Delivery}=require('../../src/app/delivery.cjs');
 const {createQQPlatform}=require('../../src/adapters/platforms/qq.cjs');
 const {Platforms}=require('../../src/core/platforms.cjs');
-const {imageJobCaption}=require('../../src/lib/image-job.cjs');
+const {captionedDeliveryPolicy,deliveryPolicyFor,captionedImageCaption}=require('../../src/app/image-jobs.cjs');
 const platforms=new Platforms([createQQPlatform({allowedUsers:['alice']})]);
 
 const job=(id,conversation='qq:alice')=>({id,conversation,status:'ready',delivery:'pending',output:[{type:'text',text:id}]});
@@ -20,16 +20,16 @@ test('a rejected image yields one text fallback; an uncertain send keeps the ima
  delivery.platforms={forSession:()=>({render:item=>item,assertFresh(){},async send(_,item){
   attempts.push(item);if(sendError)throw sendError;
  }})};
- const failure=await delivery.deliver(current,{},{imageCaption});
+ const failure=await delivery.deliver(current,{},{policy:captionedDeliveryPolicy(imageCaption)});
  assert.equal(failure,imageCaption+'\n图片发送失败：素材上传被拒绝\n可发送 /task retry coser 取回图片。');
  assert.equal(current.delivery,'failed');
  assert.deepEqual(attempts,[image]);
  sendError=Object.assign(Error('QQ 消息回执超时'),{code:'delivery_uncertain'});
- assert.equal(await delivery.deliver(current,{},{imageCaption}),undefined);
+ assert.equal(await delivery.deliver(current,{},{policy:captionedDeliveryPolicy(imageCaption)}),undefined);
  assert.equal(current.deliveryErrorCode,'delivery_uncertain');
  assert.equal(current.deliveryCursor||0,0);
  sendError=undefined;
- assert.equal(await delivery.deliver(current,{},{imageCaption}),undefined);
+ assert.equal(await delivery.deliver(current,{},{policy:captionedDeliveryPolicy(imageCaption)}),undefined);
  assert.equal(current.delivery,'sent');
  assert.equal(current.deliveryErrorCode,undefined);
  assert.equal(current.deliveryCursor,2);
@@ -39,7 +39,7 @@ test('a rejected image yields one text fallback; an uncertain send keeps the ima
 test('a rejected caption can be retried without sending the acknowledged image again',async()=>{
  const delivery=setup(),current={...job('coser'),output:[{type:'image',asset:0}]};
  const attempts=[];
- const options={imageCaption:'博丽灵梦 · 《东方 Project》'};
+ const options={policy:captionedDeliveryPolicy('博丽灵梦 · 《东方 Project》')};
  let rejectCaption=true;
  delivery.platforms={forSession:()=>({render:item=>item,assertFresh(){},async send(_,item){
   attempts.push(item.type);
@@ -60,7 +60,7 @@ test('a persistence failure after QQ acknowledges the full reply does not resend
  delivery.platforms={forSession:()=>({render:item=>item,assertFresh(){},async send(_,item){sent.push(item);}})};
  let failed=false;
  delivery.save=j=>{if(j.deliveryCursor===2&&!failed){failed=true;throw Error('磁盘空间不足');}};
- assert.equal(await delivery.deliver(current,{},{imageCaption:'博丽灵梦 · 《东方 Project》'}),undefined);
+ assert.equal(await delivery.deliver(current,{},{policy:captionedDeliveryPolicy('博丽灵梦 · 《东方 Project》')}),undefined);
  assert.equal(failed,true);assert.equal(current.delivery,'sent');assert.equal(sent.length,2);
  assert.equal(current.deliveryCursor,2);
 });
@@ -72,12 +72,12 @@ test('replaying a partially delivered image reply resumes from the confirmed cur
  }) };
  const caption = '博丽灵梦 · 《东方 Project》';
  const messageId = 'draw:' + '0'.repeat(64);
- assert.equal(imageJobCaption({ messageId, imageCaption: caption }), caption);
+ assert.equal(captionedImageCaption({ messageId, imageCaption: caption }), caption);
  const image = { type: 'image', asset: 0, imageReply: true };
  const description = { type: 'text', text: caption, imageReply: true };
  const current = { ...job('coser'), messageId, imageCaption: caption,
   delivery: 'failed', deliveryCursor: 1, deliveryPlan: [image, description] };
- const options = { imageCaption: imageJobCaption(current) };
+ const options = { policy: deliveryPolicyFor(current) };
  await delivery.deliver(current, {}, options);
  assert.deepEqual(sent, [description]);
  assert.equal(current.delivery, 'sent');
@@ -138,7 +138,7 @@ test('a retry racing an in-flight image delivery remains silent',async()=>{
  let release;const held=new Promise(resolve=>{release=resolve;});
  let sent=0;
  delivery.platforms={forSession:()=>({render:item=>item,assertFresh(){},async send(){sent++;await held;}})};
- const options={imageCaption:'博丽灵梦 · 《东方 Project》'},first=delivery.deliver(current,{},options);
+ const options={policy:captionedDeliveryPolicy('博丽灵梦 · 《东方 Project》')},first=delivery.deliver(current,{},options);
  try {assert.equal(await delivery.deliver(current,{},options),undefined);}
  finally {release();await first;}
  assert.equal(sent,2);

@@ -101,7 +101,7 @@ test('没有从入口不可达的孤立模块', () => {
 
 test('仅系统保存窗口和浏览器启动可调用子进程，运行时没有残留 Codex 依赖', () => {
   // 子进程仅用于系统保存窗口和用户配置的浏览器，无 shell。
-  // 模型生成仍由网页扩展或本地 HTTP 完成。
+  // 模型生成仅由网页扩展完成。
   const forbidden = ['child_process', 'execFile', 'codexPath', 'CODEX_HOME', 'runner.cjs'];
   const hits = [];
   for (const rel of modules) {
@@ -140,4 +140,35 @@ test('供应商与机器人平台适配器不能互相依赖', () => {
 test('扩展轮询入口不包含站点 URL、DOM 或 ChatGPT 工作流阶段', () => {
   const source = fs.readFileSync(path.join(projectRoot, 'browser-extension/background.js'), 'utf8');
   assert.doesNotMatch(source, /chatgpt\.com|querySelector|executeScript|phase\s*[=:]/);
+});
+
+test('扩展通用设置驱动器与传输客户端不硬编码站点域名、DOM 或供应商能力清单', () => {
+  const settings = stripComments(fs.readFileSync(path.join(projectRoot, 'browser-extension/provider-settings.js'), 'utf8'));
+  assert.doesNotMatch(settings, /gemini\.google\.com|chat\.deepseek\.com|querySelector|'gemini'|'deepseek'/);
+  const client = stripComments(fs.readFileSync(path.join(projectRoot, 'browser-extension/bridge-client.js'), 'utf8'));
+  assert.doesNotMatch(client, /provider-gemini-v1|provider-deepseek-v1/);
+});
+
+test('核心队列、通用投递与权限层不硬编码特定供应商、生图业务或平台名', () => {
+  const queue = stripComments(fs.readFileSync(path.join(srcDir, 'core/queue.cjs'), 'utf8'));
+  assert.doesNotMatch(queue, /'gemini'|'deepseek'|imageCaption|publishToGallery|delivery_uncertain/);
+  const delivery = stripComments(fs.readFileSync(path.join(srcDir, 'app/delivery.cjs'), 'utf8'));
+  assert.doesNotMatch(delivery, /imageCaption|imageReply|delivery_uncertain/);
+  const permissions = stripComments(fs.readFileSync(path.join(srcDir, 'core/command-permissions.cjs'), 'utf8'));
+  assert.doesNotMatch(permissions, /'qq'|"qq"/);
+  const service = stripComments(fs.readFileSync(path.join(srcDir, 'app/bridge-service.cjs'), 'utf8'));
+  assert.doesNotMatch(service, /'qq'|"qq"|image-reply-media/);
+  const onboarding = stripComments(fs.readFileSync(path.join(srcDir, 'app/onboarding.cjs'), 'utf8'));
+  assert.doesNotMatch(onboarding, /web\.(?:port|token|root|closed|ready)\b/);
+});
+
+test('主桥运行时不包含已拆分的 LM Studio 或本地模式旧逻辑', () => {
+  const leaks = [];
+  for (const rel of modules) {
+    const code = stripComments(fs.readFileSync(path.join(srcDir, rel), 'utf8'));
+    if (/lmstudio|lm_studio|lm-studio|legacy-compat|retiredLocal/i.test(code) || /['"]local['"]|\.local\b/.test(code)) {
+      leaks.push(rel);
+    }
+  }
+  assert.deepEqual(leaks, [], `发现已拆分的本地模型旧逻辑残留：\n${leaks.join('\n')}`);
 });

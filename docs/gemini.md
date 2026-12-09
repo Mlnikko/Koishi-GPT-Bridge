@@ -1,7 +1,7 @@
 # Gemini 网页接入
 
 与 ChatGPT 共用扩展和配对流程，无需 Gemini API Key。按[安装说明](installation.md)更新并加载完整扩展，在同一浏览器用户配置登录 `https://gemini.google.com/app`。
-管理员发送 `/admin provider gemini` 后正常聊天；`/admin provider chatgpt` 切回，`/mode 工作` 使用 ChatGPT Work，`/mode 本地` 使用 LM Studio（需启用可选 `lmstudio` 插件）。
+管理员发送 `/admin provider gemini` 后正常聊天；`/admin provider chatgpt` 切回，`/mode 工作` 使用 ChatGPT Work。本机模型推理请使用独立插件 `koishi-plugin-lmstudio` 的 `/lm`。
 
 各网页后台保留独立历史，切回后接续原会话；`/chat new` 创建空白话题，清除新话题的所有网页绑定。`defaultWebProvider: gemini` 只改变之后新建话题的默认后台。
 

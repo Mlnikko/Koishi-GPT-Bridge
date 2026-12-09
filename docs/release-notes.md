@@ -2,6 +2,29 @@
 
 安装与升级统一见[安装说明](installation.md)，历史条目中的按钮、命令和验收结果以对应版本为准。
 
+## 0.8.0 · 2026-12-09
+
+将主桥彻底收敛为专注网页模型与 QQ 交互的核心运行时，拆出独立扩展插件并开放标准 Koishi 服务接口；同时精简控制台扩展安装页，并修复跨插件预算与事件联动问题。
+
+### 架构拆分与破坏性变更
+- **主桥专注 ChatGPT / Gemini / DeepSeek 网页运行时**：彻底移除主桥内置的 `/mode 本地`、`/admin model`、`/preset` 公共预设、LM Studio 传输适配及相关旧兼容逻辑。旧 `koishi.yml` 中的废弃配置键会在配置归一化时按白名单剥离而不阻塞启动，历史 `jobs/` 中不兼容的本地任务目录会自动跳过并保留在磁盘，`conversations.json` 仅接受 `chat` / `work` 网页话题。[安装说明](installation.md#安装本地模型插件)
+- **移除群友模式（`group-friend`）**：从主桥与工作区彻底移除群友模式、`groupFriend*` 配置项及相关子包与文档，进一步收敛主桥职责。
+- **移除 `qq-image-draw`、`studio-worker` 与自然语言图片路由**：Coser 盲盒由独立插件 `koishi-plugin-coser` 提供；QQ 按钮菜单、横幅和空白 `@` 唤起由独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过可选 `ctx.qqButtonMenu` 注册帮助分类。
+- **原生注册 Koishi 命令与新增只读子服务**：主桥通过 `src/adapters/koishi/register-commands.cjs` 原生注册 `/bridge.help`、`/chat`、`/mode`、`/task`、`/skill`、`/notify`、`/admin` 到 Koishi Commander，避免与内置 `/help` 及周边插件指令冲突；`ctx.chatgptBridge` 新增 `web`（`health()` / `hasPendingWork()` / `run()`）与 `help` 子服务，且 `submitImage()` 支持可选 `provider: 'chatgpt' | 'gemini'`。[项目架构](architecture.md)
+- **精简控制台向导为纯 ZIP 安装**：移除浏览器扩展管理页启动器与多余操作，统一在控制台提供 Chrome / Edge 配对 ZIP 保存（Desktop 走系统另存为窗口，独立浏览器直接下载）。
+
+### 缺陷修复与性能优化
+- **修复 `ctx.chatgptBridge.web.run()` 超时预算**：修正 `ensureBrowser` 传参（`timeoutMs` 替代无效的 `deadline`）、将 `WebBridge` FIFO 排队时间纳入 `remaining` 剩余预算，并在进入浏览器前校验 `job.id`、`job.dir` 与关闭状态。
+- **统一 `/bridge.help` 展示与别名**：修正主桥帮助输出及控制台向导中的 `/help` 文案，移除与 Koishi 内置 `help` 冲突的命令别名（未加载 Koishi 帮助插件时仍保留 `/help` 兜底）。
+- **高频路径索引与冗余清理**：`JobQueue` 新增通用查找键（`byLookupKey`）O(1) 索引优化 `findImageJob(key)`，`Conversations` 新增 `usedIds` O(1) 集合用于短编号去重；移除过时示例 `examples/presets/`、过期文档 `docs/three-modes.md` 及拆分残留的死代码，并修正端口监听失败文案的硬编码端口。
+
+### 升级步骤
+
+1. 等待在途任务结束，将主桥更新至 0.8.0 并重启 Koishi，保留原数据目录。
+2. 从控制台「浏览器扩展安装与连接」重新获取 0.8.0 配对 ZIP，覆盖原扩展文件夹并在 Chrome / Edge 中重新加载（启用后备浏览器时两端都需更新）。
+3. 原 `koishi.yml` 中遗留的 `lmStudio*`、`groupFriend*`、`helpBanner` 字段不会阻塞启动且会被自动忽略，建议顺手清理；原 `conversations.json` 中若保留有旧版 `mode: 'local'` 话题，请先移除对应条目或重建该文件。
+4. 原使用 `/mode 本地` 或 `/preset` 的实例，请使用独立插件 `koishi-plugin-lmstudio` 的 `/lm`；原使用 QQ 按钮菜单或 Coser 盲盒的实例，请分别安装启用 `koishi-plugin-qq-button-menu` 与 `koishi-plugin-coser`。
+
 ## 0.7.1 · 2026-12-08
 
 全面清理历史包袱、收紧跨插件模块边界，并加固 SSRF、内存、性能与浏览器扩展稳定性。
@@ -118,7 +141,7 @@ macOS / Chrome 的真实 QQ 私聊已验证 Gemini Hydrogen/low、Argon/high、�
 
 - 新增 `groupChatShared`：默认关闭、各成员独立；开启后同群共享当前话题、上下文和设置。切换开关保留两种模式的历史，私聊、不同群及机器人账号保持隔离。分级开启时，共享话题的新建、切换、改名、关闭、停止和设置修改需管理权限。
 - 新增可选的群友模式：指定群共享最近文本记忆，支持 @ 回复与随机插话，按群持久化记忆、后台和限频；默认关闭，需配置 `groupFriendGroups` 并接入 QQ 全量群消息。
-- 群主、群管理员、配置的群友管理员或开发/管理账号可通过 `/groupfriend` 开关、切换后台或清空记忆；这些群角色仅授权本群群友操作。随机任务静默运行，清空记忆或关闭群友后阻止旧任务继续发送。详见[群友模式](group-friend.md)。
+- 群主、群管理员、配置的群友管理员或开发/管理账号可通过 `/groupfriend` 开关、切换后台或清空记忆；这些群角色仅授权本群群友操作。随机任务静默运行，清空记忆或关闭群友后阻止旧任务继续发送。
 
 ### 图片回传修复
 

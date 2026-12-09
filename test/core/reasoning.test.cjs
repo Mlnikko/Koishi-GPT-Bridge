@@ -13,11 +13,11 @@ test('Gemini and DeepSeek accept only their own native reasoning values', () => 
   assert.throws(() => normalizeReasoning('high', 'work', 'gemini'), /用法/);
 });
 
-test('native Work tiers normalize consistently and remain unavailable to Chat or local mode', () => {
+test('native Work tiers normalize consistently and remain unavailable to Chat mode', () => {
   assert.equal(normalizeReasoning(' 4 ', 'work'), 'tier-4');
   assert.equal(normalizeReasoning('tier-6', 'work'), 'tier-6');
   for (const value of ['0', '10', 'tier-0', 'tier-10', '2 extra']) assert.throws(() => normalizeReasoning(value, 'work'), /用法/);
-  for (const mode of ['chat', 'local']) assert.throws(() => normalizeReasoning('3', mode), /用法/);
+  assert.throws(() => normalizeReasoning('3', 'chat'), /用法/);
   assert.equal(normalizeReasoning('高'), 'high');
 });
 

@@ -1,5 +1,5 @@
 // Task orchestration; DOM operations and HTTP transport are loaded separately.
-importScripts('worker-state.js', 'provider-settings.js', 'providers/chatgpt/page.js', 'providers/chatgpt/worker.js', 'providers/gemini/page.js', 'providers/gemini/worker.js', 'providers/deepseek/page.js', 'providers/deepseek/worker.js', 'providers.js', 'bridge-client.js');
+importScripts('worker-state.js', 'provider-settings.js', 'providers/chatgpt/page.js', 'providers/chatgpt/worker.js', 'providers/gemini/page.js', 'providers/gemini/settings.js', 'providers/gemini/worker.js', 'providers/deepseek/page.js', 'providers/deepseek/settings.js', 'providers/deepseek/worker.js', 'providers.js', 'bridge-client.js');
 // config.js contains a machine-local token and is absent from fresh checkouts.
 // Keep the worker and popup usable so setup errors do not prevent registration.
 let bridgeConfig,configurationError;

@@ -71,8 +71,10 @@ async function verifyExportedWorker(outputDir) {
   assert.ok(loaded.includes('providers/chatgpt/worker.js'));
   assert.ok(loaded.includes('providers.js'));
   assert.ok(loaded.includes('providers/deepseek/page.js'));
+  assert.ok(loaded.includes('providers/deepseek/settings.js'));
   assert.ok(loaded.includes('providers/deepseek/worker.js'));
   assert.ok(loaded.includes('providers/gemini/page.js'));
+  assert.ok(loaded.includes('providers/gemini/settings.js'));
   assert.ok(loaded.includes('providers/gemini/worker.js'));
   const manifest = JSON.parse(fs.readFileSync(path.join(outputDir, 'manifest.json'), 'utf8'));
   assert.ok(manifest.host_permissions.includes('https://gemini.google.com/*'));

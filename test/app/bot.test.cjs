@@ -183,3 +183,26 @@ test('text overflow is rejected before enqueueing or downloading images', async 
   assert.equal(runs, 0);
   assert.deepEqual(fs.readdirSync(path.join(root, 'jobs')), []);
 });
+
+test('submitImage supports optional gemini provider and rejects non-image providers', async t => {
+  const seen = [];
+  const web = { close() {}, async run(job) {
+    seen.push(job.provider);
+    fs.writeFileSync(path.join(job.dir, 'result-0.gif'), require('../helpers/media.cjs').animatedGif());
+    return [{ type: 'image', asset: 0, mime: 'image/gif' }];
+  } };
+  const { bot, session } = fixture(t, {}, web);
+  session.bot = { internal: {
+    sendFilePrivate: async () => ({ file_info: 'file-info' }),
+    sendPrivateMessage: async () => ({ id: 'ok' }),
+  } };
+  assert.throws(() => bot.submitImage(session, {
+    key: 'draw:deepseek', prompt: '画一张图', caption: '测试', provider: 'deepseek',
+  }), /仅支持 chatgpt 或 gemini/);
+  const id = bot.submitImage(session, {
+    key: 'draw:gemini', prompt: '画一张图', caption: '测试', provider: 'gemini',
+  });
+  assert.equal(bot.findImageJob('draw:gemini'), id);
+  for (let i = 0; i < 10 && !seen.length; i++) await tick();
+  assert.deepEqual(seen, ['gemini']);
+});

@@ -4,7 +4,7 @@ const geminiWorker=(()=>{
  const post=(route,body)=>api(route,{...body,provider:'gemini'});
  const store=storeCurrent;
  const {activateTask,restoreFocus}=createTaskFocus('Gemini');
- const settings=createTaskSettings('Gemini',page,store);
+ const settings=createTaskSettings('Gemini',page,store,{verifyStep:'verify-open'});
  async function page(current,op,extra={}){
   const tab=await chrome.tabs.get(current.tabId);
   if(!tab.url||tab.url==='about:blank'||/^(?:chrome|edge):\/\/newtab/.test(tab.url)){
@@ -15,7 +15,7 @@ const geminiWorker=(()=>{
   if(tab.status==='loading')return {pageLoading:true};
   const results=await chrome.scripting.executeScript({target:{tabId:current.tabId},
    ...(op==='image'?{world:'MAIN',func:geminiOriginalImage,args:[{...current,...extra,workerRevision:WORKFLOW_REVISION}]}:
-    {func:op==='settings'?webSettingsPageStep:geminiPageStep,args:[op,{...current,...extra,workerRevision:WORKFLOW_REVISION}]})});
+    {func:op==='settings'?geminiSettingsPageStep:geminiPageStep,args:[op,{...current,...extra,workerRevision:WORKFLOW_REVISION}]})});
   const result=results[0]?.result;
   if(!result)throw Error('Gemini 页面脚本未返回结果');
   if(op==='inspect'){result.tabActive=tab.active;result.windowId=tab.windowId;}

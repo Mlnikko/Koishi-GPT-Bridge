@@ -22,14 +22,21 @@ function fixture(t) {
   return { projectRoot, instanceDir: path.join(root, 'Koishi 实例 with spaces'), root };
 }
 
-test('Koishi schema requires a deliberate private allowlist and preserves dynamic limit defaults', () => {
+test('Koishi schema requires a deliberate private allowlist, tolerates obsolete keys, and preserves dynamic limit defaults', () => {
   for (const allowedUsers of [undefined, [], [''], ['  ']]) assert.throws(() => plugin.Config({ allowedUsers }));
-  const config = normalizeConfig(plugin.Config({ allowedUsers: ['alice'], maxInputImages: 6, sendTimeoutMs: 90000 }), '/tmp/bridge');
+  const raw = plugin.Config({
+    allowedUsers: ['alice'], maxInputImages: 6, sendTimeoutMs: 90000,
+    lmStudioBaseUrl: 'http://127.0.0.1:1234/v1', lmStudioApiKey: 'secret', groupFriendGroups: ['g1'], helpBanner: true,
+  });
+  const config = normalizeConfig(raw, '/tmp/bridge');
   assert.equal(config.commandPermissions, true);
   assert.deepEqual(config.adminUsers, []);
   assert.equal(config.groupChat, false);
   assert.equal(config.notifyProgress, false);
   assert.equal(config.mediaSendTimeoutMs, 90000);
+  for (const dropped of ['lmStudioBaseUrl', 'lmStudioApiKey', 'groupFriendGroups', 'helpBanner']) {
+    assert.equal(Object.hasOwn(config, dropped), false);
+  }
 });
 
 test('configured relative data and skill paths use the Koishi instance, independent of the shell cwd', () => {

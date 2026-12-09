@@ -220,33 +220,29 @@ test('mode switches preserve independent settings and threads; new conversations
   assert.equal(new Conversations(c.file).get(s.id, s.owner, s.chat).contexts.work.webThreadId, undefined);
 });
 
-test('retired local topics stay out of the open list and require an explicit web selection', t => {
+test('unsupported modes fail closed without touching disk, and new topics inherit only active mode contexts', t => {
   const root = temp();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, 'sessions.json');
-  const local = { id: 'legacy01', owner: 'alice', chat: 'qq:a', name: '旧本地', createdAt: 1,
-    mode: 'local', contexts: { chat: {}, work: {}, local: { model: 'qwen' } } };
-  const legacyBackend = { id: 'legacy02', owner: 'bob', chat: 'qq:b', name: '更早的本地话题',
-    createdAt: 1, backend: 'lmstudio', contexts: { local: { model: 'qwen' } } };
-  const web = { ...local, id: 'web00001', name: '网页话题', mode: 'chat' };
-  const original = JSON.stringify({
+  const unsupported = JSON.stringify({
     version: 2,
-    items: [local, legacyBackend, web],
-    current: { '["alice","qq:a"]': local.id, '["bob","qq:b"]': legacyBackend.id },
+    items: [{ id: 'legacy01', owner: 'alice', chat: 'qq:a', name: '旧本地', createdAt: 1,
+      mode: 'local', contexts: { chat: {}, work: {}, local: { model: 'qwen' } } }],
+    current: { '["alice","qq:a"]': 'legacy01' },
   });
-  fs.writeFileSync(file, original);
-  const loaded = new Conversations(file);
-  assert.equal(loaded.current('alice', 'qq:a'), undefined);
-  assert.deepEqual(loaded.list('alice', 'qq:a').map(topic => topic.id), [web.id]);
-  assert.throws(() => loaded.ensure('alice', 'qq:a'), /原本地话题已停用/);
-  assert.throws(() => loaded.select(local.id, 'alice', 'qq:a'), /未找到你的会话/);
-  assert.equal(fs.readFileSync(file, 'utf8'), original);
+  fs.writeFileSync(file, unsupported);
+  assert.throws(() => new Conversations(file), /未知的会话模式/);
+  assert.equal(fs.readFileSync(file, 'utf8'), unsupported);
 
-  loaded.select(web.id, 'alice', 'qq:a');
-  const restarted = new Conversations(file);
-  assert.equal(restarted.ensure('alice', 'qq:a').id, web.id);
-  assert.throws(() => restarted.ensure('bob', 'qq:b'), /原本地话题已停用/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).items.slice(0, 2), [local, legacyBackend]);
+  const web = { id: 'web00001', owner: 'alice', chat: 'qq:a', name: '网页话题', createdAt: 1,
+    mode: 'chat', contexts: { chat: { reasoningEffort: 'high', webThreadId: THREAD }, work: { skill: 'summarize-text' }, local: { model: 'qwen' } } };
+  fs.writeFileSync(file, JSON.stringify({ version: 2, items: [web], current: { '["alice","qq:a"]': web.id } }));
+  const loaded = new Conversations(file);
+  const next = loaded.create('alice', 'qq:a', '新网页话题', { from: loaded.current('alice', 'qq:a') });
+  assert.deepEqual(Object.keys(next.contexts).sort(), ['chat', 'work']);
+  assert.equal(next.contexts.chat.reasoningEffort, 'high');
+  assert.equal(next.contexts.chat.webThreadId, undefined);
+  assert.equal(next.contexts.work.skill, 'summarize-text');
 });
 
 test('failed mode persistence and malformed or future data cannot replace an existing state', () => {

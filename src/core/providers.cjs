@@ -2,19 +2,35 @@
 const { MODES, modeOf, definitionOf, contextOf } = require('./modes.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { normalizeWebModel } = require('./web-model.cjs');
+const { WEB_PROVIDERS, webProvider } = require('./web-providers.cjs');
 
-// Provider IDs are distinct from product modes and legacy transport names.
+// Provider IDs are distinct from product modes.
 function providerOf(record) {
-  const explicit = record?.provider ?? contextOf(record).provider;
-  if (explicit === 'lmstudio') return definitionOf(record).provider;
-  return explicit ?? definitionOf(record).provider;
+  return record?.provider ?? contextOf(record).provider ?? definitionOf(record).provider;
 }
 
-// Preserve ChatGPT's existing settings in place; other providers own a
-// separate settings namespace, so switching never forwards an old thread ID.
+function storageOf(id) {
+  return Object.hasOwn(WEB_PROVIDERS, id)
+    ? webProvider(id).storage
+    : { flatContext: false, threadKey: 'threadId', exclusiveAcrossModes: false };
+}
+
+// Preserve flat-context providers' settings in place; namespaced providers own
+// an isolated settings map so switching never forwards another site's thread ID.
 function providerContextOf(record, mode = modeOf(record), id = providerOf({ ...record, mode })) {
   const context = contextOf(record, mode);
-  return id === 'chatgpt' ? context : context.providers?.[id] || {};
+  return storageOf(id).flatContext ? context : context.providers?.[id] || {};
+}
+
+function mutableProviderContext(context, id) {
+  if (storageOf(id).flatContext) return context;
+  context.providers ||= {};
+  return context.providers[id] ||= {};
+}
+
+function providerThreadOf(record, mode = modeOf(record), id = providerOf({ ...record, mode })) {
+  const { threadKey } = storageOf(id);
+  return providerContextOf(record, mode, id)[threadKey];
 }
 
 class Providers {
@@ -58,4 +74,4 @@ class Providers {
   }
 }
 
-module.exports = { Providers, providerOf, providerContextOf };
+module.exports = { Providers, providerOf, providerContextOf, mutableProviderContext, providerThreadOf };

@@ -4,36 +4,31 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { MAX_INPUT_IMAGES } = require('../lib/image.cjs');
 const { submissionText, imagesOf, isEmpty } = require('./message.cjs');
-const { validateSegments, markDeliveredIfComplete, isGeneratedImage } = require('../lib/reply.cjs');
+const { validateSegments, markDeliveredIfComplete } = require('../lib/reply.cjs');
 const { recoverAssets } = require('../lib/reply-assets.cjs');
 const { JobStore, JOB_VERSION } = require('./job-store.cjs');
 const { normalizeReasoning } = require('./reasoning.cjs');
 const { normalizeWebModel } = require('./web-model.cjs');
 const { validateSkillSnapshot } = require('./skills.cjs');
 const { providerOf } = require('./providers.cjs');
-const { modeOf, normalizeMode, MODES } = require('./modes.cjs');
-const { MAX_IMAGE_JOB_CHARS, isImageJob } = require('../lib/image-job.cjs');
+const { webProvider } = require('./web-providers.cjs');
+const { modeOf, normalizeMode } = require('./modes.cjs');
+const { DEFAULT_JOB_POLICY } = require('./job-policy.cjs');
 
 const MAX_INPUT_CHARS = 1500;
 const MAX_QUEUED = 5;
 const pending = job => ['queued', 'running'].includes(job.status);
 const key = (...parts) => JSON.stringify(parts);
 
-function jobOutput(job, segments) {
-  if (!isImageJob(job)) return segments;
-  const image = segments.find(isGeneratedImage);
-  if (!image) throw Object.assign(Error('本次生图没有返回图片'), { code: 'no_image' });
-  return [image];
-}
-
-function recoverJob(job) {
+function recoverJob(job, policy) {
   if (pending(job)) {
     job.status = 'interrupted'; job.error = '服务重启，原任务状态待确认；未自动重试';
     try {
       const receipt = JSON.parse(fs.readFileSync(path.join(job.dir, 'result.json'), 'utf8'));
       if (receipt.id === job.id && (receipt.provider ?? 'chatgpt') === providerOf(job)) {
         const assets = recoverAssets(job.dir);
-        job.output = jobOutput(job, validateSegments(receipt.segments, { uploaded: assets.size, assets }));
+        const validated = validateSegments(receipt.segments, { uploaded: assets.size, assets });
+        job.output = policy.transformOutput ? policy.transformOutput(job, validated) : validated;
         job.threadId = receipt.threadId; job.status = 'ready'; delete job.error;
       }
     } catch (err) {
@@ -42,7 +37,7 @@ function recoverJob(job) {
     job.finishedAt = Date.now();
   } else if (!markDeliveredIfComplete(job, job.updatedAt)) {
     job.delivery = 'failed'; job.deliveryError = '服务重启，未确认片段的送达状态不确定；可用 /task retry 继续';
-    if (isImageJob(job)) job.deliveryErrorCode = 'delivery_uncertain';
+    policy.onRecoverSendingFailure?.(job);
   }
 }
 
@@ -58,11 +53,11 @@ function moveFile(source, destination) {
 }
 
 class JobQueue {
-  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, historyCacheSize = 32 } = {}) {
+  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, historyCacheSize = 32, policy = DEFAULT_JOB_POLICY } = {}) {
     this.root = root; this.runner = runner; this.onChange = onChange;
-    this.maxImages = maxImages; this.maxChars = maxChars;
+    this.maxImages = maxImages; this.maxChars = maxChars; this.policy = policy;
     this.active = null; this.closed = false;
-    this.byId = new Map(); this.byMessage = new Map(); this.latest = new Map(); this.pendingJobs = new Set();
+    this.byId = new Map(); this.byMessage = new Map(); this.byLookupKey = new Map(); this.latest = new Map(); this.pendingJobs = new Set();
     this.store = new JobStore(root, { cacheSize: historyCacheSize });
     this.jobs = this.store.entries();
     this.awaitingRecovery = new Set();
@@ -76,7 +71,7 @@ class JobQueue {
   }
   readJob(metadata) {
     const job = this.store.get(metadata);
-    if (this.awaitingRecovery.delete(job.id)) recoverJob(job);
+    if (this.awaitingRecovery.delete(job.id)) recoverJob(job, this.policy);
     else {
       // Correct older failed records lazily, without scanning historical reply bodies.
       const repaired = job.status === 'ready' && job.delivery === 'failed' && markDeliveredIfComplete(job, job.updatedAt);
@@ -96,6 +91,8 @@ class JobQueue {
       const messageKey = key(job.owner, job.conversation, job.messageId);
       if (!this.byMessage.has(messageKey)) this.byMessage.set(messageKey, job);
     }
+    const lookupKey = this.policy.lookupKey?.(job);
+    if (lookupKey && !this.byLookupKey.has(lookupKey)) this.byLookupKey.set(lookupKey, job);
     const scopes = [key(job.owner, job.conversation)];
     if (job.sessionId) scopes.push(key(job.owner, job.conversation, job.sessionId));
     for (const scope of scopes) {
@@ -119,7 +116,9 @@ class JobQueue {
   }
   // `segments` 是入站适配器产出的有序片段；图片片段此时还指向下载暂存目录，
   // 任务目录建好之后统一搬进来，这样重启也能解析出每一张参考图。
-  enqueue({ owner, conversation, messageId, sessionId, mode, provider, reasoningEffort, webModel, skill, imageCaption, publishToGallery, segments = [] }) {
+  enqueue(request) {
+    const { owner, conversation, messageId, sessionId, segments = [] } = request;
+    let { mode, provider, reasoningEffort, webModel, skill } = request;
     const duplicate = this.duplicate(owner, conversation, messageId);
     if (duplicate) return { job: duplicate, duplicate: true };
     if (this.closed) throw new Error('桥接服务正在关闭');
@@ -128,8 +127,9 @@ class JobQueue {
     if (mode === 'chat' && skill) throw Error('聊天模式不调用技能，请切换到工作模式');
     if (reasoningEffort !== undefined) reasoningEffort = normalizeReasoning(reasoningEffort, mode, provider);
     if (webModel !== undefined) {
-      if (mode !== 'chat' || provider !== 'gemini') throw Error('网页模型选择只适用于 Gemini 聊天任务；DeepSeek 使用深度思考开关');
-      webModel = normalizeWebModel(webModel, provider);
+      const site = webProvider(provider || 'chatgpt');
+      if (mode !== 'chat' || site.capabilities.webModel !== true) throw Error(`${site.label} 不支持网页模型选择`);
+      webModel = normalizeWebModel(webModel, site.id);
     }
     if (skill !== undefined) skill = validateSkillSnapshot(skill);
     if (sessionId && Array.from(this.pendingJobs).some(j => j.sessionId === sessionId && j.owner === owner && j.conversation === conversation && pending(j))) {
@@ -137,7 +137,7 @@ class JobQueue {
     }
     const list = Array.isArray(segments) ? segments : [];
     const text = submissionText(list);
-    const maxChars = imageCaption ? MAX_IMAGE_JOB_CHARS : this.maxChars;
+    const maxChars = this.policy.maxInputChars ? this.policy.maxInputChars(request, this.maxChars) : this.maxChars;
     if (text.length > maxChars) throw new Error(`文字最多 ${maxChars} 字，请缩短后重新发送`);
     if (isEmpty(list)) throw new Error('消息里既没有文字也没有图片');
     if (imagesOf(list).length > this.maxImages) throw new Error(`一次最多发送 ${this.maxImages} 张图片`);
@@ -156,13 +156,16 @@ class JobQueue {
         index++;
       }
     } catch (err) { fs.rmSync(dir, { recursive: true, force: true }); throw err; }
-    const j = { version: JOB_VERSION, id, owner, conversation, messageId, sessionId, input, mode, ...(provider === undefined ? {} : { provider }),
+    const extra = this.policy.extraFields ? this.policy.extraFields(request) : {};
+    const j = {
+      version: JOB_VERSION, id, owner, conversation, messageId, sessionId, input, mode,
+      ...(provider === undefined ? {} : { provider }),
       ...(skill ? { skill } : {}),
-      ...(imageCaption ? { imageCaption } : {}),
-      ...(publishToGallery ? { publishToGallery: true } : {}),
+      ...extra,
       ...(reasoningEffort && reasoningEffort !== 'default' ? { reasoningEffort } : {}),
       ...(webModel ? { webModel } : {}),
-      status: 'queued', delivery: 'pending', createdAt: Date.now(), dir };
+      status: 'queued', delivery: 'pending', createdAt: Date.now(), dir,
+    };
     try { this.save(j); } catch (err) { this.store.forget(j.id); fs.rmSync(dir, { recursive: true, force: true }); throw err; }
     const metadata = this.store.metadata(j);
     this.jobs.push(metadata);
@@ -172,6 +175,12 @@ class JobQueue {
   find(id, owner, conversation, sessionId) {
     const job = id ? this.byId.get(id) : this.latest.get(sessionId ? key(owner, conversation, sessionId) : key(owner, conversation));
     return job?.owner === owner && job.conversation === conversation ? this.readJob(job) : undefined;
+  }
+  findByLookupKey(lookupKey) {
+    return lookupKey ? this.byLookupKey.get(lookupKey)?.id : undefined;
+  }
+  findImageJob(lookupKey) {
+    return this.findByLookupKey(lookupKey);
   }
   async pump() {
     if (this.active || this.closed) return;
@@ -185,10 +194,13 @@ class JobQueue {
           try { await this.onChange(job); } catch {}
           const output = await this.runner(job, controller.signal, threadId => { job.threadId = threadId; this.save(job); });
           if (controller.signal.aborted) { job.status = 'cancelled'; }
-          else { job.output = jobOutput(job, output); job.status = 'ready'; }
+          else {
+            job.output = this.policy.transformOutput ? this.policy.transformOutput(job, output) : output;
+            job.status = 'ready';
+          }
         } catch (err) {
           job.status = controller.signal.aborted ? 'cancelled' : 'failed';
-          job.error = String(err.message).slice(0,1000); job.errorCode = err.code || 'unknown';
+          job.error = String(err.message).slice(0, 1000); job.errorCode = err.code || 'unknown';
         }
         job.finishedAt = Date.now();
         this.save(job);
@@ -242,7 +254,7 @@ class JobQueue {
     }
     if (removed) {
       this.jobs = retained;
-      this.byId.clear(); this.byMessage.clear(); this.latest.clear();
+      this.byId.clear(); this.byMessage.clear(); this.byLookupKey.clear(); this.latest.clear();
       for (const job of retained) this.indexJob(job);
     }
     return removed;

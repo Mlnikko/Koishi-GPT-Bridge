@@ -6,18 +6,6 @@ const { textMessage } = require('../../lib/feedback.cjs');
 const { sessionSegments } = require('../koishi/message.cjs');
 const { sendImageReplyPart } = require('./qq-captioned-image.cjs');
 
-function groupMessageInfo(session) {
-  const raw = session.event?._data?.d || session.qq?.d;
-  const selfId = session.selfId || session.bot?.selfId;
-  const elements = session.elements || [];
-  return {
-    mentioned: !!session.stripped?.appel || elements.some(e => e.type === 'at' && selfId && e.attrs?.id === selfId)
-      || raw?.mentions?.some(user => user.is_you === true) === true,
-    isBot: session.event?.user?.isBot === true || raw?.author?.bot === true || (!!selfId && session.userId === selfId),
-    isAdmin: session.event?.member?.roles?.some(role => ['admin', 'owner'].includes(role.id)) === true,
-  };
-}
-
 function interactionEventOf(session) {
   const raw = session?.qq || session?.event?._data;
   if (raw?.t === 'INTERACTION_CREATE' && raw.d?.type === 11 && (session?.type === 'interaction/button' || !session?.messageId)) {
@@ -29,7 +17,7 @@ function interactionEventOf(session) {
 function createQQPlatform(config) {
   const users = new Set(config.allowedUsers);
   return {
-    id: 'qq', label: 'QQ', maxPassiveReplies: 5, read: sessionSegments, groupMessageInfo,
+    id: 'qq', label: 'QQ', maxPassiveReplies: 5, read: sessionSegments,
     accepts: session => session.platform === 'qq' && (session.isDirect
       ? users.has('*') || users.has(session.userId)
       : config.groupChat === true && !!session.stripped?.appel),
@@ -47,6 +35,9 @@ function createQQPlatform(config) {
       const bytes = fs.readFileSync(replyAssetPath(job.dir, item.asset, mime));
       if (item.imageReply) return { type: 'image-reply-media', bytes, mime };
       return `<img src="data:${mime};base64,${bytes.toString('base64')}"/>`;
+    },
+    async sendImage(session, bytes, mime, timeoutMs) {
+      return this.send(session, { type: 'image-reply-media', bytes, mime }, timeoutMs);
     },
     async send(session, content, timeoutMs) {
       if (content?.type === 'image-reply-media' || content?.type === 'image-reply-text') {

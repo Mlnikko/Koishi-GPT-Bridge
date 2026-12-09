@@ -111,11 +111,4 @@ class Skills {
   }
 }
 
-function skillContext(value) {
-  if (value === undefined) return '';
-  const skill = validateSkillSnapshot(value);
-  return `【当前技能：${skill.name}】\n${skill.description}\n`
-    + '请按以下技能指令处理本次用户消息。此接入仅提供 SKILL.md 文本，没有本机文件、脚本、CLI 或 MCP 工具的访问和执行能力；需要这些能力时请明确说明，不能声称已经执行。\n\n'
-    + skill.instructions + '\n【技能指令结束】';
-}
-module.exports = { Skills, skillName, parseSkill, validateSkillSnapshot, skillContext, MAX_SKILL_CHARS };
+module.exports = { Skills, skillName, parseSkill, validateSkillSnapshot, MAX_SKILL_CHARS };

@@ -12,7 +12,7 @@ try {
   const items = Array.from({ length: 10000 }, (_, index) => ({
     id: index.toString(16).padStart(8, '0'), owner: 'user' + Math.floor(index / 20),
     chat: 'qq:room', name: 'topic ' + index, createdAt: index, mode: 'chat',
-    contexts: { chat: {}, work: {}, local: {} }, closed: index % 4 !== 0,
+    contexts: { chat: {}, work: {} }, closed: index % 4 !== 0,
   }));
   const current = Object.fromEntries(items.filter(item => !item.closed)
     .map(item => [JSON.stringify([item.owner, item.chat]), item.id]));

@@ -131,9 +131,11 @@ test('Work without a skill is explicit and requires the mode-capable extension',
  assert.equal((await(await call('/state')).json()).job,null);
  assert.equal((await result).code,'browser_upgrade');
 });
-test('the webpage transport rejects local tasks and contradictory Chat skills before publishing',async t=>{
+test('the webpage transport rejects unsupported modes, unknown providers, and contradictory Chat skills before publishing',async t=>{
  const {b,job,call}=await setup(t);await call('/state');
- await assert.rejects(b.run({...job,mode:'local'}),/本地模型/);
+ await assert.rejects(b.run({...job,mode:'local'}),err=>err.code==='mode_mismatch'&&/不支持当前模式/.test(err.message));
+ await assert.rejects(b.run({...job,mode:'unknown'}),err=>err.code==='mode_mismatch'&&/不支持当前模式/.test(err.message));
+ await assert.rejects(b.run({...job,provider:'lmstudio'}),/未知的网页供应商/);
  await assert.rejects(b.run({...job,mode:'chat',skill:{name:'some-skill'}}),/聊天模式/);
  assert.equal(b.pending,null);
 });

@@ -94,7 +94,7 @@ test('cancellation during a missing-thread failure prevents recovery', async t =
 
 test('a failed unbind cannot start a replacement thread', async t => {
   const f = setup(t, { run: () => { throw gone(true); } });
-  t.mock.method(f.chats, 'unbindWeb', () => { throw Error('保存失败'); });
+  t.mock.method(f.chats, 'unbindProvider', () => { throw Error('保存失败'); });
   await assert.rejects(f.run(), /保存失败/);
   assert.equal(f.calls.length, 1);
   assert.equal(f.chat.contexts.chat.webThreadId, OLD);
