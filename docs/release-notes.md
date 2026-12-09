@@ -2,21 +2,21 @@
 
 安装与升级统一见[安装说明](installation.md)，历史条目中的按钮、命令和验收结果以对应版本为准。
 
-## 未发布
+## 0.8.0 · 2026-12-09
+
+将主桥彻底收敛为专注网页模型与 QQ 交互的核心运行时，拆出独立扩展插件并开放标准 Koishi 服务接口；同时精简控制台扩展安装页，并修复跨插件预算与事件联动问题。
+
+### 命令与过程通知
 
 - 发送 `/chat` 查看话题编号，再用 `/chat 编号` 切换。原 `/chat use 编号` 已移除。创建话题时可用 `/chat new 名称` 命名，原 `/chat rename` 已移除。
 - 菜单中的 `/bhelp` 改为 `/bridge.help`。原 `/task.retry` 按钮可移除，需要取回回复时直接发送 `/task retry [编号]`。帮助分类现为「会话」「任务」「管理」。菜单配置中原来的技能分类 `resource` 改为 `chat`，移除通知分类 `preference`。
 - 过程通知统一由实例配置 `notifyProgress` 控制，默认关闭。原 `/notify` 已移除，旧 `preferences.json` 中的个人设置不再生效。需要接收确认和长任务提醒时，在插件配置中开启此项。
 
-## 0.8.0 · 2026-12-09
-
-将主桥彻底收敛为专注网页模型与 QQ 交互的核心运行时，拆出独立扩展插件并开放标准 Koishi 服务接口；同时精简控制台扩展安装页，并修复跨插件预算与事件联动问题。
-
 ### 架构拆分与破坏性变更
 - **主桥专注 ChatGPT / Gemini / DeepSeek 网页运行时**：彻底移除主桥内置的 `/mode 本地`、`/admin model`、`/preset` 公共预设、LM Studio 传输适配及相关旧兼容逻辑。旧 `koishi.yml` 中的废弃配置键会在配置归一化时按白名单剥离而不阻塞启动，历史 `jobs/` 中不兼容的本地任务目录会自动跳过并保留在磁盘，`conversations.json` 仅接受 `chat` / `work` 网页话题。[安装说明](installation.md#安装本地模型插件)
 - **移除群友模式（`group-friend`）**：从主桥与工作区彻底移除群友模式、`groupFriend*` 配置项及相关子包与文档，进一步收敛主桥职责。
 - **移除内置图片抽卡、生图工作台与自然语言图片路由**：移除旧子包 `qq-image-draw`、`studio-worker` 及自然语言图片分类路由，主桥通过 `ctx.chatgptBridge.images` 对外提供通用的带文案生图与回传能力；QQ 按钮菜单、横幅和空白 `@` 唤起由线上独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过可选 `ctx.qqButtonMenu` 注册帮助分类。
-- **原生注册 Koishi 命令与新增只读子服务**：主桥通过 `src/adapters/koishi/register-commands.cjs` 原生注册 `/bridge.help`、`/chat`、`/mode`、`/task`、`/skill`、`/notify`、`/admin` 及高频无空格点号别名 `/chat.new`、`/task.retry`、`/task.stop`（适配 QQ 开放平台指令无空格校验），避免与内置 `/help` 及周边插件指令冲突；`ctx.chatgptBridge` 新增 `web`（`health()` / `hasPendingWork()` / `run()`，图片片段自动附带解析后的绝对路径 `file` 与 `kind`）、`help`、`images`、`tasks` 子服务，且 `submitImage()` 支持可选 `provider: 'chatgpt' | 'gemini'`。[项目架构](architecture.md)
+- **原生注册 Koishi 命令与新增只读子服务**：主桥通过 `src/adapters/koishi/register-commands.cjs` 原生注册 `/bridge.help`、`/chat`、`/mode`、`/task`、`/skill`、`/admin` 及高频无空格点号别名 `/chat.new`、`/task.stop`（适配 QQ 开放平台指令无空格校验），避免与内置 `/help` 及周边插件指令冲突；`ctx.chatgptBridge` 新增 `web`（`health()` / `hasPendingWork()` / `run()`，图片片段自动附带解析后的绝对路径 `file` 与 `kind`）、`help`、`images`、`tasks` 子服务，且 `submitImage()` 支持可选 `provider: 'chatgpt' | 'gemini'`。[项目架构](architecture.md)
 - **精简控制台向导为纯 ZIP 安装**：移除浏览器扩展管理页启动器与多余操作，统一在控制台提供 Chrome / Edge 配对 ZIP 保存（Desktop 走系统另存为窗口，独立浏览器直接下载）。
 
 ### 缺陷修复与性能优化
