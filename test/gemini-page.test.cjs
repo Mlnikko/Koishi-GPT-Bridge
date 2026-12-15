@@ -53,6 +53,16 @@ test('Gemini does not return a partial image while generated media is loading',a
  const result=await page([user(),response([el('generated-image',{},[el('single-image',{},[img('blob:loading',{complete:false})])])])]).run();
  assert.match(result.error,/未生成完成/);
 });
+test('Gemini rechecks the deadline in the same turn as the send click',async()=>{
+ const button=el('button',{'aria-label':'发送'});
+ const editor=el('div',{contenteditable:'true',role:'textbox'},[prompt]);
+ const state=page(original(),{baseline:[TURN]},[el('rich-textarea',{},[editor]),button]);
+ let clicks=0;button.click=()=>clicks++;
+ assert.match((await state.run('send',{deadlineAt:Date.now()})).error,/已过期/);
+ assert.equal(clicks,0);
+ assert.equal((await state.run('send')).clicked,true);
+ assert.equal(clicks,1);
+});
 test('Gemini stop never clicks the stop control for an unowned turn',async()=>{
  const state=page(original(),{baseline:[TURN]});const button=el('button',{'aria-label':'停止回答'});button.getBoundingClientRect=()=>({width:20});button.click=()=>assert.fail('unowned stop');state.document.body.appendChild(button);
  await state.run('stop');

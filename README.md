@@ -1,92 +1,55 @@
 # Koishi AI Chat Bridge
 
-将 **ChatGPT、Gemini、DeepSeek 网页接入 QQ**，支持连续对话、图片问答、多话题，以及网页支持的生图、改图和原生技能，并通过 `ctx.chatgptBridge` 供周边插件复用。
-网页模式复用已登录账号，无需模型 API Key，能力与额度以账号为准。DeepSeek 不提供生图、改图或原生技能；相关文字请求仍会照常提交并回传答复。
+在 QQ 里与 **ChatGPT、Gemini、DeepSeek** 连续对话、看图和管理多个话题。插件通过同机浏览器使用已登录的网页账号，无需模型 API Key。ChatGPT 和 Gemini 还可按账号能力生图、改图，ChatGPT 支持网页原生技能。
 
-包名 `koishi-plugin-chatgpt-bridge`，市场搜索名与配置键 `chatgpt-bridge`。项目原名 ChatGPT Bridge，更名不影响已有数据和配对。
-当前发布版本为 **0.8.0**。版本差异见[更新记录](docs/release-notes.md)。
+[安装与迁移](docs/installation.md) · [使用手册](docs/user-guide.md) · [命令速查](docs/commands.md) · [权限表](docs/command-permissions.md) · [运维排障](docs/operations.md) · [更新记录](docs/release-notes.md)
 
-[npm](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [安装与迁移](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.8.0/files/docs/installation.md) · [使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.8.0/files/docs/user-guide.md) · [发行包文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.8.0)
+> **升级到 0.8.1**　先备份数据。更新主桥后，重新获取配对 ZIP、覆盖原扩展目录并重新加载。旧话题会按原聊天和工作分支拆分，详见[升级步骤](docs/installation.md#更新插件与扩展)。
 
 ## 快速安装
 
-需要 **Koishi 4（4.18+）、Node.js 20+**、已配置的 QQ 适配器，以及同机 **Chrome / Edge 120+**。本机模型推理请单独安装 [LM Studio 插件](https://github.com/Mlnikko/Koishi-LMStudio)。
+准备 Koishi 4.18+、Node.js 20.3+、已连接的 QQ 适配器，以及同机的 Chrome 或 Edge 120+。
 
-1. 在 Koishi 插件市场搜索 `chatgpt-bridge` 安装。
-2. 填写私聊白名单 `allowedUsers`；在 `adminUsers` 填写管理账号的 QQ openid，启用插件。
-3. 打开控制台的 **浏览器扩展安装与连接**，选择 Chrome 或 Edge，保存或下载配对 ZIP，解压到固定文件夹。
-4. 打开 `chrome://extensions` 或 `edge://extensions`，启用开发者模式，加载解压后包含 `manifest.json` 的文件夹。
-5. 在同一浏览器用户配置中登录所需网页，回到向导确认 **浏览器已连接**，在 QQ 私聊机器人发送 `/bridge.help`。
+1. 在 Koishi 插件市场搜索 `chatgpt-bridge`。若尚未提供 0.8.1，可[安装本地包](docs/installation.md#开发部署与安装验收)。
+2. 将自己的 QQ openid 填入私聊白名单 `allowedUsers`。需要切换网站或模型时，也将它填入 `adminUsers`。启用插件。
+3. 在控制台打开 **浏览器扩展安装与连接**，保存或下载 ZIP，解压到固定目录。
+4. 打开 `chrome://extensions` 或 `edge://extensions`，启用开发者模式，加载含 `manifest.json` 的文件夹。
+5. 在该浏览器配置中登录所选网站。向导显示 **浏览器已连接** 后，私聊机器人发送 `/bridge.help`，再发一句话测试网页回复。
 
-Koishi 和所用浏览器需保持运行，手动连接时同一实例只启用一份浏览器扩展。
-可在插件配置中开启 `autoLaunchBrowser`，选择首选浏览器和 `browserFallbacks` 后备浏览器；首选未安装、启动失败或扩展连接超时后自动顺延。配置后备时，两种浏览器均需加载当前扩展，由插件选择一个执行任务，见[自动启动浏览器](docs/installation.md#自动启动浏览器)。
-更新插件并重启实例后，重新获取 ZIP、覆盖原扩展文件夹并重新加载。保留原数据目录即可沿用网页会话与配对。
-无控制台安装、旧版源码部署迁移见[安装说明](docs/installation.md)。
-
-## 可选配套插件
-
-以下配套插件均已发布至 Koishi 插件市场与 npm，可按需直接安装：
-
-| Koishi 配置键 | 单独启用 | 搭配主桥 |
-| --- | --- | --- |
-| `lmstudio`（[`koishi-plugin-lmstudio`](https://www.npmjs.com/package/koishi-plugin-lmstudio)） | 使用 `/lm` 与本机模型对话、问图或加载桌面预设 | 与主桥通过标准 Koishi 命令共存 |
-| `qq-button-menu`（[`koishi-plugin-qq-button-menu`](https://www.npmjs.com/package/koishi-plugin-qq-button-menu)） | 在 QQ 消息中展示可点击的 Koishi 指令按钮 | `/bridge.help` 可发送带主桥帮助分类的按钮菜单 |
-| `danbooru`（[`koishi-plugin-danbooru`](https://www.npmjs.com/package/koishi-plugin-danbooru)） | 跨平台随机抽图、图库浏览与日榜推送 | 可把 `/anime` 等指令加入按钮菜单 |
-
-以上配套插件均可在 Koishi 插件市场或 npm 直接安装，详细说明见[安装配套插件](docs/installation.md#安装配套插件)。
+保持 Koishi 和浏览器运行。手动连接时每个实例只启用一份扩展。需要[自动启动与后备浏览器](docs/installation.md#自动启动浏览器)或[无控制台安装](docs/installation.md#无控制台时手动导出扩展)时，按安装说明配置。
 
 ## 开始使用
 
-直接发送文字、图片或引用消息即可，群聊需 @ 机器人。每行示例作为一条消息发送，等待上一条完成再继续。
-
-| 模式 | 命令 | 用途 |
-| --- | --- | --- |
-| 聊天 | `/mode 聊天` | ChatGPT、Gemini 或 DeepSeek 连续问答、图片理解及网页支持的生图改图 |
-| 工作 | `/mode 工作` | ChatGPT Work 与网页账号已安装的原生 @技能 |
+默认使用 ChatGPT。下面每行单独发送，收到回复后再继续。
 
 ```text
-/chat new 插画
-生成一张暖色水彩插画：窗边的白色陶瓷杯、绿植和一本书，无文字。
-保留构图，把背景改成浅蓝色。
+/chat new 读书
+用三句话介绍《西游记》。
+把刚才提到的人物整理成表格。
 ```
 
-聊天和工作模式各自保留历史与设置。工作模式用 `/skill 名称` 选择网页已安装的技能。
-
-本机模型推理已拆分为独立插件 `koishi-plugin-lmstudio`（使用 `/lm`）；主桥仅处理网页话题。[升级与安装说明](docs/installation.md#安装本地模型插件)
-
-| 常用命令 | 作用 |
+| 想做什么 | 在 QQ 中发送 |
 | --- | --- |
-| `/bridge.help`、`/bridge.help all` | 当前模式帮助、当前账号可用的全部入口 |
-| `/chat`、`/chat 编号`、`/chat new [名称]`（`/chat.new`） | 查看、切换、新建话题 |
-| `/task [编号]`、`/task stop [编号]`（`/task.stop`） | 查询、停止任务 |
-| `/task retry [编号]` | 取回已保存结果，不重新生成 |
-| `/skill` | 工作模式的网页技能 |
-| `/admin` | 管理账号的网页后台、具体模型与推理设置 |
+| 查看或切换话题 | `/chat` 查看编号，再发 `/chat 编号` |
+| 追踪、停止任务 | `/task`、`/task stop` |
+| 取回已生成的回复 | `/task retry 任务编号`，只补发，不重新生成 |
+| 使用 ChatGPT 已安装的技能 | `/skill 名称` 选用，`/skill off` 关闭 |
+| 切换网站（管理员） | `/admin provider gemini`、`/admin provider deepseek`、`/admin provider chatgpt` |
 
-完整参数见[命令速查](docs/commands.md)。命令默认分级，后台设置和共享群会话的修改需要管理权限，见[权限表](docs/command-permissions.md)。启用 `qq-button-menu` 后，可在控制台「QQ 消息按钮菜单」中选择帮助分类，并添加 `/chat.new`、`/anime`、`/lm.models` 等已安装的 Koishi 指令。见[菜单安装与配置](docs/installation.md#qq-消息按钮菜单)。
+短命令被其他插件占用时，加上 `bridge.`，例如 `/bridge.chat`。ChatGPT 默认使用即时，管理员可[调整模型与推理程度](docs/user-guide.md#推理设置回复与恢复)。
 
 ## 配置与数据
 
-- `allowedUsers`：允许私聊的 QQ openid，`['*']` 允许所有私聊用户；`adminUsers` 为明确的管理账号列表，不支持 `*`。
-- `groupChat`：默认关闭，开启后群成员可 @ 调用；`groupChatShared` 默认 `false`，开启后同群共享话题与设置。
-- `defaultWebProvider`：新话题默认网页后台，默认 `chatgpt`，可选 `gemini`、`deepseek`；已有话题由管理员用 `/admin provider` 切换。
-- `dataDir`：默认 `<实例>/data/chatgpt-bridge`；`webBridgePort` 默认 `5141`，向导自动配对实际端口。
-- 按钮菜单、本机 LM Studio 与 Danbooru 分别在各自独立插件中配置。
+- 消息和图片会发给所选网站，消耗登录账号的额度。请先核对网站关于账号使用和自动化的条款，例如 [OpenAI 个人使用条款](https://openai.com/policies/terms-of-use/)。**不要分享配对 ZIP 或 `config.js`。**
+- 群聊默认关闭。启用 `groupChat` 后，群成员 @ 机器人即可调用，私聊白名单不限制群聊。建议用 [Koishi 过滤器](https://koishi.chat/zh-CN/guide/plugin/filter) 限定群和机器人。
+- 任务及附件默认长期保存在部署机的 `data/chatgpt-bridge/`，详见[数据保留与备份](docs/operations.md#数据保留与备份)。普通用户可用 `/skill show` 查看技能正文，请检查 `skillsDir` 中的内容。
 
-普通输入默认最多 1500 字、2 张图片、每图 10 MB。消息按所选后台提交，会话、任务及图片保存在部署电脑的数据目录。
-更多配置见 [koishi.example.yml](koishi.example.yml)。
+## 可选配套插件
+
+本机对话用 LM Studio 的 `/lm`，指令按钮用 QQ 消息按钮菜单，随机抽图用 Danbooru 的 `/anime`。三者均可[单独安装](docs/installation.md#安装配套插件)。
 
 ## 文档与开发
 
-准备改代码时，可以按改动类型直接定位实现文件和回归测试。见[开发指南的对照表](docs/extending.md#按改动找代码和测试)。
+[配置示例](koishi.example.yml) · [架构](docs/architecture.md) · [运行机制](docs/runtime.md) · [按改动找代码和测试](docs/extending.md#按改动找代码和测试) · [复用 `ctx.chatgptBridge`](docs/extending.md) · [发布流程](docs/publishing.md) · [历史档案](https://github.com/Mlnikko/Koishi-GPT-Bridge/tree/main/docs/archive)
 
-| 要解决的问题 | 从哪里看 |
-| --- | --- |
-| QQ 消息经过哪些模块，模型结果由谁发送？ | [项目架构](docs/architecture.md) |
-| 改队列、取消或重试时，哪些状态需要跨重启保留？ | [运行机制](docs/runtime.md) · [网页执行期限](docs/runtime.md#网页执行期限) |
-| 如何配置一个功能，或排查已经生成但没有送达的回复？ | [使用手册](docs/user-guide.md) · [运维排障](docs/operations.md) |
-| 一个改动在哪个版本可用，如何验证和发布？ | [更新记录](docs/release-notes.md) · [发布流程](docs/publishing.md) |
-
-首次在源码仓库开发，运行 `npm ci --ignore-scripts` 安装依赖。改动后运行 `npm run check` 和 `npm test`。涉及扩展脚本、配对 ZIP 或发布文件时，再运行 `npm run check:package`，验证实际安装包。各站点的现场验收命令见[验证入口](docs/extending.md#验证入口)。
-
-MIT License
+[npm 包](https://www.npmjs.com/package/koishi-plugin-chatgpt-bridge) · [0.8.1 安装说明](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.8.1/files/docs/installation.md) · [0.8.1 使用手册](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.8.1/files/docs/user-guide.md) · [0.8.1 发行文件](https://app.unpkg.com/koishi-plugin-chatgpt-bridge@0.8.1) · [MIT](LICENSE)

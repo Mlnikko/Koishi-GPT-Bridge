@@ -111,7 +111,7 @@ test('platform admission and owner IDs remain isolated across identical users an
   assert.equal(filter({ ...s, platform: 'fixture' }), true);
   assert.equal(filter({ ...s, platform: 'qq', userId: 'bob' }), false);
   assert.equal(filter({ ...s, platform: 'qq', isDirect: false }), false);
-  assert.equal(filter({ ...s, platform: 'qq', isDirect: false, stripped: { appel: true } }), true);
+  assert.equal(filter({ ...s, platform: 'qq', isDirect: false, stripped: { atSelf: true, appel: true } }), true);
   assert.equal(platforms.forSession({ platform: 'qq' }).owner(s), 'alice');
   assert.equal(platforms.forSession({ platform: 'fixture' }).owner(s), 'fixture:alice');
   assert.throws(() => new Platforms([fixturePlatform(), fixturePlatform()]), /重复/);

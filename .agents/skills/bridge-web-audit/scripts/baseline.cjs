@@ -45,7 +45,7 @@ console.log(JSON.stringify({
   providers: ids.map(id => {
     const site = WEB_PROVIDERS[id];
     return {
-      id, adapterDigest: adapterDigest(id),
+      id, adapterDigest: adapterDigest(id), capability: site.capability,
       capabilities: Object.keys(site.capabilities).filter(key => site.capabilities[key]),
       chatWebModel: site.webModel.kind,
       reasoningByMode: Object.fromEntries(site.modes.map(mode => [mode, site.reasoning.usage(mode)])),

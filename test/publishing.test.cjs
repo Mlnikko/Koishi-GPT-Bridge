@@ -10,6 +10,18 @@ const plugin = require('../src/index.cjs');
 const { normalizeConfig } = require('../src/core/config.cjs');
 const { install } = require('../scripts/install-browser-extension.cjs');
 
+test('安装命令、发行包链接与更新记录匹配待打包版本', () => {
+  const { name, version } = require('../package.json');
+  const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const links = read('README.md').match(/https:\/\/app\.unpkg\.com\/[^)]+/g);
+  assert.ok(links?.length);
+  for (const link of links) assert.equal(new URL(link).pathname.split('/')[1], name + '@' + version);
+  assert.ok(read('docs/installation.md').includes('npm install ' + name + '@' + version + ' '));
+  const header = read('docs/release-notes.md').match(/^## .+$/m)[0];
+  assert.ok(header.startsWith('## ' + version + ' · '));
+  assert.doesNotMatch(header, /未发布/);
+});
+
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-install-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -37,6 +49,18 @@ test('Koishi schema requires a deliberate private allowlist, tolerates obsolete 
   for (const dropped of ['lmStudioBaseUrl', 'lmStudioApiKey', 'groupFriendGroups', 'helpBanner']) {
     assert.equal(Object.hasOwn(config, dropped), false);
   }
+});
+
+test('Koishi 表单和启动校验都接受省略目录，拒绝显式空白和无效路径', () => {
+  const base = { allowedUsers: ['alice'] };
+  for (const key of ['dataDir', 'skillsDir']) {
+    assert.equal(plugin.Config({ ...base })[key], undefined);
+    for (const value of ['', ' ', 'bad\x00path']) {
+      assert.throws(() => plugin.Config({ ...base, [key]: value }));
+      assert.throws(() => normalizeConfig({ ...base, [key]: value }, os.tmpdir()));
+    }
+  }
+  assert.deepEqual(require('../package.json').koishi.service.optional, plugin.inject.optional);
 });
 
 test('configured relative data and skill paths use the Koishi instance, independent of the shell cwd', () => {

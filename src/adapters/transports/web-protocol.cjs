@@ -35,7 +35,7 @@ function emptyCapabilities() {
   return {
     reasoning: false,
     nativeSkills: false,
-    webModes: false,
+    parallelProviders: false,
     providers: new Set(),
     providerSettings: new Set(),
   };
@@ -46,7 +46,7 @@ function parseCapabilities(headerValue) {
   const caps = {
     reasoning: list.includes('reasoning'),
     nativeSkills: list.includes('native-skills'),
-    webModes: list.includes('web-modes'),
+    parallelProviders: list.includes('parallel-providers-v1'),
     providers: new Set(),
     providerSettings: new Set(),
   };
@@ -59,15 +59,33 @@ function parseCapabilities(headerValue) {
 
 function supportsProvider(capabilities, id) {
   const site = webProvider(id);
-  return !site.capability || capabilities.providers.has(site.id);
+  return capabilities.providers.has(site.id);
+}
+
+// Direct web.run() callers can use the same aliases as commands. Negotiate
+// and publish the canonical settings, leaving the caller's job untouched.
+function requestedSettings(job) {
+  const site = siteOf(job), mode = modeOf(job), settings = {};
+  if (job.reasoningEffort) {
+    const level = normalizeReasoning(job.reasoningEffort, mode, site.id);
+    if (level !== 'default') settings.reasoningEffort = level;
+  }
+  if (job.webModel) {
+    if (mode !== 'chat' || site.capabilities.webModel !== true) throw protocolError('mode_mismatch', site.label + ' 当前模式不支持网页模型选择');
+    const model = normalizeWebModel(job.webModel, site.id);
+    if (model) settings.webModel = model;
+  }
+  if (site.id === 'chatgpt' && settings.reasoningEffort === 'instant' && settings.webModel && settings.webModel !== 'auto') {
+    throw protocolError('mode_mismatch', 'ChatGPT 即时聊天需要网页默认模型，请使用 /admin webmodel auto 或更换推理程度');
+  }
+  return settings;
 }
 
 function supportsSettings(capabilities, job) {
   const site = siteOf(job);
-  if (!(job.reasoningEffort || job.webModel)) return true;
-  return site.settingsCapability
-    ? capabilities.providerSettings.has(site.id)
-    : capabilities.reasoning === true;
+  const { reasoningEffort, webModel } = requestedSettings(job);
+  if (!(reasoningEffort || webModel)) return true;
+  return capabilities.providerSettings.has(site.id) && (site.id !== 'chatgpt' || capabilities.reasoning);
 }
 
 // Older extensions ignore unknown task fields. Never let one submit a request
@@ -75,16 +93,13 @@ function supportsSettings(capabilities, job) {
 function assertExtensionCapabilities(capabilities, job) {
   const site = siteOf(job);
   if (!supportsProvider(capabilities, site.id)) {
-    throw protocolError('browser_upgrade', site.label + ' 需要更新并重载浏览器扩展；本次未提交网页');
+    throw protocolError('browser_upgrade', site.label + ' 需要从主桥重新导出并加载新版浏览器扩展；本次未提交网页');
   }
   if (!supportsSettings(capabilities, job)) {
-    throw protocolError('browser_upgrade', '切换网页模型或推理程度需要重新加载新版浏览器扩展；本次未提交网页');
+    throw protocolError('browser_upgrade', '当前扩展不支持所选模型或推理程度，请从主桥重新导出并加载新版浏览器扩展。本次未提交网页');
   }
   if (job.skill && !capabilities.nativeSkills) {
     throw protocolError('browser_upgrade', '原生 @技能需要重新加载新版浏览器扩展；本次未提交网页');
-  }
-  if (modeOf(job) === 'work' && !capabilities.webModes) {
-    throw protocolError('browser_upgrade', '工作模式需要重新加载新版浏览器扩展；本次未提交网页');
   }
 }
 
@@ -96,12 +111,8 @@ function assertRunnableJob(job, threadId) {
   }
   const mode = modeOf(job);
   if (!site.modes.includes(mode)) throw protocolError('mode_mismatch', site.label + ' 不支持当前模式');
-  if (mode === 'chat' && job.skill) throw protocolError('mode_mismatch', '聊天模式不调用技能');
-  if (job.reasoningEffort) normalizeReasoning(job.reasoningEffort, mode, site.id);
-  if (job.webModel) {
-    if (site.capabilities.webModel !== true) throw protocolError('mode_mismatch', site.label + ' 不支持网页模型选择');
-    normalizeWebModel(job.webModel, site.id);
-  }
+  if (job.skill && !site.capabilities.nativeSkills) throw protocolError('mode_mismatch', site.label + ' 不支持原生 @技能');
+  requestedSettings(job);
   return site;
 }
 
@@ -118,8 +129,7 @@ function buildRequestPayload(pending) {
     // A native @ mention loads the skill already installed in ChatGPT. Never
     // put the local instruction snapshot into the webpage's user message.
     ...(pending.job.skill ? { skill: { name: pending.job.skill.name } } : {}),
-    ...(pending.job.reasoningEffort ? { reasoningEffort: pending.job.reasoningEffort } : {}),
-    ...(pending.job.webModel ? { webModel: pending.job.webModel } : {}),
+    ...requestedSettings(pending.job),
     // Only metadata crosses to the extension here; the bytes are served on demand
     // by GET /input so a poll never carries megabytes of image data.
     images: imagesOf(pending.job.input)
@@ -142,7 +152,7 @@ function webFailure(reply, provider = 'chatgpt') {
   if (/会话不匹配|会话与任务不一致/.test(text)) {
     return protocolError('thread_mismatch', label + ' 网页没有停在任务指定的会话上，本次未提交：' + safeReason(text));
   }
-  if (/推理程度|强度档位|模型|深度思考|技能|模式|页面加载|标签页|任务页|浏览器窗口|输入框|发送按钮|无法填写|提交状态|页面脚本|人工验证|参考图片|图片上传|解析失败|无法附加|回复文件|文件预览/.test(text)) {
+  if (/推理程度|强度档位|模型|深度思考|技能|模式|当前页面是 Codex|无法确认当前为 ChatGPT|页面加载|标签页|任务页|浏览器窗口|输入框|发送按钮|无法填写|提交状态|页面脚本|人工验证|参考图片|图片上传|解析失败|无法附加|回复文件|文件预览/.test(text)) {
     return protocolError('browser_interaction', label + ' 网页操作未完成：' + safeReason(text));
   }
   const info = failureInfo({ technical: text, label });

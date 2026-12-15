@@ -81,6 +81,7 @@ async function geminiPageStep(op, job) {
    if(!editor||normal(text(editor))!==normal(job.text))throw Error('Gemini 输入框内容发生变化；本次未提交');
    if(info.attachments!==(job.images||[]).length||uploading)throw Error('Gemini 参考图片尚未就绪；本次未提交');
    if(!send||send.disabled||send.getAttribute('aria-disabled')==='true')throw Error('Gemini 发送按钮未就绪；本次未提交');
+   if(Number.isFinite(job.deadlineAt)&&Date.now()>=job.deadlineAt)throw Error('Gemini 任务已过期；本次未提交');
    send.click();return {clicked:true};
   }
   if(op==='read'){

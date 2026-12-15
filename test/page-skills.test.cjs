@@ -6,7 +6,10 @@ const source = fs.readFileSync(path.join(__dirname, '../browser-extension/provid
 
 function fixture({ names = ['chatgpt jp portrait'], plain = '', clipboard = false, sectionId = 'skills', tokenKind = 'skill' } = {}) {
   const document = createDocument(), clicks = [], edits = [];
-  const editor = el('div', { contenteditable: 'true', role: 'textbox', 'aria-label': '使用 ChatGPT Work' }, [plain]);
+  const product = el('button', { 'aria-label': '切换模式，当前模式：ChatGPT', 'aria-expanded': 'false' });
+  product.click = () => clicks.push('switch-product');
+  document.body.appendChild(product);
+  const editor = el('div', { contenteditable: 'true', role: 'textbox', 'aria-label': '询问 ChatGPT', 'data-composer-input-variant': 'default' }, [plain]);
   const send = el('button', { 'aria-label': '发送' }); send.click = () => clicks.push('send');
   document.body.appendChild(el('form', {}, [editor, send]));
   let selectedRange, focused;
@@ -65,13 +68,13 @@ function fixture({ names = ['chatgpt jp portrait'], plain = '', clipboard = fals
     };
   }
   vm.createContext(sandbox); vm.runInContext(source, sandbox);
-  const job = { skill: { name: 'chatgpt-jp-portrait' }, phase: 'skill', skillAttempts: 1 };
+  const job = { mode: 'chat', skill: { name: 'chatgpt-jp-portrait' }, phase: 'skill', skillAttempts: 1 };
   const step = async (op, extra = {}) => {
     const result = await sandbox.chatgptPageStep(op, { ...job, ...extra });
     if(result.queryWritten)job.skillQueryWritten=true;
     return result;
   };
-  return { document, editor, section, clicks, edits, job, select, step };
+  return { document, editor, section, clicks, edits, job, select, step, product, location: sandbox.location };
 }
 
 test('the Skills menu creates a native token; filling preserves it and sends only the user body', async () => {
@@ -82,7 +85,7 @@ test('the Skills menu creates a native token; filling preserves it and sends onl
   assert.deepEqual(f.clicks, ['chatgpt jp portrait']);
   f.job.skillApplied = { name: applied.name, id: applied.id }; f.job.phase = 'filling';
   const before = await f.step('inspect');
-  assert.equal(before.unknownDrafts, false); assert.equal(before.attachments, 0); assert.equal(before.needsWork, false);
+  assert.equal(before.unknownDrafts, false); assert.equal(before.attachments, 0); assert.equal(before.product, 'chatgpt');
   assert.equal((await f.step('prepare', { message })).prepared, true);
   const marker = f.editor.querySelector('[browser-skill-mention-name]');
   assert.equal((await f.step('submit', { message, draft: message })).filled, true);
@@ -173,35 +176,77 @@ test('an exact-name plugin candidate cannot pass native skill confirmation or se
   assert.ok(!f.clicks.includes('send'));
 });
 
-test('explicit Work can prepare and send without a skill; Chat refuses a Work composer',async()=>{
-  const f=fixture(),message='工作模式普通任务';
-  const work={mode:'work',skill:undefined,message,draft:message};
-  assert.equal((await f.step('prepare',work)).prepared,true);
-  assert.equal((await f.step('submit',work)).filled,true);
-  assert.equal((await f.step('send',work)).clicked,true);
-  const g=fixture(),chat={...work,mode:'chat'};
-  assert.equal((await g.step('inspect',chat)).needsChat,true);
-  assert.match((await g.step('prepare',chat)).error,/所需模式/);
-  assert.match((await g.step('send',chat)).error,/所需模式/);
-  assert.deepEqual(g.clicks,[]);assert.equal(g.edits.length,0);
+test('ChatGPT uses the same composer for plain messages and native skills, without a mode switch', async () => {
+  const f = fixture(), job = { skill: undefined, message: '原文', draft: '原文' };
+  f.product.setAttribute('aria-label', 'Switch mode, current mode: ChatGPT');
+  assert.equal((await f.step('inspect', job)).product, 'chatgpt');
+  assert.equal((await f.step('prepare', job)).prepared, true);
+  assert.equal((await f.step('submit', job)).filled, true);
+  assert.equal((await f.step('send', job)).clicked, true);
+  assert.deepEqual(f.clicks, ['send']);
 });
 
-test('mode or thread changes after filling prevent the final send',async()=>{
-  const f=fixture(),job={mode:'work',skill:undefined,message:'原文',draft:'原文'};
-  assert.equal((await f.step('submit',job)).filled,true);
-  f.editor.attrs['aria-label']='询问 ChatGPT';
-  assert.match((await f.step('send',job)).error,/所需模式/);assert.deepEqual(f.clicks,[]);
-  f.editor.attrs['aria-label']='使用 ChatGPT Work';
-  assert.match((await f.step('send',{...job,threadId:'11111111-2222-3333-4444-555555555555'})).error,/会话与任务不一致/);
-  assert.deepEqual(f.clicks,[]);
+for (const [scenario, change, expected] of [
+  ['Codex', f => f.product.setAttribute('aria-label', '切换模式，当前模式：Codex'), 'codex'],
+  ['Codex route', f => { f.location.pathname = '/codex'; }, 'codex'],
+  ['unknown product', f => f.product.setAttribute('aria-label', '切换模式'), 'unknown'],
+  ['another route', f => { f.location.pathname = '/plugins'; }, 'unknown'],
+  ['ambiguous product', f => f.document.body.appendChild(el('button', { 'aria-label': 'Switch mode, current mode: Codex' })), 'unknown'],
+  ['hidden product', f => f.product.setAttribute('hidden', ''), 'unknown'],
+]) test(scenario + ' blocks every step that could change the page', async () => {
+  const f = fixture();
+  change(f);
+  assert.equal((await f.step('inspect')).product, expected);
+  for (const op of ['reasoning', 'skill', 'attach', 'prepare', 'submit', 'send']) {
+    assert.match((await f.step(op, { message: '', reasoningEffort: 'high' })).error, /ChatGPT/);
+  }
+  assert.deepEqual(f.clicks, []); assert.deepEqual(f.edits, []);
 });
 
-test('a Work loading shell waits for its native composer instead of failing as an incompatible chat',async()=>{
-  const f=fixture();f.editor.attrs['aria-label']='询问 ChatGPT';
-  const job={mode:'work',skill:undefined};
-  assert.equal((await f.step('work',job)).waitingFor,'work-mode-control');
-  assert.match((await f.step('send',{...job,message:''})).error,/所需模式/);
-  f.editor.attrs['aria-label']='使用 ChatGPT Work';
-  assert.equal((await f.step('inspect',job)).needsWork,false);
-  assert.equal((await f.step('prepare',job)).prepared,true);assert.deepEqual(f.clicks,[]);
+test('a product or thread change after filling blocks submission even without an effort preference', async () => {
+  const f = fixture(), job = { skill: undefined, message: '原文', draft: '原文' };
+  assert.equal((await f.step('submit', job)).filled, true);
+  f.product.setAttribute('aria-label', 'Switch mode, current mode: Codex');
+  assert.match((await f.step('send', job)).error, /Codex/);
+  f.product.setAttribute('aria-label', '切换模式，当前模式：ChatGPT');
+  f.location.pathname = '/c/11111111-2222-3333-4444-555555555555';
+  assert.match((await f.step('send', job)).error, /会话与任务不一致/);
+  assert.deepEqual(f.clicks, []);
+});
+
+test('a lost native token blocks uploading a reference image before any file is touched', async () => {
+  const f = fixture();
+  f.job.skillApplied = { id: 'installed-skill', name: 'chatgpt jp portrait' };
+  assert.match((await f.step('attach', { images: [{ name: 'image.png' }] })).error, /技能标记/);
+  assert.deepEqual(f.clicks, []); assert.deepEqual(f.edits, []);
+});
+
+for (const tokenKind of ['skill', 'plugin']) test('an unrequested ' + tokenKind + ' appearing after plain input prevents submission', async () => {
+  const f = fixture({ tokenKind }), job = { skill: undefined, message: '原文', draft: '原文' };
+  assert.equal((await f.step('submit', job)).filled, true);
+  f.select();
+  f.editor.querySelector('p').appendChild('原文');
+  const edits = f.edits.length;
+  assert.equal((await f.step('inspect', job)).unknownDrafts, true);
+  for (const op of ['send', 'prepare', 'submit', 'attach']) assert.match((await f.step(op, job)).error, /标记/);
+  assert.equal(f.edits.length, edits);
+  assert.deepEqual(f.clicks, []);
+});
+
+test('legacy work jobs cannot initiate writes in the unified composer', async () => {
+  const f = fixture();
+  for (const op of ['reasoning', 'skill', 'attach', 'prepare', 'submit', 'send']) {
+    assert.match((await f.step(op, { mode: 'work' })).error, /旧工作/);
+  }
+  assert.deepEqual(f.clicks, []); assert.deepEqual(f.edits, []);
+});
+
+test('skill descriptions and menu utility buttons cannot impersonate the requested skill', async () => {
+  const f = fixture({ names: ['another skill'] });
+  const description = f.section.querySelectorAll('[data-menu-row-content] span')[1];
+  description.childNodes = []; description.appendChild('chatgpt jp portrait');
+  f.section.appendChild(el('button', {}, ['chatgpt jp portrait']));
+  await f.step('skill');
+  assert.match((await f.step('skill', { skillAttempts: 8 })).error, /未找到技能/);
+  assert.deepEqual(f.clicks, []);
 });

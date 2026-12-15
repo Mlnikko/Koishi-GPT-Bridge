@@ -7,10 +7,13 @@ const {adapters}=require('../helpers/adapters.cjs');
 const {saveAsset}=require('../../src/lib/reply-assets.cjs');
 const {animatedGif}=require('../helpers/media.cjs');
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'web-bridge-test-'));
+const chatGPT='provider-chatgpt-unified-v1';
 
 test('unsupported website models and missing thinking controls are actionable browser failures',()=>{
  assert.equal(webFailure('当前账号无法使用 Gemini 模型 Carbon；本次未提交','gemini').code,'browser_interaction');
  assert.equal(webFailure('无法定位可用的 DeepSeek 深度思考开关；本次未提交','deepseek').code,'browser_interaction');
+ assert.equal(webFailure('当前页面是 Codex，请切回 ChatGPT；本次未提交').code,'browser_interaction');
+ assert.equal(webFailure('无法确认当前为 ChatGPT 页面，已停止操作').code,'browser_interaction');
 });
 
 for(const provider of ['gemini','deepseek'])test(provider+' settings require site-specific upgrade capability even when legacy reasoning is advertised',async t=>{
@@ -49,11 +52,16 @@ test('restarting the bridge reuses its token without rewriting or truncating it'
 test('native skill tasks send only a skill name and the original input and image attachments', async t => {
  const {parseSkill}=require('../../src/core/skills.cjs');
  const {b,job,call}=await setup(t);
- await b.handle({method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':'native-skills,web-modes'}},{writeHead:()=>{},end:()=>{}});
+ await b.handle({method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':chatGPT+',native-skills,reasoning,chatgpt-model-picker-v1'}},{writeHead:()=>{},end:()=>{}});
+ Object.assign(job,{mode:'chat',reasoningEffort:'high',webModel:'GPT-6.3 Astra'});
  job.skill=parseSkill('---\nname: summarize\ndescription: 整理材料\n---\n保留事实与时间', 'summarize');
  job.input.push({type:'image',file:'input-0.png',mime:'image/png',size:128});
  const result=b.run(job).catch(e=>e);await new Promise(setImmediate);
  const request=b.requestInfo();
+ assert.ok(request,'ChatGPT must accept a native skill in the same composer as the chosen model');
+ assert.equal(request.mode,'chat');
+ assert.equal(request.webModel,'GPT-6.3 Astra');
+ assert.equal(request.reasoningEffort,'high');
  assert.equal(request.text,'a blue circle');
  assert.deepEqual(request.skill,{name:'summarize'});
  assert.ok(!JSON.stringify(request).includes(job.skill.instructions));
@@ -67,9 +75,10 @@ test('native skills fail before submission with older extensions, including a ca
  job.skill=parseSkill('---\nname: summarize\ndescription: 整理材料\n---\n正文','summarize');
  await call('/state');
  await assert.rejects(b.run(job),err=>err.code==='browser_upgrade'&&/@技能/.test(err.message));
- await b.handle({method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':'native-skills,web-modes'}},{writeHead:()=>{},end:()=>{}});
+ await b.handle({method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':chatGPT+',native-skills'}},{writeHead:()=>{},end:()=>{}});
  const result=b.run(job).catch(err=>err);await new Promise(setImmediate);
  assert.ok(b.requestInfo().skill);
+ assert.equal(b.requestInfo().mode,'chat','selecting a skill does not change mode');
  assert.equal((await(await call('/state')).json()).job,null);
  assert.equal((await result).code,'browser_upgrade');
 });
@@ -121,22 +130,50 @@ test('cancelling a FIFO waiter settles it immediately and keeps the next job beh
  b.pending.finish(null,[]);await active;await cancelled;await new Promise(setImmediate);
  assert.equal(b.requestInfo().id,'next');b.pending.finish(null,[]);await next;
 });
-test('Work without a skill is explicit and requires the mode-capable extension',async t=>{
- const {b,job,call}=await setup(t);job.mode='work';
+test('pre-unification workers cannot admit or claim even plain ChatGPT jobs, but still support other providers',async t=>{
+ const {b,job,call}=await setup(t);
+ const legacy='web-modes,native-skills,reasoning,chatgpt-model-picker-v1,provider-gemini-v1';
+ const poll=async caps=>(await (await fetch(`http://127.0.0.1:${b.port}/state`,{
+  headers:{'x-bridge-token':b.token,'x-bridge-capabilities':caps},
+ })).json()).job;
+ await poll(legacy);
+ assert.equal(b.health().online,true);
+ assert.equal(b.supportsProvider('chatgpt'),false);
+ assert.equal(b.supportsProvider('gemini'),true);
+ for(const settings of [{},{reasoningEffort:'instant'},{mode:'chat',skill:{name:'some-skill'}}])
+  await assert.rejects(b.run({...job,...settings}),err=>err.code==='browser_upgrade'&&/ChatGPT.*扩展/.test(err.message));
  await call('/state');
- await assert.rejects(b.run(job),err=>err.code==='browser_upgrade'&&/工作模式/.test(err.message));
- await b.handle({method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':'web-modes'}},{writeHead:()=>{},end:()=>{}});
  const result=b.run(job).catch(err=>err);await new Promise(setImmediate);
- assert.equal(b.requestInfo().mode,'work');assert.equal(b.requestInfo().skill,undefined);
- assert.equal((await(await call('/state')).json()).job,null);
+ assert.equal(b.requestInfo().id,job.id);
+ assert.equal(await poll(legacy),null);
  assert.equal((await result).code,'browser_upgrade');
 });
-test('the webpage transport rejects unsupported modes, unknown providers, and contradictory Chat skills before publishing',async t=>{
+for (const submitted of [false,true])
+test('a stale worker poll cannot claim or interrupt an offered ChatGPT task, submitted='+submitted,async t=>{
+ const {b,job,call}=await setup(t);await call('/state');
+ const result=b.run(job).catch(err=>err);
+ const active=(await (await call('/state')).json()).job;
+ assert.equal(active.id,job.id);
+ if(submitted)assert.equal((await call('/progress',{id:active.id,phase:'submitted',threadId:id})).status,200);
+ const stale=await fetch(`http://127.0.0.1:${b.port}/state`,{
+  headers:{'x-bridge-token':b.token,'x-bridge-capabilities':'web-modes,reasoning,chatgpt-model-picker-v1'},
+ });
+ assert.equal((await stale.json()).job,null);
+ assert.equal(b.pending?.requestId,active.id);
+ assert.equal((await (await call('/state')).json()).job.id,job.id);
+ const segments=[{type:'text',text:'已提交的回复'}];
+ assert.equal((await call('/result',{id:job.id,threadId:id,segments})).status,200);
+ assert.deepEqual(await result,segments);
+});
+test('the webpage transport rejects unsupported modes, unknown providers, and unsupported native skills before publishing',async t=>{
  const {b,job,call}=await setup(t);await call('/state');
  await assert.rejects(b.run({...job,mode:'local'}),err=>err.code==='mode_mismatch'&&/不支持当前模式/.test(err.message));
  await assert.rejects(b.run({...job,mode:'unknown'}),err=>err.code==='mode_mismatch'&&/不支持当前模式/.test(err.message));
+ await assert.rejects(b.run({...job,mode:'work'}),err=>err.code==='mode_mismatch'&&/不支持当前模式/.test(err.message));
  await assert.rejects(b.run({...job,provider:'lmstudio'}),/未知的网页供应商/);
- await assert.rejects(b.run({...job,mode:'chat',skill:{name:'some-skill'}}),/聊天模式/);
+ for(const provider of ['gemini','deepseek']){
+  await assert.rejects(b.run({...job,provider,mode:'chat',skill:{name:'some-skill'}}),err=>err.code==='mode_mismatch'&&/技能/.test(err.message));
+ }
  assert.equal(b.pending,null);
 });
 test('cancellation inside the initial progress callback is registered before notification',async t=>{
@@ -160,7 +197,7 @@ test('explicit reasoning requires a capable extension and is advertised in the t
  job.reasoningEffort='high';
  await call('/state');
  await assert.rejects(b.run(job),err=>err.code==='browser_upgrade');
- const request={method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':'reasoning'}};
+ const request={method:'GET',url:'/state',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':chatGPT+',reasoning,chatgpt-model-picker-v1'}};
  await b.handle(request,{writeHead:()=>{},end:()=>{}});
  const result=b.run(job).catch(err=>err);await new Promise(setImmediate);
  assert.equal(b.requestInfo().reasoningEffort,'high');
@@ -169,6 +206,73 @@ test('explicit reasoning requires a capable extension and is advertised in the t
  assert.equal(old.job,null);
  assert.equal((await result).code,'browser_upgrade');
 });
+
+test('ChatGPT model and Instant settings require both picker and reasoning capabilities at admission and polling',async t=>{
+ const {b,job}=await setup(t);
+ const picker='chatgpt-model-picker-v1';
+ const poll=async caps=>(await (await fetch(`http://127.0.0.1:${b.port}/state`,{
+  headers:{'x-bridge-token':b.token,'x-bridge-capabilities':chatGPT+','+caps},
+ })).json()).job;
+ for(const settings of [{reasoningEffort:'即时'},{reasoningEffort:'light'},{reasoningEffort:'max'},{reasoningEffort:'high'},
+   {webModel:'自动',reasoningEffort:'instant'},{webModel:'GPT-6.3 Astra'}]){
+  const task={...job,...settings};
+  for(const caps of ['reasoning',picker]){
+   await poll(caps);
+   await assert.rejects(b.run(task),err=>err.code==='browser_upgrade');
+   assert.equal(b.pending,null);
+  }
+  await poll('reasoning,'+picker);
+  const result=b.run(task).catch(err=>err);
+  const payload=await poll('reasoning,'+picker);
+  assert.ok(payload);
+  assert.equal(payload.reasoningEffort,settings.reasoningEffort==='即时'?'instant':settings.reasoningEffort);
+  assert.equal(payload.webModel,settings.webModel==='自动'?'auto':settings.webModel);
+  assert.equal(task.reasoningEffort,settings.reasoningEffort);
+  assert.equal(task.webModel,settings.webModel);
+  assert.equal(await poll('reasoning'),null);
+  assert.equal((await poll('reasoning,'+picker)).id,task.id);
+  b.pending.finish(null,[]);
+  assert.deepEqual(await result,[]);
+ }
+});
+
+test('ChatGPT with no requested model or effort only requires the unified composer',async t=>{
+ const {b,job,call}=await setup(t);await call('/state');
+ const result=b.run({...job,reasoningEffort:'default',webModel:'default'});
+ await new Promise(setImmediate);
+ assert.equal(b.requestInfo().reasoningEffort,undefined);
+ assert.equal(b.requestInfo().webModel,undefined);
+ b.pending.finish(null,[]);
+ await result;
+});
+
+test('ChatGPT rejects obsolete numeric tiers and conflicting Instant requests before publishing',async t=>{
+ const {b,job,call}=await setup(t);await call('/state');
+ const task={...job,provider:'chatgpt',webModel:'GPT-6.3 Astra'};
+ await assert.rejects(b.run({...task,mode:'chat',reasoningEffort:'tier-2'}),/用法|档位/);
+ await assert.rejects(b.run({...task,mode:'chat',reasoningEffort:'即时'}),err=>err.code==='mode_mismatch'&&/即时.*默认模型/.test(err.message));
+ await assert.rejects(b.run({...task,reasoningEffort:'unknown'}),/用法/);
+ assert.equal(b.pending,null);
+});
+
+test('a legacy poll rejecting the first parallel job cannot receive an unchecked ChatGPT Instant job',async t=>{
+ const {b,job,call}=await setup(t);
+ const caps=chatGPT+',parallel-providers-v1,provider-gemini-v1,reasoning,chatgpt-model-picker-v1';
+ const poll=async()=>await (await fetch(`http://127.0.0.1:${b.port}/state`,{
+  headers:{'x-bridge-token':b.token,'x-bridge-capabilities':caps},
+ })).json();
+ await poll();
+ const gemini=b.run({...job,id:'gemini',provider:'gemini'}).catch(err=>err);
+ const instant=b.run({...job,reasoningEffort:'instant'}).catch(err=>err);
+ await new Promise(setImmediate);
+ assert.deepEqual([...b.pendingByProvider.keys()],['gemini','chatgpt']);
+ assert.equal((await(await call('/state')).json()).job,null);
+ assert.equal((await gemini).code,'browser_upgrade');
+ assert.equal((await poll()).jobs[0]?.reasoningEffort,'instant');
+ b.pending.finish(null,[]);
+ await instant;
+});
+
 test('local doctor uses the actual port without changing browser availability or exposing its token', async t=>{
  const {b,root,call}=await setup(t);
  const {inspect}=require('../../scripts/doctor.cjs');
@@ -257,15 +361,102 @@ test('a same-character-length non-ASCII token is rejected without crashing', asy
 function png(width=8,height=8,size=256){const bytes=Buffer.alloc(size);Buffer.from('89504e470d0a1a0a','hex').copy(bytes,0);bytes.writeUInt32BE(13,8);Buffer.from('IHDR','latin1').copy(bytes,12);bytes.writeUInt32BE(width,16);bytes.writeUInt32BE(height,20);return bytes;}
 async function setup(t){
  const root=temp(),b=new WebBridge({root,port:0});await b.ready;t.after(()=>b.close());
- const call=async(route,body,token=b.token)=>fetch(`http://127.0.0.1:${b.port}${route}`,{method:body?'POST':'GET',headers:{'x-bridge-token':token,'Content-Type':'application/json'},body:body?JSON.stringify(Object.hasOwn(body,'provider')?body:{provider:'chatgpt',...body}):undefined});
+ const call=async(route,body,token=b.token)=>fetch(`http://127.0.0.1:${b.port}${route}`,{method:body?'POST':'GET',headers:{'x-bridge-token':token,'x-bridge-capabilities':chatGPT,'Content-Type':'application/json'},body:body?JSON.stringify(Object.hasOwn(body,'provider')?body:{provider:'chatgpt',...body}):undefined});
  const asset=(route,bytes,token=b.token,provider='chatgpt')=>fetch(`http://127.0.0.1:${b.port}${route}`,{method:'POST',headers:{'x-bridge-token':token,'Content-Type':'image/png',...(provider?{'x-bridge-provider':provider}:{})},body:bytes});
  return {b,root,call,asset,job:{id:'abcdef123456',input:[{type:'text',text:'a blue circle'}],dir:root}};
 }
 
+test('before-send checks the current attempt without changing progress or submission evidence', async t => {
+ const {b,root,call,job}=await setup(t);
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ await call('/state');
+ const controller=new AbortController(),progress=[];
+ const result=b.run(job,{signal:controller.signal,onProgress:message=>progress.push(message)}).catch(err=>err);
+ const {job:state}=await(await call('/state')).json();
+ const before=progress.slice();
+ const check=async()=>await(await call('/progress',{id:state.id,phase:'before-send'})).json();
+ assert.deepEqual(await check(),{ok:true,cancelled:false,submitted:false,deadlineAt:state.deadlineAt});
+ assert.deepEqual(progress,before);
+ await call('/progress',{id:state.id,phase:'submitted'});
+ assert.equal((await check()).submitted,true);
+ controller.abort();
+ assert.equal((await check()).cancelled,true);
+ await call('/failure',{id:state.id,message:'cancelled'});
+ assert.equal((await result).code,'cancelled');
+ assert.equal((await call('/progress',{id:state.id,phase:'before-send'})).status,409);
+});
+
+test('parallel polling keeps provider FIFO, assets, cancellation and result receipts isolated', async t => {
+ const {b,root,call,asset,job}=await setup(t);
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const caps=chatGPT+',parallel-providers-v1,provider-gemini-v1,provider-deepseek-v1';
+ const poll=async()=>await (await fetch(`http://127.0.0.1:${b.port}/state`,{
+  headers:{'x-bridge-token':b.token,'x-bridge-capabilities':caps},
+ })).json();
+ assert.deepEqual((await poll()).jobs,[]);
+ const tasks=['chatgpt','gemini','deepseek'].map((provider,index)=>{
+  const dir=path.join(root,provider);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir,'input.png'),Buffer.from([index]));
+  return {...job,provider,dir,id:'same-id',input:[...job.input,{type:'image',file:'input.png',mime:'image/png'}]};
+ });
+ const controller=new AbortController();
+ const chat=b.run(tasks[0]),gemini=b.run(tasks[1]),deep=b.run(tasks[2],{signal:controller.signal}).catch(err=>err);
+ const next=b.run({...tasks[0],id:'next-chatgpt'});
+ assert.deepEqual((await poll()).jobs.map(task=>[task.provider,task.id]),tasks.map(task=>[task.provider,task.id]));
+ const makeInput=provider=>`/input?id=same-id&i=0${provider?'&provider='+provider:''}`;
+ assert.equal((await call(makeInput())).status,409);
+ for(const [index,task] of tasks.entries()){
+  const response=await call(makeInput(task.provider));
+  assert.equal(response.status,200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()),Buffer.from([index]));
+ }
+ const pictures=[png(8,8),png(24,24)];
+ for(const [index,task] of tasks.slice(0,2).entries())
+  assert.equal((await asset('/result-asset?id=same-id&i=0',pictures[index],b.token,task.provider)).status,200);
+ controller.abort();
+ assert.deepEqual((await poll()).jobs.filter(task=>task.cancelled).map(task=>task.provider),['deepseek']);
+ assert.equal((await call('/failure',{id:'same-id',provider:'deepseek',message:'cancelled'})).status,200);
+ assert.equal((await deep).code,'cancelled');
+ const payloads=[
+  {id:'same-id',provider:'gemini',threadId:'0123456789abcdef',segments:[{type:'image',asset:0}]},
+  {id:'same-id',provider:'chatgpt',threadId:id,segments:[{type:'image',asset:0}]},
+ ];
+ assert.equal((await call('/result',payloads[0])).status,200);
+ await gemini;
+ assert.deepEqual((await poll()).jobs.map(task=>task.id),['same-id']);
+ assert.equal((await call('/result',payloads[1])).status,200);
+ await chat;
+ assert.deepEqual((await poll()).jobs.map(task=>task.id),['next-chatgpt']);
+ assert.equal((await call('/result',payloads[0])).status,200,'Gemini retry remains idempotent after ChatGPT finishes');
+ for(const [index,task] of tasks.slice(0,2).entries())
+  assert.deepEqual(fs.readFileSync(path.join(task.dir,'result-0.png')),pictures[index]);
+ const cancelled=next.catch(err=>err);
+ b.close();
+ assert.equal((await cancelled).code,'interrupted');
+});
+
+test('extensions without the parallel capability get one job across all providers', async t => {
+ const {b,job}=await setup(t);
+ const poll=async()=>await (await fetch(`http://127.0.0.1:${b.port}/state`,{
+  headers:{'x-bridge-token':b.token,'x-bridge-capabilities':chatGPT+',provider-gemini-v1'},
+ })).json();
+ await poll();
+ const first=b.run(job);
+ const second=b.run({...job,id:'gemini-next',provider:'gemini'});
+ assert.equal((await poll()).job.id,job.id);
+ assert.equal(b.pendingByProvider.size,1);
+ b.pending.finish(null,[]);
+ await first;
+ assert.equal((await poll()).job.id,'gemini-next');
+ b.pending.finish(null,[]);
+ await second;
+});
+
 test('automatic browser selection keeps standby heartbeats and old extensions from claiming tasks',async t=>{
  const {b,job}=await setup(t);
  const request=(browser,route='/state',body)=>fetch(`http://127.0.0.1:${b.port}${route}`,{
-  method:body?'POST':'GET',headers:{'x-bridge-token':b.token,'Content-Type':'application/json',...(browser?{'x-bridge-browser':browser}:{})},
+  method:body?'POST':'GET',headers:{'x-bridge-token':b.token,'x-bridge-capabilities':chatGPT,'Content-Type':'application/json',...(browser?{'x-bridge-browser':browser}:{})},
   body:body?JSON.stringify(body):undefined});
  b.selectBrowser('chrome');
  assert.equal((await(await request('edge')).json()).paused,true);assert.equal(b.health().online,false);

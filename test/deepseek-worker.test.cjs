@@ -5,9 +5,10 @@ const THREAD='ca37877b-db66-4a69-a97a-337f3d15387d';
 const task={id:'ds-task',provider:'deepseek',mode:'chat',text:'prompt',images:[]};
 const current=extra=>({...task,tabId:4,threadId:THREAD,baseline:[],openedAt:Date.now()-15000,...extra});
 function worker(saved,result,tabs={}){
- const storage={current:saved},calls=[];const sandbox={Date,inputs:new Map(),loadInputs:async()=>[],deepseekPageStep(){},
-  api:async(route,body)=>{calls.push({route,body});return {};},
-  chrome:{storage:{local:{get:async()=>storage,set:async d=>Object.assign(storage,JSON.parse(JSON.stringify(d)))}},
+ const values={'current:deepseek':saved},calls=[];
+ const storage={get current(){return values['current:deepseek'];},set current(value){values['current:deepseek']=value;}};const sandbox={Date,clearInputs(){},loadInputs:async()=>[],deepseekPageStep(){},
+  api:async(route,body)=>{calls.push({route,body});return {ok:true,cancelled:false};},
+  chrome:{storage:{local:{get:async()=>values,set:async d=>Object.assign(values,JSON.parse(JSON.stringify(d)))}},
    tabs:{get:async()=>({url:'https://chat.deepseek.com/a/chat/s/'+THREAD}),create:async opts=>{calls.push({create:opts});return {id:4};},remove:async()=>{},...tabs},
    scripting:{executeScript:async o=>{const [op,job]=o.args;calls.push({op,job});return [{result:await result(op,job)}];}}}};
  vm.createContext(sandbox);vm.runInContext(source,sandbox);return {storage,calls,step:job=>vm.runInContext('deepseekWorker',sandbox).step({job:job===undefined?task:job})};

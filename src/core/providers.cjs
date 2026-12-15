@@ -12,6 +12,11 @@ function providerOf(record) {
   return record?.provider ?? contextOf(record).provider ?? definitionOf(record).provider;
 }
 
+function providerLabel(record) {
+  const id = providerOf(record);
+  return Object.hasOwn(WEB_PROVIDERS, id) ? WEB_PROVIDERS[id].label : '未知后台';
+}
+
 function storageOf(id) {
   return Object.hasOwn(WEB_PROVIDERS, id)
     ? webProvider(id).storage
@@ -23,6 +28,17 @@ function storageOf(id) {
 function providerContextOf(record, mode = modeOf(record), id = providerOf({ ...record, mode })) {
   const context = contextOf(record, mode);
   return storageOf(id).flatContext ? context : context.providers?.[id] || {};
+}
+
+// Only ordinary conversation jobs have this preference. Do not change direct
+// web.run calls, independent image jobs or snapshots already in the queue.
+function providerSettingsOf(record) {
+  const mode = modeOf(record), id = providerOf(record);
+  const context = providerContextOf(record, mode, id);
+  if (id === 'chatgpt' && mode === 'chat' && context.reasoningEffort == null) {
+    return { ...context, reasoningEffort: 'instant' };
+  }
+  return context;
 }
 
 function mutableProviderContext(context, id) {
@@ -66,7 +82,9 @@ class Providers {
     for (const [needed, capability, label] of needs)
       if (needed && capabilities[capability] !== true) throw Error(adapter.label + ' 不支持' + label + '；本次未提交');
     if (job.reasoningEffort) normalizeReasoning(job.reasoningEffort, modeOf(job), adapter.id);
-    if (job.webModel) normalizeWebModel(job.webModel, adapter.id);
+    if (job.webModel) {
+      normalizeWebModel(job.webModel, adapter.id);
+    }
     return adapter;
   }
   close() {
@@ -77,4 +95,4 @@ class Providers {
   }
 }
 
-module.exports = { Providers, providerOf, providerContextOf, mutableProviderContext, providerThreadOf };
+module.exports = { Providers, providerOf, providerLabel, providerContextOf, providerSettingsOf, mutableProviderContext, providerThreadOf };

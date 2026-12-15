@@ -136,7 +136,8 @@ test('real Koishi hot-loads external image plugin and group gallery, scopes comm
   await until(() => fs.existsSync(portFile), 'bridge did not open its test port');
   const port = fs.readFileSync(portFile, 'utf8').trim();
   const token = fs.readFileSync(path.join(storage, 'web-bridge-token'), 'utf8').trim();
-  const web = (route, init) => fetchLocal('http://127.0.0.1:' + port + route, { ...init, headers: { 'x-bridge-token': token, ...init?.headers } });
+  const web = (route, init) => fetchLocal('http://127.0.0.1:' + port + route, { ...init, headers: {
+    'x-bridge-token': token, 'x-bridge-capabilities': 'provider-chatgpt-unified-v1,reasoning,chatgpt-model-picker-v1', ...init?.headers } });
   const readJob = jobId => JSON.parse(fs.readFileSync(path.join(storage, 'jobs', jobId, 'job.json')));
   async function returnImage() {
     const job = await until(async () => (await (await web('/state')).json()).job, 'image job did not reach the bridge');
@@ -150,6 +151,7 @@ test('real Koishi hot-loads external image plugin and group gallery, scopes comm
   await send('alice', '/card');
   assert.match(texts.at(-1), /已提交角色抽卡/);
   const cardJob = await returnImage();
+  assert.equal(cardJob.reasoningEffort, undefined);
   assert.match(cardJob.text, /扮演《ONE PIECE 航海王》中的「妮可·罗宾」/);
   assert.equal(rich.at(-1).markdown.content, '<qqbot-at-user id="alice" /> 妮可·罗宾 · 《ONE PIECE 航海王》');
   await until(() => uploads.length === 1, 'the configured group did not upload the generated image');
@@ -166,7 +168,7 @@ test('real Koishi hot-loads external image plugin and group gallery, scopes comm
   assert.equal(rich.at(-1).content, '妮可·罗宾 · 《ONE PIECE 航海王》');
   assert.deepEqual(uploads, [bytes]);
   await send('outside', '给我一幅图');
-  await returnImage();
+  assert.equal((await returnImage()).reasoningEffort, 'instant');
   assert.deepEqual(uploads, [bytes]);
   await send('alice', '给我一幅图');
   await returnImage();

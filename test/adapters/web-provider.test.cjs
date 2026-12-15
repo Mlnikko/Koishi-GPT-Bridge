@@ -12,7 +12,7 @@ for (const [id, label] of [['chatgpt', 'ChatGPT'], ['gemini', 'Gemini'], ['deeps
     const provider = createWebProvider(id, { web });
     assert.match(await provider.status(), /浏览器未连接/);
     online = true;
-    assert.match(await provider.status(), id === 'chatgpt' ? /浏览器已连接/ : /需更新并重载扩展/);
+    assert.match(await provider.status(), /需更新并重载扩展/);
     supported = true;
     assert.match(await provider.status(), /浏览器已连接/);
     web.ready = Promise.reject(Error('port in use'));

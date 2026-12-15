@@ -4,7 +4,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {randomUUID,createHash}=require('node:crypto');
 const net=require('node:net');
-const plugin=require('../src/index.cjs');
+const {startValidationBridge}=require('./validation-bridge.cjs');
 const {install}=require('./install-browser-extension.cjs');
 const {visionPng}=require('./vision-fixture.cjs');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -20,15 +20,10 @@ async function validate({root,port=5149,prepare=false,settingsOnly=false,model}=
  const probe=net.createServer();
  await new Promise((resolve,reject)=>{probe.once('error',reject);probe.listen(port,'127.0.0.1',resolve);});
  await new Promise(resolve=>probe.close(resolve));
- const owner='gemini-live',stages=[],disposes=[],marker='GEMINI-'+randomUUID().slice(0,8);
+ const owner='gemini-live',marker='GEMINI-'+randomUUID().slice(0,8);
  const report={startedAt:new Date().toISOString(),backend:'real-gemini-web',qqTransport:'simulated',scope:settingsOnly?'settings-only':'text-and-images',marker,turns:[],passed:false};
  const save=()=>fs.writeFileSync(path.join(root,'validation.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});
- const session=(prompt,image)=>({platform:'qq',userId:owner,channelId:owner,isDirect:true,messageId:randomUUID(),timestamp:Date.now(),sent:[],stripped:{content:prompt},
-  elements:[{type:'text',attrs:{content:prompt}},...(image?[{type:'img',attrs:{src:'data:image/png;base64,'+image.toString('base64')}}]:[])],
-  async send(content){this.sent.push(content);return ['simulated-'+this.sent.length];}});
- const dispatch=async s=>{const run=async i=>{if(i>=stages.length)return;const stage=stages[i];if(!stage.filter(s))return run(i+1);
-  return stage.fn(s,async fallback=>{const out=await run(i+1);return out===undefined&&typeof fallback==='function'?fallback():out;});};return run(0);};
- const command=prompt=>dispatch(session(prompt));
+ const {session,dispatch,command,waitForBrowser,close}=await startValidationBridge({root,port,owner,defaultWebProvider:'gemini'});
  async function turn(name,prompt,image){
   const s=session(prompt,image),row={name,prompt,startedAt:Date.now()};report.turns.push(row);save();
   const out=await dispatch(s);if(out)throw Error(out);console.log('开始：'+name);
@@ -53,16 +48,12 @@ async function validate({root,port=5149,prepare=false,settingsOnly=false,model}=
   throw Error('实际 Gemini 验收超时；未自动重发');
  }
  try{
-  plugin.apply({intersect:filter=>({middleware:fn=>stages.push({filter,fn})}),setInterval(){},on:(event,fn)=>{if(event==='dispose')disposes.push(fn);},logger:()=>({info(){},warn(){}})},
-   {allowedUsers:[owner],adminUsers:[owner],dataDir:root,webBridgePort:port,notifyProgress:false,defaultWebProvider:'gemini'});
   save();console.log('等待真实扩展连接；验收记录：'+path.join(root,'validation.json'));
-  const token=fs.readFileSync(path.join(root,'web-bridge-token'),'utf8').trim();
-  const started=Date.now();
-  for(;;){const health=await(await fetch('http://127.0.0.1:'+port+'/health',{headers:{'x-bridge-token':token},signal:AbortSignal.timeout(5000)})).json();if(health.online)break;if(Date.now()-started>20*60*1000)throw Error('验收扩展未连接');await pause(1000);}
+  await waitForBrowser(20*60*1000);
   // Each run starts independently; earlier image-editing turns can steer a
   // reused remote conversation into returning images even for text prompts.
-  assert.match(await command('/new Gemini 网页链路验收'),/已开启/);
-  assert.match(await command('/provider gemini'),/Gemini/);
+  assert.match(await command('/chat new Gemini 网页链路验收'),/已开启/);
+  assert.match(await command('/admin provider gemini'),/Gemini/);
   if(settingsOnly){
    assert.match(await command('/admin webmodel '+model),/已设为/);
    for(const level of ['low','high']){
@@ -77,18 +68,18 @@ async function validate({root,port=5149,prepare=false,settingsOnly=false,model}=
   }
   const first=await turn('text-table-code','网页桥接验收。请记住校验码 '+marker+'，回复一段简短中文、一张含两行数据的 Markdown 表格和一个 JavaScript 代码块，最后写出校验码。');
   assert.match(first.reply,new RegExp(marker));assert.ok(first.segments.some(s=>s.type==='code'));assert.match(first.reply,/\|/);
-  assert.match(await command('/provider chatgpt'),/ChatGPT/);assert.match(await command('/provider gemini'),/Gemini/);
+  assert.match(await command('/admin provider chatgpt'),/ChatGPT/);assert.match(await command('/admin provider gemini'),/Gemini/);
   const follow=await turn('image-follow-up','请描述附件左右的颜色、形状，并写出上一条让你记住的校验码。',visionPng());
   assert.equal(follow.threadId,first.threadId);assert.match(follow.reply,new RegExp(marker));assert.match(follow.reply,/红/);assert.match(follow.reply,/蓝/);
   const generated=await turn('generated-image','Create an image of a crisp orange five-pointed star centered on a plain white background. Generate the image directly.');
   assert.equal(generated.threadId,first.threadId);assert.ok(generated.images.length>0);
   const edited=await turn('edit-image','Edit the orange star image you generated above: change only the star color from orange to green. Keep its shape, position, size and white background unchanged. Return the edited image.');
   assert.equal(edited.threadId,first.threadId);assert.ok(edited.images.length>0);assert.notEqual(edited.images[0].sha256,generated.images[0].sha256);
-  assert.match(await command('/new Gemini 新话题验收'),/已开启/);
+  assert.match(await command('/chat new Gemini 新话题验收'),/已开启/);
   const fresh=await turn('new-topic','只回复：新的 Gemini 话题已就绪。');assert.notEqual(fresh.threadId,first.threadId);
   report.passed=true;
  }catch(err){report.error=err.message;throw err;}
- finally{for(const fn of disposes)fn();report.finishedAt=new Date().toISOString();save();}
+ finally{await close();report.finishedAt=new Date().toISOString();save();}
  return report;
 }
 if(require.main===module)validate({prepare:process.argv.includes('--prepare'),settingsOnly:process.argv.includes('--settings-only'),model:process.env.GEMINI_MODEL,root:process.env.GEMINI_ACCEPTANCE_ROOT,port:Number(process.env.WEB_BRIDGE_PORT||5149)}).catch(err=>{console.error(err.message);process.exitCode=1;});

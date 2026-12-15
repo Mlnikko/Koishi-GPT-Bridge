@@ -78,7 +78,7 @@ test(agent + ' saves a ZIP on the Koishi machine without relying on WebView down
   const ui = await page({ desktop: agent, send: desktopResult({ outputFile }) });
   await ui.button('保存 Chrome / Edge 扩展 ZIP 到本机').props.onClick();
   assert.deepEqual(ui.calls, ['chatgpt-bridge/setup', 'chatgpt-bridge/save-extension', 'chatgpt-bridge/extension-save-status']);
-  assert.equal(ui.requests[1].args[0].choosePath, true);
+  assert.deepEqual(ui.requests[1].args, []);
   assert.equal(ui.requests[2].args[0], 'native-save');
   assert.match(ui.text(), /选择 ZIP 保存位置/);
   assert.match(ui.text(), /ZIP 已保存到运行 Koishi 的电脑/);

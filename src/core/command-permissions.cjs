@@ -27,7 +27,7 @@ class CommandPermissions {
     const line = (value || '').split(/\r?\n/)[0];
     const action = name === '/skill' ? /^(list|show|off)(?:[ \t]+.*)?$/.exec(line)?.[1] : undefined;
     const changesSkillSelection = name === '/skill' && value && !['list', 'show'].includes(action);
-    if (GROUP_MUTATIONS.has(name) || (['/chat', '/mode'].includes(name) && value) || changesSkillSelection)
+    if (GROUP_MUTATIONS.has(name) || (name === '/chat' && value) || changesSkillSelection)
       return '当前为群内共享会话，此操作会影响全群，需要开发 / 管理权限。';
   }
   helpItem(session, item) {
@@ -38,11 +38,10 @@ class CommandPermissions {
     };
     if (this.shared(session)) Object.assign(descriptions, {
       '/chat': '查看本群共享话题列表',
-      '/mode': '查看当前模式；切换由管理账号操作',
       '/skill': '查看共享会话技能；list/show 查看技能库',
     });
     const readonlyDefinitions = {
-      '/chat': '/chat', '/mode': '/mode', '/skill': '/skill [list|show 名称]',
+      '/chat': '/chat', '/skill': '/skill [list|show 名称]',
     };
     const helpDefinition = (this.shared(session) && readonlyDefinitions[item.name]) || item.helpDefinition;
     return { ...item, helpDefinition, description: descriptions[item.name] || item.description };

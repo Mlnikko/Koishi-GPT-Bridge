@@ -1,258 +1,90 @@
 # 更新记录
 
-安装与升级统一见[安装说明](installation.md)，历史条目中的按钮、命令和验收结果以对应版本为准。
+[安装与升级](installation.md#更新插件与扩展) · [当前命令](commands.md) · [0.8.0 及更早版本的完整记录](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.8.0/docs/release-notes.md)
+
+## 0.8.1 · ChatGPT 统一输入框与多站点并行
+
+**主桥和浏览器扩展须一起更新。** 先备份数据，升级主桥并重启实例。刷新控制台，重新获取配对 ZIP，覆盖原目录并重载扩展。即使本地测试包也显示 0.8.1，仍需替换。缺少统一输入框支持的旧扩展无法领取 ChatGPT 任务。[升级与迁移](installation.md#更新插件与扩展)
+
+### ChatGPT 话题、技能与模型
+
+- 移除 `/mode` 和 `/bridge.mode`。直接在当前话题用 `/skill 名称` 选择网页技能，`/skill off` 关闭。技能和普通消息沿用同一段对话。
+- 旧话题迁至 v3。原选中分支保留编号，另一分支有历史或设置时拆成独立话题。`/task` 和 `/task retry` 按原分支查找任务。
+- 未指定强度的聊天话题默认使用即时。旧工作分支未设置时继续跟随网页，数字档位需重新选择。用 `/admin reasoning default` 跟随网页，`instant` 清除固定模型并恢复即时。
+- 支持 `/admin webmodel` 固定主列表模型，新增 `light`、`max` 档。发送前核对实际选择。新任务页误入 Codex 空白首页时，扩展尝试切回 ChatGPT，无法确认原会话时停止提交。[模型与推理设置](user-guide.md#推理设置回复与恢复)
+
+### QQ 命令与回复
+
+- 指令经 Koishi 原生权限与前缀检查，短名冲突时交给其他插件。旧菜单和权限配置请改用 `/bridge.chat.new`、`/bridge.task.stop` 等[完整名称](commands.md)。
+- 修复群内仅提及昵称、使用自定义前缀或图片位于命令前时可能误发网页的问题。
+- 长回复达到 QQ 发送额度前会提示用 `/task retry 编号` 续取。接收确认和进度提示也计入额度。合并相邻正文，减少长列表超过 200 个片段造成的回传失败。
+
+### 浏览器扩展与插件接口
+
+- 新增[一键导出 ChatGPT 资料空间图片](user-guide.md#一键导出-chatgpt-资料空间图片)。默认保留源图。勾选回收站选项后，扩展会在选图后和确认前复核下载。
+- 不同网站可并行处理，同站任务仍排队。旧扩展未声明并行能力时按顺序处理。三站发送前均复核取消状态、提交记录和截止时间。
+- 启动失败释放端口，拒绝重复接管在用的任务目录。热重载后，迟到回执不会覆盖新进度。
+- 控制台改用 ZIP 下载或保存，移除旧的 `chatgpt-bridge/export-extension`。
+- `web.run` 调用 ChatGPT 可直接传 `skill`，模式填 `chat` 或省略，停用 `work` 和数字档位。修复续聊编号传递和排队超时。新增 `canAccess`、`images.keyFor` 与生图事件声明，`tasks.current` 和旧别名返回独立快照。[开发指南](extending.md)
 
 ## 0.8.0 · 2026-12-09
 
-将主桥彻底收敛为专注网页模型与 QQ 交互的核心运行时，拆出独立扩展插件并开放标准 Koishi 服务接口；同时精简控制台扩展安装页，并修复跨插件预算与事件联动问题。
-
-### 命令与过程通知
-
-- 发送 `/chat` 查看话题编号，再用 `/chat 编号` 切换。原 `/chat use 编号` 已移除。创建话题时可用 `/chat new 名称` 命名，原 `/chat rename` 已移除。
-- 菜单中的 `/bhelp` 改为 `/bridge.help`。原 `/task.retry` 按钮可移除，需要取回回复时直接发送 `/task retry [编号]`。帮助分类现为「会话」「任务」「管理」。菜单配置中原来的技能分类 `resource` 改为 `chat`，移除通知分类 `preference`。
-- 过程通知统一由实例配置 `notifyProgress` 控制，默认关闭。原 `/notify` 已移除，旧 `preferences.json` 中的个人设置不再生效。需要接收确认和长任务提醒时，在插件配置中开启此项。
-
-### 架构拆分与破坏性变更
-- **主桥专注 ChatGPT / Gemini / DeepSeek 网页运行时**：彻底移除主桥内置的 `/mode 本地`、`/admin model`、`/preset` 公共预设、LM Studio 传输适配及相关旧兼容逻辑。旧 `koishi.yml` 中的废弃配置键会在配置归一化时按白名单剥离而不阻塞启动，历史 `jobs/` 中不兼容的本地任务目录会自动跳过并保留在磁盘，`conversations.json` 仅接受 `chat` / `work` 网页话题。[安装说明](installation.md#安装本地模型插件)
-- **移除群友模式（`group-friend`）**：从主桥与工作区彻底移除群友模式、`groupFriend*` 配置项及相关子包与文档，进一步收敛主桥职责。
-- **移除内置图片抽卡、生图工作台与自然语言图片路由**：移除旧子包 `qq-image-draw`、`studio-worker` 及自然语言图片分类路由，主桥通过 `ctx.chatgptBridge.images` 对外提供通用的带文案生图与回传能力；QQ 按钮菜单、横幅和空白 `@` 唤起由线上独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过可选 `ctx.qqButtonMenu` 注册帮助分类。
-- **原生注册 Koishi 命令与新增只读子服务**：主桥通过 `src/adapters/koishi/register-commands.cjs` 原生注册 `/bridge.help`、`/chat`、`/mode`、`/task`、`/skill`、`/admin` 及高频无空格点号别名 `/chat.new`、`/task.stop`（适配 QQ 开放平台指令无空格校验），避免与内置 `/help` 及周边插件指令冲突；`ctx.chatgptBridge` 新增 `web`（`health()` / `hasPendingWork()` / `run()`，图片片段自动附带解析后的绝对路径 `file` 与 `kind`）、`help`、`images`、`tasks` 子服务，且 `submitImage()` 支持可选 `provider: 'chatgpt' | 'gemini'`。[项目架构](architecture.md)
-- **精简控制台向导为纯 ZIP 安装**：移除浏览器扩展管理页启动器与多余操作，统一在控制台提供 Chrome / Edge 配对 ZIP 保存（Desktop 走系统另存为窗口，独立浏览器直接下载）。
-
-### 缺陷修复与性能优化
-- **修复 Koishi 控制台服务状态识别**：为 `ctx.chatgptBridge` 服务对象挂载不可枚举的 `Context.current` 自身属性，使 Koishi 控制台 `ServiceProvider` 准确识别服务已加载并关联到当前插件实例。
-- **修复 `ctx.chatgptBridge.web.run()` 超时预算**：修正 `ensureBrowser` 传参（`timeoutMs` 替代无效的 `deadline`）、将 `WebBridge` FIFO 排队时间纳入 `remaining` 剩余预算，并在进入浏览器前校验 `job.id`、`job.dir` 与关闭状态。
-- **统一 `/bridge.help` 展示与别名**：修正主桥帮助输出及控制台向导中的 `/help` 文案，移除与 Koishi 内置 `help` 冲突的命令别名（未加载 Koishi 帮助插件时仍保留 `/help` 兜底）。
-- **高频路径索引与冗余清理**：`JobQueue` 新增通用查找键（`byLookupKey`）O(1) 索引优化 `findImageJob(key)`，`Conversations` 新增 `usedIds` O(1) 集合用于短编号去重；移除过时示例 `examples/presets/`、过期文档 `docs/three-modes.md` 及拆分残留的死代码，并修正端口监听失败文案的硬编码端口。
-- **扩展状态机收敛与流式轮询/落盘优化**：抽取浏览器扩展共用工作流驱动 `createWebWorker` 与参数化 `createTaskFocus`，收敛 Gemini / DeepSeek 状态机与 ChatGPT 多套焦点管理；ChatGPT 页面脚本以原生 `compareDocumentPosition()` 替代全树 DOM 遍历并在流式生成期间跳过全量回复序列化；运行期 `onProgress` 改为纯内存更新避免高频写盘，传输大图读取异步化，并修复 `/result-asset` 越界校验漏判与任务/会话列表 `reasoningLabel` 漏传 `provider` 的问题。
-
-### 升级步骤
-
-1. 等待在途任务结束，将主桥更新至 0.8.0 并重启 Koishi，保留原数据目录。
-2. 从控制台「浏览器扩展安装与连接」重新获取 0.8.0 配对 ZIP，覆盖原扩展文件夹并在 Chrome / Edge 中重新加载（启用后备浏览器时两端都需更新）。
-3. 原 `koishi.yml` 中遗留的 `lmStudio*`、`groupFriend*`、`helpBanner` 字段不会阻塞启动且会被自动忽略，建议顺手清理；原 `conversations.json` 中若保留有旧版 `mode: 'local'` 话题，请先移除对应条目或重建该文件。
-4. 原使用 `/mode 本地` 或 `/preset` 的实例，请在插件市场或 npm 安装启用 `koishi-plugin-lmstudio` 并使用 `/lm`；原使用 QQ 按钮菜单的实例，请安装启用 `koishi-plugin-qq-button-menu`。
+- 切换话题改用 `/chat 编号`，创建时用 `/chat new 名称` 命名。移除 `/chat use`、`/chat rename` 和 `/notify`。过程通知改由 `notifyProgress` 控制，默认关闭。
+- 帮助入口改为 `/bridge.help`。菜单分类 `resource` 改为 `chat`，移除 `preference`。取回回复用 `/task retry [编号]`。
+- 本地模型和 QQ 按钮菜单改用[独立插件](installation.md#安装配套插件)。移除群友模式、内置图片抽卡、生图工作台和自然语言图片路由。旧配置中 `lmStudio*`、`groupFriend*` 和 `helpBanner` 会被忽略。
+- 升级前请先备份并处理会话文件中的 `mode: 'local'` 记录，旧本地任务目录仍保留。[本地模型迁移](installation.md#安装本地模型插件)
+- 开放 `ctx.chatgptBridge` 服务，修复跨插件超时与生图事件联动，简化控制台扩展安装。
 
 ## 0.7.1 · 2026-12-08
 
-全面清理历史包袱、收紧跨插件模块边界，并加固 SSRF、内存、性能与浏览器扩展稳定性。
-
-### 模块解耦与架构清理
-- **完全委托 `ctx.lmstudio` 配置与桌面预设**：移除主桥中 10 个重复的 `lmStudio*` 配置项及内置 `desktop-presets.cjs`，本地模式直接复用 `koishi-plugin-lmstudio`（`0.1.2+`）暴露的只读 `ctx.lmstudio.config` 与 `ctx.lmstudio.presets`，并按服务实例缓存客户端。
-- **外部命令路由支持全前缀**：扩展 Koishi 外部指令识别至空前缀及自定义前缀，移除主桥对 `/lm` 的硬编码特判，与 `koishi-plugin-danbooru`、`koishi-plugin-lmstudio` 等插件零耦合共存。[运行机制](runtime.md)
-- **收敛主命令与存储格式**：统一插件导出名与默认数据目录为 `chatgpt-bridge`，移除 `/backend` 及旧单字别名、移除 v1 会话迁移与 `.bak` 备份逻辑，新增 `index.d.ts` 类型声明。
-- **画廊发布契约解耦**：主桥不再硬编码特定子插件前缀或文案，改由外部生图插件在 `submitImage()` 中显式传入 `publishToGallery: true`。
-
-### 安全、性能与稳定性加固
-- **网络与媒体安全**：收紧 IPv6 SSRF 校验（拦截短前缀与特殊用途段及 Zone ID）、修正图片体积单位显示、新增非 base64 `data:` 预检与响应体释放；所有网页回调与资产上传强制校验显式 `provider`，关闭服务时主动释放空闲/活跃连接。
-- **高频路径与资源优化**：`Conversations.commit()` 改为 O(1) 增量索引；群友记忆增加 O(1) `seenIds` 去重与非 `@` 消息写盘合并；会话忙碌时跳过自然语言分类器；新增 `helpBanner` 开关（默认 `true`）与拉图失败负缓存。
-- **浏览器扩展优化**：状态写入与 `/progress` 上报去重节流；任务取消/孤儿/切换时主动关闭专用标签页；ChatGPT 提交前阶段跳过全量回复序列化、生成中延后 SVG 光栅化并修复空 `userId` 判断；DeepSeek 补充语义选择器兜底。
-- **子插件升级**：`group-gallery`（`0.1.1`）支持活跃刷新期间二次入队续传并对永久 4xx 拒绝自动隔离，默认数据目录同步为 `data/chatgpt-bridge`；`qq-image-draw`（`0.5.1`）为 Wiki 名录增加 10 MiB 流式读取上限与非 2xx 响应体取消。
-
-### 升级步骤
-
-1. 等待在途任务结束，将主桥更新至 0.7.1 并重启 Koishi；本地模式需同步将 `koishi-plugin-lmstudio` 更新至 `0.1.2+` 并在 `lmstudio` 插件中配置 `baseUrl`、`model`、`apiKey`、`presetsDir` 等参数。
-2. 从「浏览器扩展安装与连接」重新获取 0.7.1 配对 ZIP，覆盖原扩展文件夹并在 Chrome / Edge 中重新加载（启用后备浏览器时两端都需更新）。
-3. 原数据目录位于 `data/codex-image-local` 的实例可在 `dataDir` 中显式指定该路径，或停机后整体迁移至 `data/chatgpt-bridge`。[数据目录与迁移](installation.md#数据目录与迁移)
-4. 如使用本地子插件 `group-gallery` / `qq-image-draw`，运行 `npm run pack:plugins` 重新安装 `0.1.1` / `0.5.1`。
+统一配置键和默认数据目录为 `chatgpt-bridge`，移除 v1 会话自动迁移和 `/backend`。原目录为 `data/codex-image-local` 时，请[指定或迁移数据目录](installation.md#数据目录与迁移)。新增类型声明，收紧媒体下载与网页回调校验。
 
 ## 0.7.0 · 2026-12-08
 
-主桥进一步模块化与解耦：本地模型推理与 Danbooru 抽图拆分为独立插件，同时解耦 Koishi 外部斜杠命令路由，使主桥可与任意独立 Koishi 插件无缝共存。
-
-### 模块拆出与独立插件协同
-- **本地模型改由可选独立插件提供**：移除内置 LM Studio 传输实现，`/mode 本地` 与本地群友模式通过可选 `ctx.lmstudio` 服务调用独立的 `koishi-plugin-lmstudio`（兼容已发布的 `0.1.1+` `chat()` 服务接口，并内置桌面 `lmstudio/*.preset.json` 预设读取与快照校验）。仅使用网页模式的用户无需安装该插件；未启用时发送 `/mode 本地` 或私聊/群 `@` 发送 `/lm` 会提示安装。[安装本地模型插件](installation.md#安装本地模型插件)
-- **Danbooru 抽图迁至独立仓库**：`qq-image-draw` 升级至 `0.5.0`，移除内置 Danbooru 抽图与每日冻梨，仅保留 Coser 盲盒。Danbooru 抽图与日榜推送由独立的 `koishi-plugin-danbooru` 提供。
-- **通用放行外部 Koishi 斜杠命令**：主桥只处理自身注册的路由，其他插件通过 Koishi 标准指令注册的斜杠命令（如 `/danbooru`、`/anime`、`/lm`、`prefix: '/'` 下的指令等）会自动放行给 Koishi 指令管线，不再误报「没有这个命令」或落入主桥聊天与群友队列。[运行机制](runtime.md)
-
-### 网页与 QQ 体验改进
-- **ChatGPT 网页参考图回传**：扩展与主桥支持将 ChatGPT 网页回复中的参考图同步回传到 QQ，并精简主桥命令与图片回传展示。
-- **QQ 群图片文件与消息回执**：支持解析 QQ 群图片文件附件（含引用消息中的图片文件）并保留顺序，同时返回发送消息 ID。
-- **聊天模式自然语言图片扩展**：`chatgptBridge.registerImageCommand` 支持声明可选的 `natural` 自然语言操作，聊天模式与群友 `@` 场景可通过本地规则或独立网页意图分类路由到注册的扩展动作。[扩展说明](extending.md)
-
-### 升级步骤
-
-1. 等待在途任务结束，将主桥更新至 0.7.0 并重启 Koishi，保留原数据目录。
-2. 从「浏览器扩展安装与连接」重新获取 0.7.0 配对 ZIP，覆盖原扩展文件夹并在 Chrome / Edge 中重新加载（启用后备浏览器时两端都需更新）。
-3. 使用 `/mode 本地` 的实例需在插件市场或 npm 安装并启用 `koishi-plugin-lmstudio`（建议 `0.1.1+`），原有 `lmStudio*` 配置和预设路径可继续沿用。
-4. 需要 Danbooru 抽图的实例可安装独立的 `koishi-plugin-danbooru`（建议 `0.1.1+`）；若同时使用本仓库子插件 `qq-image-draw`，同步升级至 `0.5.0`。
+拆出 LM Studio 和 Danbooru 插件。支持 ChatGPT 网页参考图回传、QQ 群图片文件及引用，改进与其他 Koishi 命令的共存。
 
 ## 0.6.0 · 2026-11-26
 
-主桥通过 npm 发布。群画廊和 QQ 趣味抽图按需从源码构建安装。[安装与迁移](installation.md#安装群画廊和-qq-趣味抽图)
+群画廊和 QQ 趣味抽图拆为子插件。修复网页配图、任务取消、恢复后重复提交和回执丢失问题。Gemini 与 DeepSeek 分开计算页面加载和生成等待时间。
 
-- 修复 ChatGPT 回复含跨域网页配图时整条 QQ 回复失败的问题。正文和引用链接照常回传，网页配图可在 ChatGPT 原回复中查看。
-- 普通任务默认只发最终回复或失败原因。开启过过程通知的用户会收到单行接收确认，任务处理满一分钟后最多再提醒一次。可用 `/notify` 查看当前设置。[使用手册](user-guide.md)
-- QQ 群里单独 @ 机器人可打开帮助菜单。每日冻梨由 `qq-image-draw` 插件提供，可独立文字抽卡。与主桥组合启用后，`/pear` 和菜单按钮共用抽卡记录，卡图可在原聊天取回。[0.6.0 命令速查](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/docs/commands.md#每日冻梨)
-- QQ 趣味抽图 0.2.2 将「每日 Coser」更名为「Coser 盲盒」。点击新按钮或发送 `/coser`，即可随机抽取已有 ACGN 角色，生成写实 Cosplay 图并附作品出处。每天不限次数。[命令速查](commands.md#coser-盲盒)
-- QQ 趣味抽图 0.3.0 增加 `coserWorks` 配置表。Coser 盲盒先抽作品，再抽该作品中的角色，可使用内置角色或手动指定名单。[配置说明](commands.md#coser-盲盒)
-- QQ 趣味抽图 0.4.0 支持读取明日方舟、碧蓝航线、碧蓝档案、原神和绝区零的 Wiki 角色名录。配置表只填作品名即可自动查询，成功结果可跨重启复用。[配置说明](commands.md#coser-盲盒)
-- 修复 Coser 盲盒和每日冻梨在 QQ 手机端可能只显示「卡图」的问题。主桥接发送原生图片，并另发角色出处或抽取结果。旧图可用 `/task retry 任务编号` 取回。[命令速查](commands.md#coser-盲盒)
-- ChatGPT 扩展取消任务时会核对当前对话轮次。队列短暂写盘失败后，终态重试保存成功会继续投递或报告失败。
-- 群画廊已拆为 `group-gallery` 插件，可复用原上传配置和待传队列。站点生图工作台仍由主桥执行。[可选服务配置](operations.md#可选服务配置)
-- 生图工作台按站点恢复待传图片，单条损坏记录可以独立处理。群友管理命令跨重启去重，避免重复清空新记忆。
-- 修复 QQ 任务排队过期仍提交、恢复写盘失败后重复生成、全部片段已送达却提示失败，以及帮助菜单回执丢失后重复发消息。创建话题会避开历史编号，旧库中被重号遮住的话题重新可见。
-- Gemini、DeepSeek 在长回复中途刷新页面时独立计算加载时间。使用本次修复需重新导出并重载扩展。[网页执行期限](runtime.md#网页执行期限)
-
-### 升级步骤
-
-1. 等待在途任务结束，将主桥更新至 0.6.0 并重启 Koishi，保留原数据目录。
-2. 从「浏览器扩展安装与连接」重新获取配对 ZIP，覆盖原扩展文件夹，在使用的 Chrome 或 Edge 中重新加载。启用了后备浏览器时，两端都要更新。
-3. 使用旧开发版内置群画廊或旧冻梨插件的实例，可按需安装子插件并复用原配置和数据。[迁移步骤](installation.md#安装群画廊和-qq-趣味抽图)
+旧版资料见[安装与迁移](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/docs/installation.md#安装群画廊和-qq-趣味抽图)、[每日冻梨](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/docs/commands.md#每日冻梨)、[Coser 盲盒](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/docs/commands.md#coser-盲盒)和[可选服务配置](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/docs/operations.md#可选服务配置)。
 
 ## 0.5.4 · 2026-11-18
 
-- 修复 ChatGPT 长对话已经收到消息，QQ 却提示“消息未出现在专用标签页上”的问题。扩展会定位到最新一轮，核对消息标识和正文后再回传。连续发送相同文字时也能区分每一轮。
-- 续聊时，如果后台或最小化的浏览器窗口尚未显示会话历史，扩展会临时唤醒窗口，定位最新消息。任务结束后恢复原来的标签页和窗口状态。
-- 新增可选的浏览器自动启动，默认关闭。启用后可以选择 Chrome 或 Edge 为首选，分别设置用户配置和可执行文件。首选未安装、启动失败或扩展连接超时时，可由配置的后备浏览器接单。
-- 同时到达的任务共用启动过程。浏览器恢复连接后会清除旧的失败记录。自动切换仅发生在提交前，任务由选中的浏览器执行一次。
-- 升级插件后，请从 Koishi 向导重新导出配对扩展，覆盖原目录，并在使用的浏览器中重新加载。启用了后备浏览器时，两端都要更新到 0.5.4。
+支持自动启动和后备浏览器，修复 ChatGPT 长对话或窗口最小化时的提交误判。
 
 ## 0.5.3 · 2026-11-17
 
-### 网页模型与推理切换
-
-- 新增管理员命令 `/admin webmodel`：Gemini 按网页模型名称或模式名称选择；DeepSeek 的 `chat` / `reasoner` 对应普通／深度思考开关，不指定独立 API 模型版本。`/admin model` 继续选择 LM Studio 本地模型。
-- `/admin reasoning` 支持 Gemini 的 `default/low/medium/high`、DeepSeek 的 `default/on/off`；ChatGPT 原有聊天与工作档位保持兼容。
-- 各后台独立保存设置，下一条消息生效，已入队任务保持原快照。新话题继承选择并清除远端历史绑定，`default` 取消插件对该选项的指定。
-- 浏览器在准备消息前应用选项，填写后再次读回确认；账号或模型不支持、选项变动或无法确认时停止提交。旧扩展缺少对应能力时明确提示更新，不会忽略设置直接发送。
-- 增加模型、推理、权限、任务快照、旧扩展能力及重复提交防护的回归覆盖；两家真实网页验收脚本新增 `--settings-only` 范围。
-
-### 安装与内部改进
-
-- Desktop 安装向导使用系统另存为窗口保存配对 ZIP，显示成功路径；独立浏览器继续直接下载。保存结果按请求保留，页面销毁后停止轮询。
-- 合并三家网页的服务端恢复与状态逻辑，共享传输由入口统一关闭；浏览器增加 `worker-state.js`，复用状态保存与焦点恢复。
-- 为打开的话题建立查询索引，减少群记忆重复写盘，清理无调用的内部兼容实现；公开命令与数据格式继续兼容。
-- 文档按安装、使用、排障和运行机制整理，修正旧命令、公共资源权限及供应商状态说明。
-
-### 验收范围
-
-macOS / Chrome 的真实 QQ 私聊已验证 Gemini Hydrogen/low、Argon/high、锁定模型提交前拦截，以及 DeepSeek off/on、续聊和跨后台设置隔离。Gemini 首次 Argon/high 续聊遇到网站拒绝，已原样回传并保留记录；同配置计算题复测成功，不将被拒绝的内容续聊项计为通过。详见 [Gemini](gemini.md) 和 [DeepSeek](deepseek.md)。本轮未重新完成 Edge、Windows 登录网页、图片或 ChatGPT 的现场验收，自动化与安装验收不替代这些范围。
-
-### 升级步骤
-
-1. 等待当前任务结束，更新插件至 0.5.3 并重启 Koishi 实例。
-2. 从「浏览器扩展安装与连接」向导重新获取配对 ZIP，解压覆盖原扩展文件夹，在 Chrome / Edge 重新加载。插件与扩展都应为 0.5.3，同一实例只启用一份连接扩展。
-3. 在 QQ 先用 `/admin provider gemini` 或 `deepseek` 选择后台，再用 `/admin webmodel`、`/admin reasoning` 查看和修改选择。两项均需开发／管理权限；仅使用 LM Studio 的用户可跳过扩展更新。
-
-保留原数据目录即可沿用已有话题、任务、资源与配对信息。更新浏览器扩展文件不会自动重新加载已运行的扩展。
+新增 Gemini 与 DeepSeek 网页模型和推理设置。Koishi Desktop 支持通过系统对话框保存配对 ZIP。
 
 ## 0.5.2 · 2026-11-13
 
-### 命令与权限
-
-- 将 19 个主命令收拢为 11 个入口：话题管理统一为 `/chat new/use/rename/close`，任务统一为 `/task`、`/task stop/retry`，后台设置统一为 `/admin provider/model/reasoning`，过程通知改为 `/notify on/off`。旧写法继续兼容并执行相同权限检查，详见[命令速查](commands.md)。
-- `/help` 按当前模式展示常用操作，`/help 会话`、`/help 任务`、`/help 资源` 等分类查看完整用法；帮助仅展示当前账号可执行的操作。
-- 新增默认开启的 `commandPermissions` 权限分级和 `adminUsers` 管理账号配置。普通用户可聊天、管理个人话题与任务并使用现有资源；后台、具体模型、推理设置和公共库维护由开发/管理账号操作。详见[命令权限](command-permissions.md)。
-
-### 群聊
-
-- 新增 `groupChatShared`：默认关闭、各成员独立；开启后同群共享当前话题、上下文和设置。切换开关保留两种模式的历史，私聊、不同群及机器人账号保持隔离。分级开启时，共享话题的新建、切换、改名、关闭、停止和设置修改需管理权限。
-- 新增可选的群友模式：指定群共享最近文本记忆，支持 @ 回复与随机插话，按群持久化记忆、后台和限频；默认关闭，需配置 `groupFriendGroups` 并接入 QQ 全量群消息。
-- 群主、群管理员、配置的群友管理员或开发/管理账号可通过 `/groupfriend` 开关、切换后台或清空记忆；这些群角色仅授权本群群友操作。随机任务静默运行，清空记忆或关闭群友后阻止旧任务继续发送。
-
-### 图片回传修复
-
-- ChatGPT 扩展按桥接下发的截止时间等待，修复仍在生成后续图片时被旧 240 秒上限提前判失败。
-- 已启动任务按 `replyTimeoutMs` 收集完整回复，QQ 回复窗口过期后保留结果供 `/task retry` 取回；过期消息仍不会启动新提交。
-
-### 升级步骤
-
-1. 等待当前任务结束，更新插件至 0.5.2，在 `adminUsers` 填写实际使用位置的 QQ openid，保存并重载插件。默认没有管理账号；设 `commandPermissions: false` 可恢复旧版开放命令。
-2. 从 **Koishi AI Chat Bridge 安装** 向导重新生成扩展文件夹，或下载配对 ZIP 覆盖原扩展目录，然后在 Chrome / Edge 重新加载。插件和扩展应均为 0.5.2，同一实例只启用一份扩展。
-3. 发送 `/help` 查看新版命令。按需开启 `groupChatShared` 或填写 `groupFriendGroups`，两项默认均关闭。
-
-保留原数据目录即可沿用已有话题、任务、资源与配对信息。仅使用 LM Studio 的用户无需更新浏览器扩展。
+引入命令权限分级、管理账号及群内共享话题。网页可在 QQ 回复窗口结束后继续收集已提交的结果。
 
 ## 0.5.1 · 2026-11-07
 
-- 新增 GitHub Actions 发布流程：版本标签触发跨平台测试、安装包验收、npm 可信发布、公开包回验和 GitHub Release 附件生成。
-- 提供默认不发布的手动演练；正式发布校验标签、主分支归属和插件/扩展版本，失败后可安全重跑，已发布版本不覆盖，`latest` 不回退。
-- 发布脚本仅在开发仓库中使用；网页后台、QQ 命令与数据格式沿用 0.5.0。更新后的插件和扩展版本均为 0.5.1。
-
-升级后，从 Koishi 安装向导重新生成扩展文件夹，并在 Chrome / Edge 重新加载。原有数据与配对信息继续沿用。
+新增 GitHub Actions 标签发布和手动演练。
 
 ## 0.5.0 · 2026-11-07
 
-- 对外名称调整为 **Koishi AI Chat Bridge**，扩展名为 **Koishi AI Chat Bridge 网页连接器**。npm 包名 `koishi-plugin-chatgpt-bridge`、配置键、命令、配对令牌和数据目录保持兼容。
-- 新增 Gemini、DeepSeek 网页后台。通过 `/provider chatgpt`、`/provider gemini`、`/provider deepseek` 手动切换，各后台分别保留会话；`defaultWebProvider` 设置新话题默认后台。
-- Gemini 支持文字、代码、表格、图片问答，以及网页账号支持的生图、改图；生成图片读取完整尺寸文件。
-- DeepSeek 支持文字、代码、表格、图片问答和续聊。`/draw` 将模板展开为文字照常提交，由网页决定如何回答；不会因网页不支持生图而提前拦截，也不把 SVG 代码视作生成图片。
-- 将网页供应商、机器人平台、传输、队列和回传职责分离。新增网页后台复用现有任务与回传流程；机器人平台目前仍为 QQ，Telegram 尚未实现。
-- 修复后台任务交接：旧任务结束或取消后，新任务可直接切换到另一后台；旧任务由原适配器清理，同一任务编号不能改变供应商。
-- 修复 Gemini 长时间图片生成被误判为页面加载超时、列表段落产生多余空行，以及旧扩展能力和离线提示顺序；强化图片回调的供应商隔离。
-- ZIP 依赖 `fflate` 升级至 0.8.3，保持扩展导出与下载流程兼容。
-
-### 用户升级步骤
-
-1. 等待当前任务结束，在 Koishi 插件市场更新至 0.5.0，并重启实例。
-2. 打开 **Koishi AI Chat Bridge 安装**，重新生成扩展文件夹，或下载配对 ZIP 后覆盖原扩展目录。
-3. 在 Chrome 的 `chrome://extensions` 或 Edge 的 `edge://extensions` 重新加载原扩展。同一实例只启用一份连接扩展，无需额外安装第二份。
-4. 在同一浏览器用户配置中登录所需网页，回到安装向导确认连接。在 QQ 发送 `/provider gemini` 或 `/provider deepseek` 开始使用，`/provider chatgpt` 切回。
-
-保留原数据目录即可继续使用已有话题、模板、技能、预设与任务结果。仅使用 LM Studio 的用户无需更新浏览器扩展。
-Work、原生 @技能和 `/reasoning` 仍属于 ChatGPT；Gemini 与 DeepSeek 使用网页当前模式。真实验收范围与限制见 [Gemini](gemini.md)、[DeepSeek](deepseek.md) 和 [发布审查](release-readiness.md)。
+项目更名为 Koishi AI Chat Bridge，接入 Gemini 和 DeepSeek，分离网页、平台和传输模块。[当时的发布审查](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.8.0/docs/release-readiness.md)
 
 ## 0.4.6 · 2026-11-05
 
-- 增加 Chromium 版 Edge 支持：安装向导可选择 Chrome / Edge，在 Edge 中默认使用 `edge://extensions`；扩展兼容 Edge 新标签页跳转，共用原有 ZIP 和配对目录。连接、登录与升级提示同步适配两种浏览器。
-- 安装指引按浏览器展示实际按钮名称，Edge 使用「开发人员模式」「加载解压缩的扩展」，Chrome 同时提示新旧版本的加载按钮名称。
-- 网页多图合集按图像编号读取原图，选中的大图预览不再重复计入；独立于最后一个文字回复块的合集也会完整读取。
-- 排除隐藏的对话镜像，避免错误定位最新提问而漏掉真实回复；合集原图尚未就绪时等待完整加载，必要时短暂激活任务标签页，并恢复原标签页选择。
-- 安装向导增加「在本机生成扩展文件夹」，在 Koishi Desktop 中优先展示；使用当前运行实例的数据目录、端口和配对信息，无需在内置窗口下载、解压 ZIP。
-- 保留 Chrome / Edge ZIP 下载，延后 Blob URL 回收；下载失败时区分生成和保存阶段，并显示具体原因、管理员权限及连接提示。
-- 本机导出仅允许管理员操作，不接受远端指定的输出路径，不覆盖无关目录或符号链接；替换失败时恢复原扩展文件夹。
-
-### 用户升级步骤
-
-1. 等待当前任务结束，在 Koishi 插件市场更新至 0.4.6，并重启实例。
-2. 在插件说明页打开「ChatGPT Bridge 安装」，选择 Chrome 或 Edge。Desktop 用户点击「在本机生成扩展文件夹」；也可重新下载配对 ZIP，解压并覆盖原扩展目录。
-3. 在 Chrome 的 `chrome://extensions` 或 Edge 的 `edge://extensions` 重新加载扩展。两种浏览器共用一份扩展，同一实例同时只启用一份。
-4. 回到向导确认「浏览器已连接」，在 QQ 发送 `/status` 检查状态。
-
-保留原数据目录即可继续使用已有话题与设置。插件和扩展均需更新；只使用 LM Studio 的用户可以跳过扩展更新。
-本机 macOS 的 Chrome、Edge 均已通过真实 QQ 三图合集回传，接收原图与桥接结果逐字节一致；Edge 另实测了安装全流程、文字回复和重载后续聊。
+增加 Edge 支持，改进多图合集回传和 Desktop 安装兼容性。
 
 ## 0.4.5 · 2026-11-01
 
-### 安装与升级
-
-- 插件说明页提供「ChatGPT Bridge 安装」入口。从向导下载配对扩展 ZIP、解压并在 Chrome 加载，无需查找 Koishi 实例目录或运行终端命令。
-- ZIP 由用户自己的 Koishi 实例按需生成。扩展代码随 npm 插件包一起发布，配对配置使用当前实例的实际端口和令牌，自动适配自定义数据目录与系统分配端口。
-- 向导显示浏览器连接状态，并提供扩展管理地址复制功能。下载和状态接口使用与插件配置一致的管理员权限。
-- 保留无控制台部署的 CLI。修正包名指定方式及 E404 引导；无法确认默认实例目录时停止，避免误建配对数据。
-
-### 修复与性能
-
-- 收紧网页首次提交确认，正文不匹配时停止读取其他轮次的回复。
-- 桥接令牌为空或无效时，在监听端口前拒绝启动；生成有效新令牌时使用原子独占发布。
-- 等待 QQ 发送的任务同样受到保留期清理保护，重启后保留发送游标以便继续重发。
-- 补全列表、引用块、标题、表格及链接中的图片提取，保持前文、图片、后文的顺序。
-- 兼容 ChatGPT Work 延迟加载资源与原生图片预览控件，避免只回传文字而漏掉图片。
-- 未选预设或技能的 LM Studio 输入同样检查上下文字数预算。
-- 接收确认与模型生成并行；历史任务使用可重建摘要和有上限的正文缓存，减少启动时的正文读取与内存占用。
-
-### 用户升级步骤
-
-1. 等待正在处理的任务结束，在 Koishi 插件市场更新至 0.4.5，并重启实例。
-2. 在插件说明页点击「ChatGPT Bridge 安装」，重新下载 Chrome 扩展 ZIP。
-3. 解压并覆盖原扩展文件夹，在 `chrome://extensions` 点击该扩展的「重新加载」。
-4. 回到向导确认「浏览器已连接」，在 QQ 发送 `/status` 检查状态。
-
-保留原数据目录即可继续使用已有会话、模型、技能、预设和任务结果。Chrome 中手动加载的扩展需按上述步骤更新。
-只使用 LM Studio 的用户可以跳过 Chrome 扩展更新。
+新增控制台配对向导，改进回复关联、图片提取和重启后的发送进度恢复。
 
 ## 0.4.4 · 2026-10-26
 
-- npm README 的安装、迁移和使用手册链接改为公开发行包文档。
-- 修复 Windows Node 22 在中文及空格路径下复制示例技能的兼容问题。
+修复 Windows 中文及空格路径下的技能复制，npm 文档链接固定到对应发行版本。
 
 ## 0.4.3 · 2026-10-26
 
-- 网页会话失效且消息确认尚未提交时，自动新建会话重试一次。
-- 适配 Work 原生强度档位编号，关闭并重新打开菜单后读回确认。
+网页会话失效且确认消息尚未提交时，允许新建会话重试一次。
 
 ## 0.4.0 · 2026-10-18
 
-- 新增聊天、工作、本地三种模式，各自保留上下文与设置。
-- 增加话题、模型、技能与预设的独立状态，以及旧格式迁移与备份。
+引入聊天、工作和本地三种模式，分别保存上下文和设置。后续版本已移除模式切换。

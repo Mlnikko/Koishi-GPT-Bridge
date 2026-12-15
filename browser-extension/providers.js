@@ -4,7 +4,8 @@ const WEB_PROVIDERS = new Map([
   ['chatgpt', {
     id: 'chatgpt',
     step: chatgptWorker.step,
-    capabilities: ['reasoning', 'native-skills', 'web-modes'],
+    holdsForeground: chatgptWorker.holdsForeground,
+    capabilities: ['provider-chatgpt-unified-v1', 'reasoning', 'chatgpt-model-picker-v1', 'native-skills'],
   }],
   ['gemini', {
     id: 'gemini',
@@ -26,7 +27,7 @@ function webProvider(task) {
 }
 
 function bridgeCapabilities() {
-  const set = new Set();
+  const set = new Set(['parallel-providers-v1']);
   for (const provider of WEB_PROVIDERS.values()) {
     for (const cap of provider.capabilities || []) set.add(cap);
   }

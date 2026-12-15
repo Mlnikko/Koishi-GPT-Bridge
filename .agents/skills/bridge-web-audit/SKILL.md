@@ -1,6 +1,6 @@
 ---
 name: bridge-web-audit
-description: 在 Koishi-GPT-Bridge 仓库巡检 ChatGPT（Chat / Work）、Gemini、DeepSeek 的网页改版与功能变化。当用户希望比对当前网页与桥接实现、排查页面兼容性或评估新能力是否值得接入时使用。支持单站、单功能、全站和离线样本复盘。
+description: 在 Koishi-GPT-Bridge 仓库巡检 ChatGPT（含原生技能）、Gemini、DeepSeek 的网页改版与功能变化。当用户希望比对当前网页与桥接实现、排查页面兼容性或评估新能力是否值得接入时使用。支持单站、单功能、全站和离线样本复盘。
 ---
 
 # 网页适配巡检
@@ -9,7 +9,7 @@ description: 在 Koishi-GPT-Bridge 仓库巡检 ChatGPT（Chat / Work）、Gemin
 
 ## 选范围，确定对照
 
-- 遵循指定的站点、模式或故障环节。未指定时覆盖三个站点，ChatGPT 聊天与工作分开记。按[站点检查表](references/checks.md)选择观察点和离线测试。
+- 遵循指定的站点、功能或故障环节。未指定时覆盖三个站点，ChatGPT 在同一输入框核对普通消息与原生技能，并记录如何区分 ChatGPT 和 Codex。按[站点检查表](references/checks.md)选择观察点和离线测试。
 - 在仓库根运行 `node .agents/skills/bridge-web-audit/scripts/baseline.cjs`，可追加一个或多个站点 ID，如 `gemini deepseek`。它只输出工作区源码信息。记录提交、源码修改标记、包及扩展版本、各站适配文件摘要和能力。摘要用于区分同版本的本地修改，不能证明已部署。能核实时另记运行实例及实际加载的扩展版本。
 - 仅做离线演练时，使用指定样本和源码，跳过浏览器与历史目录。注明样本来源和采集日期，缺失时写“未知”，将模拟变体与真实观察分开。
 - 现场巡检时，在 `data/web-audits/<站点ID>/` 按检查点找最近一次**同条件且有现场证据**的记录。对齐模式、语言、登录与账号权限、浏览器、窗口布局、空白页或续聊状态。缺少可比记录时，仍可比对网页与源码，时间变化写“首次观察”或“条件不同”。跳过离线演练、未观察项和旧记录内转述的历史结论。

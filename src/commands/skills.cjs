@@ -1,11 +1,13 @@
 'use strict';
 const { splitText } = require('../lib/reply.cjs');
-const { contextOf, modeLabel } = require('../core/modes.cjs');
+const { providerOf, providerSettingsOf } = require('../core/providers.cjs');
 function registerSkills({ command, manage, chats, skills, busy, maxTextChars, permissions }) {
-  command('/skill [名称:text]', '工作模式原生技能；list/show 查看，名称选择，off 关闭').action(manage((owner, chat, value, defaultName, _author, session) => {
+  command('/skill [名称:text]', 'ChatGPT 原生技能；list/show 查看，名称选择，off 关闭').action(manage((owner, chat, value, defaultName, _author, session) => {
     const current = chats.current(owner, chat);
-    const selected = contextOf(current, 'work').skill;
-    const label = `当前技能：${selected || '未启用'}（工作模式原生技能）。`;
+    const preview = current || chats.preview(owner, chat);
+    const supported = providerOf(preview) === 'chatgpt';
+    const selected = supported && providerSettingsOf(preview).skill;
+    const label = !supported ? '当前后台不支持技能。原生技能仅适用于 ChatGPT。' : `当前技能：${selected || '未启用'}（ChatGPT 原生技能）。`;
     if (value && /[\r\n]/.test(value)) throw Error('用法：/skill [名称|list 页码|show 名称|off]');
     const parsed = /^(list|show|off)(?:[ \t]+(.*))?$/.exec(value || '');
     const action = parsed?.[1], argument = parsed?.[2]?.trim();
@@ -39,6 +41,7 @@ function registerSkills({ command, manage, chats, skills, busy, maxTextChars, pe
     }
     if (action === 'off' && argument) throw Error('用法：/skill off');
     if (current && busy(current)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换技能');
+    if (!supported) throw Error('原生技能仅适用于 ChatGPT，请由开发或管理账号切换后台。');
     if (action === 'off') {
       if (current) chats.setSkill(current.id, owner, chat, undefined);
       return '当前会话后续消息不再选择技能。历史内容仍保留；需要空白上下文时请 /chat new。';
@@ -46,7 +49,7 @@ function registerSkills({ command, manage, chats, skills, busy, maxTextChars, pe
     const skill = skills.read(value.replace(/^@/, '').replace(/[ \t]+/g, '-'));
     const s = current || chats.ensure(owner, chat, defaultName);
     chats.setSkill(s.id, owner, chat, skill.name);
-    return `已选择技能：${skill.name}。下一条消息起生效；/skill off 关闭。\n当前模式：${modeLabel(s)}。工作模式调用网页已安装的原生 @技能。`;
+    return `已选择技能：${skill.name}。下一条消息起生效；/skill off 关闭。\n在当前 ChatGPT 话题调用网页已安装的原生 @技能。`;
   }));
 }
 module.exports = { registerSkills };

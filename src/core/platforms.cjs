@@ -16,6 +16,10 @@ class Platforms {
     }
   }
   accepts(session) { return this.adapters.get(session?.platform)?.accepts(session) === true; }
+  canAccess(session) {
+    const adapter = this.adapters.get(session?.platform);
+    return adapter?.canAccess ? adapter.canAccess(session) === true : this.accepts(session);
+  }
   owner(session) { return this.adapters.get(session?.platform)?.owner(session); }
   forSession(session) {
     const adapter = this.adapters.get(session?.platform);

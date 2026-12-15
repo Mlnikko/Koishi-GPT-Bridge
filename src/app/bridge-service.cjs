@@ -28,9 +28,10 @@ function createBridgeService({ config, bot, commands, platforms, providers, web,
     return platform.sendImage(session, bytes, mime, config.mediaSendTimeoutMs);
   };
 
+  let directRuns = 0;
   const webService = Object.freeze({
     health: () => web.health(),
-    hasPendingWork: () => bot.hasPendingWork(),
+    hasPendingWork: () => directRuns > 0 || bot.hasPendingWork(),
     async run(job, options = {}) {
       if (!job || typeof job !== 'object' || Array.isArray(job)) throw Error('网页任务参数无效');
       if (typeof job.id !== 'string' || !job.id.trim()) throw Error('网页任务缺少有效编号');
@@ -39,53 +40,80 @@ function createBridgeService({ config, bot, commands, platforms, providers, web,
       const mode = job.mode || 'chat';
       if (!site.modes.includes(mode)) throw Error(`${site.label} 不支持模式：${mode}`);
       if (!Array.isArray(job.input) || !job.input.length) throw Error('网页任务缺少输入内容');
+      // Older JavaScript consumers passed the transport option directly.
+      const threadId = job.threadId ?? options.threadId;
+      if (job.threadId != null && options.threadId != null && job.threadId !== options.threadId) {
+        throw codedError('thread_invalid', '网页会话编号冲突');
+      }
+      if (threadId != null && threadId !== '' && (typeof threadId !== 'string' || !site.validThread(threadId))) {
+        throw codedError('thread_invalid', site.label + ' 会话编号无效');
+      }
       const normalizedJob = { ...job, provider: site.id, mode };
       providers.forTask(normalizedJob);
       if (web.closed) throw codedError('interrupted', '网页连接器已关闭，任务未提交');
       const timeoutMs = Number.isSafeInteger(options.timeoutMs) && options.timeoutMs > 0
         ? options.timeoutMs : config.replyTimeoutMs;
+      if (timeoutMs > 2147483647) throw RangeError('网页任务超时超过定时器上限');
       const deadline = Date.now() + timeoutMs;
       const remaining = () => {
         const left = deadline - Date.now();
         if (left <= 0) throw codedError('reply_expired', '网页任务等待超时');
         return left;
       };
-      if (options.ensureBrowser) {
-        await browser.ensureConnected({
-          fresh: false,
-          signal: options.signal,
+      directRuns++;
+      try {
+        if (options.ensureBrowser) {
+          await browser.ensureConnected({
+            fresh: false,
+            signal: options.signal,
+            timeoutMs: remaining(),
+            onProgress: options.onProgress,
+          });
+        }
+        const segments = await web.run(normalizedJob, {
+          ...options,
+          threadId,
           timeoutMs: remaining(),
-          onProgress: options.onProgress,
+          remaining,
         });
+        return enrichWebSegments(normalizedJob.dir, segments);
+      } finally {
+        directRuns--;
       }
-      const segments = await web.run(normalizedJob, {
-        ...options,
-        timeoutMs: remaining(),
-        remaining,
-      });
-      return enrichWebSegments(job.dir, segments);
     },
   });
 
   const helpService = Object.freeze({
-    sections: session => commands.helpMenu(session, bot.currentChat(session)).sections,
-    describe: (session, topic) => commands.help(session, bot.currentChat(session), topic),
-    status: session => ({ mode: modeLabel(bot.currentChat(session)), role: commands.permissions.label(session) }),
+    sections: session => commands.helpMenu(session, bot.previewChat(session)).sections,
+    describe: (session, topic) => commands.help(session, bot.previewChat(session), topic),
+    status: session => ({ mode: modeLabel(bot.previewChat(session)), role: commands.permissions.label(session) }),
   });
 
   const imagesService = Object.freeze({
+    keyFor(session, pluginId, eventId) {
+      const parts = [pluginId, session.platform, session.selfId || session.bot?.selfId,
+        session.channelId, session.userId, eventId];
+      if (parts.some(value => typeof value !== 'string' || !value.trim())) {
+        throw Error('生图去重需要插件、平台、机器人、频道、用户和事件编号');
+      }
+      return JSON.stringify(parts);
+    },
     findJob: bot.findImageJob,
     submit: bot.submitImage,
     send: sendImage,
   });
 
   const tasksService = Object.freeze({
-    current: bot.currentJob,
+    current(session, id) {
+      const job = bot.currentJob(session, id);
+      return job && Object.freeze(structuredClone(job));
+    },
     retry: bot.retry,
   });
 
   const service = {
     dataDir: config.dataDir,
+    canAccess: session => platforms.canAccess(session) && (!ownerCtx?.filter || ownerCtx.filter(session)),
     findImageJob: imagesService.findJob,
     submitImage: imagesService.submit,
     sendCommandImage: imagesService.send,

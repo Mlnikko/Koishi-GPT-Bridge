@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { Conversations } = require('../src/core/conversations.cjs');
+const { Conversations, FORMAT_VERSION } = require('../src/core/conversations.cjs');
 
 // Synthetic history only. Compare the former scan with the real indexed API;
 // verify identical answers and report timing without unstable pass thresholds.
@@ -12,12 +12,12 @@ try {
   const items = Array.from({ length: 10000 }, (_, index) => ({
     id: index.toString(16).padStart(8, '0'), owner: 'user' + Math.floor(index / 20),
     chat: 'qq:room', name: 'topic ' + index, createdAt: index, mode: 'chat',
-    contexts: { chat: {}, work: {} }, closed: index % 4 !== 0,
+    contexts: { chat: {} }, closed: index % 4 !== 0,
   }));
   const current = Object.fromEntries(items.filter(item => !item.closed)
     .map(item => [JSON.stringify([item.owner, item.chat]), item.id]));
   const file = path.join(root, 'conversations.json');
-  fs.writeFileSync(file, JSON.stringify({ version: 2, items, current }));
+  fs.writeFileSync(file, JSON.stringify({ version: FORMAT_VERSION, items, current }));
   const chats = new Conversations(file), targets = chats.data.items.filter(item => !item.closed);
   const scan = (owner, chat) => chats.data.items.filter(item => item.owner === owner && item.chat === chat && !item.closed);
   function measure(query) {

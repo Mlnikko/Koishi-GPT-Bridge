@@ -13,19 +13,21 @@ test('Gemini and DeepSeek accept only their own native reasoning values', () => 
   assert.throws(() => normalizeReasoning('high', 'work', 'gemini'), /用法/);
 });
 
-test('native Work tiers normalize consistently and remain unavailable to Chat mode', () => {
-  assert.equal(normalizeReasoning(' 4 ', 'work'), 'tier-4');
-  assert.equal(normalizeReasoning('tier-6', 'work'), 'tier-6');
-  for (const value of ['0', '10', 'tier-0', 'tier-10', '2 extra']) assert.throws(() => normalizeReasoning(value, 'work'), /用法/);
-  assert.throws(() => normalizeReasoning('3', 'chat'), /用法/);
-  assert.equal(normalizeReasoning('高'), 'high');
-});
-
-test('Work labels describe native tiers and endpoint shortcuts while Chat labels retain their meaning', () => {
-  assert.equal(reasoningLabel('tier-4', 'work'), '第 4 档');
-  assert.equal(reasoningLabel('instant', 'work'), '网页最低档');
-  assert.equal(reasoningLabel('pro', 'work'), '网页最高档');
+test('retired numbered tiers never silently select a different model', () => {
+  for (const value of ['4', 'tier-6']) assert.throws(() => normalizeReasoning(value), /用法.*admin reasoning/);
+  assert.match(reasoningLabel('tier-4'), /旧.*4.*重新/);
+  assert.doesNotMatch(reasoningUsage('chat'), /1–9/);
   assert.equal(reasoningLabel('instant'), '即时');
   assert.equal(reasoningLabel('pro'), 'Pro');
-  assert.match(reasoningUsage('work'), /1–9/);
+});
+
+test('the named ChatGPT Light and Max levels stay distinct from Instant and other providers', () => {
+  for (const [alias, level] of [['即时', 'instant'], ['轻度', 'light'], ['极高', 'xhigh'], ['最高', 'max']]) {
+    assert.equal(normalizeReasoning(alias, 'chat'), level);
+    assert.match(reasoningUsage('chat'), new RegExp(level));
+  }
+  for (const level of ['light', 'max']) {
+    assert.throws(() => normalizeReasoning(level, 'work'), /用法/);
+    assert.throws(() => normalizeReasoning(level, 'chat', 'gemini'), /用法/);
+  }
 });

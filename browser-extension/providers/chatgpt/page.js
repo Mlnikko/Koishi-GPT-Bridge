@@ -1,9 +1,7 @@
 // Standalone page function: Chrome serializes it for injection, so all DOM helpers stay inside.
 async function chatgptPageStep(operation, job) {
  try {
-  const requestedMode = job.mode || (job.skill ? 'work' : 'chat');
-  if (!['chat', 'work'].includes(requestedMode)) throw Error('无效的网页模式；本次未提交');
-  if (requestedMode === 'chat' && job.skill) throw Error('聊天模式不调用技能；本次未提交');
+  if (job.mode != null && job.mode !== 'chat' && job.mode !== 'work') throw Error('无效的网页模式；本次未提交');
 
   const buttons = () => Array.from(document.querySelectorAll('button'));
   const byLabel = labels => buttons().find(b => labels.includes(b.getAttribute('aria-label') || '') || labels.includes(b.innerText.trim()));
@@ -24,9 +22,9 @@ async function chatgptPageStep(operation, job) {
   const endsBefore = (node, boundary) => !!node && !!boundary
    && !node.contains?.(boundary) && (node.compareDocumentPosition(boundary) & 4) !== 0;
 
-  const match = location.pathname.match(/^\/c\/([a-f0-9-]{36})$/);
+  const match = location.pathname.match(/^\/c\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/);
   const threadId = match?.[1] || '';
-  if (['reasoning', 'skill', 'attach', 'prepare', 'submit', 'send', 'read', 'image', 'stop'].includes(operation)
+  if (['read', 'image', 'stop'].includes(operation)
    && job.threadId && job.threadId !== threadId) {
    throw Error('网页会话与任务不一致');
   }
@@ -34,6 +32,89 @@ async function chatgptPageStep(operation, job) {
   if (operation === 'image' && job.reply?.requiresPreview && document.visibilityState === 'hidden') return previewHidden;
 
   const historySelector = '[data-testid^="conversation-turn"], [data-message-author-role], [data-content-search-unit-key], [data-chatgpt-search-unit-key], [data-chatgpt-selection-message-id], [data-dil-message-id], [class*="writing-block"], [data-testid*="canvas" i]';
+  // The global switcher identifies a product, not a composer setting. A model
+  // menu can aria-hide its background while the same button remains on screen.
+  // The URL alone cannot distinguish the two products on the homepage.
+  const productControl = () => {
+   const products = [];
+   for (const button of document.querySelectorAll('button[aria-label]')) {
+    const label = normalized(button.getAttribute('aria-label'));
+    const product = /^(?:切换模式[，,]\s*当前模式|switch mode,\s*current mode)\s*[:：]\s*(ChatGPT|Codex)$/i.exec(label);
+    if (!product || button.closest(historySelector + ', form, [hidden], [inert], [role="dialog"], [role="menu"]')) continue;
+    if (!visible(button)) {
+     if (!['reasoning', 'skill', 'image'].includes(operation) || !button.closest('[aria-hidden="true"]')
+      || (button.getClientRects && !button.getClientRects().length)
+      || (typeof getComputedStyle === 'function' && (getComputedStyle(button).visibility !== 'visible' || getComputedStyle(button).display === 'none'))) continue;
+    }
+    products.push({ product: product[1].toLowerCase(), button });
+   }
+   return products.length === 1 ? products[0] : null;
+  };
+  const control = productControl();
+  const productOfPage = () => {
+   if (/^\/codex(?:\/|$)/i.test(location.pathname)) return 'codex';
+   if (location.pathname !== '/' && !threadId) return 'unknown';
+   // The switcher can update before React replaces the outgoing editor.
+   if (control?.product === 'chatgpt') {
+    if (Array.from(document.querySelectorAll('[data-codex-composer][contenteditable="true"]')).some(visible)) return 'unknown';
+    if (job.productSwitch === 'select' && (control.button.getAttribute('aria-expanded') !== 'false'
+     || !Array.from(document.querySelectorAll('form [contenteditable="true"][role="textbox"]')).some(visible))) return 'unknown';
+   }
+   return control?.product || 'unknown';
+  };
+  // Inspect and act in separate polls. Re-resolve the exact controls before
+  // either action. A route, a menu label or an empty textbox alone is insufficient.
+  const switchTarget = () => {
+   if (job.phase !== 'opening' || job.mode !== 'chat' || job.sentAt || job.attachSent || job.submittedConfirmed
+    || !/^(?:\/|\/codex\/?)$/.test(location.pathname) || control?.product !== 'codex') return;
+   const trigger = control.button;
+   const disabled = node => node.disabled || node.getAttribute('aria-disabled') === 'true' || node.getAttribute('data-disabled') != null;
+   if (disabled(trigger) || trigger.getAttribute('aria-haspopup') !== 'menu' || !trigger.getAttribute('id')) return;
+   const inputs = Array.from(document.querySelectorAll('[contenteditable="true"], textarea')).filter(visible);
+   const input = inputs[0], body = input?.closest('[data-composer-body]');
+   if (inputs.length !== 1 || !body || input.getAttribute('data-codex-composer') == null || input.getAttribute('role') !== 'textbox'
+    || normalized(input.innerText) || input.querySelector('[contenteditable="false"]')
+    || body.querySelector('img, [data-testid*="attachment" i], [data-testid*="composer-file" i], [data-appearance="inline-mention"]')
+    || Array.from(body.querySelectorAll('[role="progressbar"], [aria-busy="true"]')).some(visible)
+    || Array.from(document.querySelectorAll(historySelector + ', [role="dialog"], [data-testid="stop-button"]')).some(visible)
+    || buttons().some(b => visible(b) && /^(?:停止|停止生成|Stop|Stop generating)$/i.test(b.getAttribute('aria-label') || normalized(b.innerText)))) return;
+   const expanded = trigger.getAttribute('aria-expanded');
+   const menus = Array.from(document.querySelectorAll('[role="menu"]')).filter(visible);
+   if (expanded === 'false' && !menus.length) return { action: 'open', node: trigger };
+   const menu = menus[0], menuId = trigger.getAttribute('aria-controls');
+   if (expanded !== 'true' || menus.length !== 1 || !menuId || menu.getAttribute('id') !== menuId
+    || menu.getAttribute('aria-labelledby') !== trigger.getAttribute('id') || menu.closest(historySelector + ', form')) return;
+   const items = Array.from(menu.querySelectorAll('[role="menuitem"]')).filter(item => visible(item) && item.closest('[role="menu"]') === menu);
+   const title = item => normalized(Array.from(item.querySelectorAll('span')).find(span => !span.children.length)?.textContent ?? item.innerText);
+   const choices = items.filter(item => title(item) === 'ChatGPT');
+   if (choices.length === 1 && !disabled(choices[0]) && items.some(item => title(item) === 'Codex'))
+    return { action: 'select', node: choices[0] };
+  };
+  const challenged = () => /verify you are human|确认您是真人|验证您是真人|checking your browser/i.test(document.body.innerText.slice(0, 1500));
+  const product = productOfPage();
+  if (job.productSwitch === 'select' && operation === 'inspect' && product === 'chatgpt' && threadId && threadId !== job.threadId)
+   return { product, threadId };
+  if (operation === 'switchProduct') {
+   const target = switchTarget();
+   if (!target || target.action !== job.productAction) throw Error('Codex 标签页或产品菜单已变化，无法切回 ChatGPT；本次未提交');
+   if (target.action === 'open') {
+    target.node.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true, cancelable: true }));
+   } else target.node.click();
+   return { acted: true };
+  }
+  if (product !== 'chatgpt') {
+   if (operation === 'probe') return { product };
+   if (operation === 'inspect' && product === 'codex') return { product, productAction: switchTarget()?.action };
+   if (operation === 'inspect') return { product, login: !!byLabel(['登录', 'Log in', 'Sign in']), challenge: challenged() };
+   if (['read', 'image', 'stop', 'revealLatest'].includes(operation)) throw Error('无法确认当前为 ChatGPT 页面，已停止操作');
+   throw Error(product === 'codex'
+    ? '当前页面是 Codex，请切回 ChatGPT；本次未提交'
+    : '无法确认当前为 ChatGPT 页面；本次未提交');
+  }
+  if (['reasoning', 'skill', 'attach', 'prepare', 'submit', 'send'].includes(operation)) {
+   if (job.mode === 'work') throw Error('旧工作模式任务已停用，请在 ChatGPT 话题重新发起；本次未提交');
+   if (threadId !== (job.threadId || '')) throw Error('网页会话与任务不一致；本次未提交');
+  }
   const composerSelector = '[data-testid*="composer" i], [id="composer-background"], [data-type="unified-composer"]';
   const sendLabels = ['发送', 'Send', '发送提示', 'Send prompt'];
   const stopLabels = ['停止', 'Stop', '停止生成', 'Stop generating'];
@@ -123,6 +204,7 @@ async function chatgptPageStep(operation, job) {
   const skillKey = value => normalized(value).toLowerCase().replace(/[-_\s]+/g, ' ');
   const mentionSelector = '[browser-skill-mention-name]';
   const skillMentions = node => Array.from(node?.querySelectorAll?.(mentionSelector) || []);
+  const anyMention = node => !!node?.querySelector?.(mentionSelector + ', [data-appearance="inline-mention"]');
   const mentionInfo = node => {
    const name = node?.getAttribute('browser-skill-mention-name');
    const match = /^browser-skill:\/\/\/([a-zA-Z0-9_-]{1,128})(?:\?|$)/.exec(node?.getAttribute('browser-skill-mention-path') || '');
@@ -131,8 +213,15 @@ async function chatgptPageStep(operation, job) {
   const selectedSkill = () => {
    const mentions = skillMentions(editor), all = Array.from(editor?.querySelectorAll?.('[data-appearance="inline-mention"]') || []);
    const info = mentions.length === 1 ? mentionInfo(mentions[0]) : null;
-   return info && job.skill && skillKey(info.name) === skillKey(job.skill.name) && all.length === 1
+   return info && job.skill && skillKey(info.name) === skillKey(job.skill.name) && all.length === 1 && all[0] === mentions[0]
     && (!job.skillApplied || job.skillApplied.id === info.id) ? { ...info, node: mentions[0] } : null;
+  };
+  // A restored mention can change what ChatGPT runs without changing the
+  // plain message. Recheck both presence and absence at every write.
+  const checkMentions = () => {
+   if (job.skill) {
+    if (!selectedSkill()) throw Error('网页 @技能标记缺失或已变化；本次未提交');
+   } else if (anyMention(editor)) throw Error('输入框有未请求的技能或工具标记；本次未提交');
   };
   // Keep the rich mention in the editor while comparing only the user's body.
   const editorBody = node => {
@@ -149,8 +238,8 @@ async function chatgptPageStep(operation, job) {
   const nativeDraft = node => node === editor && !!selectedSkill() && (!normalized(editorBody(node)) || ownedDraft(node));
   const ownQuery = node => node === editor && job.phase === 'skill' && job.skill && normalized(node.innerText) === query;
   const unknownDrafts = eligible.some(node => {
-   if (skillMentions(node).length) return !nativeDraft(node);
-   return normalized(node.innerText) && !['询问 ChatGPT', 'Ask ChatGPT', '使用 ChatGPT Work', 'Use ChatGPT Work'].includes(normalized(node.innerText)) && !ownedDraft(node) && !ownQuery(node);
+   if (anyMention(node)) return !nativeDraft(node);
+   return normalized(node.innerText) && !['询问 ChatGPT', 'Ask ChatGPT'].includes(normalized(node.innerText)) && !ownedDraft(node) && !ownQuery(node);
   });
 
   // A hidden historical button (or another tool's Stop) is not evidence that
@@ -197,30 +286,53 @@ async function chatgptPageStep(operation, job) {
    // only these two groups, then verify the resulting native skill token.
    const skillSections = '[data-mention-section-id="skills"], [data-mention-section-id="exact-matches"]';
    const sections = Array.from(document.querySelectorAll(skillSections)).filter(visible);
-   const choices = sections.flatMap(section => Array.from(section.querySelectorAll('button'))).filter(button => visible(button)
-    && Array.from(button.querySelectorAll('[data-menu-row-content] span')).some(span => !span.children.length && skillKey(span.textContent) === skillKey(job.skill.name)));
+   const choices = sections.flatMap(section => Array.from(section.querySelectorAll('button'))).filter(button => {
+    if (!visible(button)) return false;
+    // Only the first text span names the skill. The next one is its description.
+    const name = Array.from(button.querySelectorAll('[data-menu-row-content] span'))
+     .find(span => !span.children.length && normalized(span.textContent));
+    return name && skillKey(name.textContent) === skillKey(job.skill.name);
+   });
    if (choices.length > 1) throw Error('网页存在多个同名技能：' + job.skill.name + '；本次未提交');
    if (!choices.length) {
     if ((job.skillAttempts || 0) < 8) return { pending: true, query };
-    throw Error('网页未找到技能「' + job.skill.name + '」，请先在 ChatGPT 工作模式安装同名技能；本次未提交');
+    throw Error('网页未找到技能「' + job.skill.name + '」，请先在 ChatGPT 安装同名技能；本次未提交');
    }
    if (choices[0].disabled || choices[0].getAttribute('aria-disabled') === 'true') throw Error('网页技能暂不可用；本次未提交');
    choices[0].click(); return { pending: true, query };
   }
 
-  if (operation === 'reasoning') {
-   const levels = ['instant', 'medium', 'high', 'xhigh', 'pro'];
-   const target = job.reasoningEffort;
-   const tierTarget = /^tier-([1-9])$/.exec(target || '');
-   if (!target || target === 'default') return { applied: true };
-   if (!levels.includes(target) && !(requestedMode === 'work' && tierTarget)) throw Error('推理程度参数无效；本次未提交');
+  const chatInstant = job.reasoningEffort === 'instant';
+  const aliases = { instant: 'instant', '即时': 'instant', light: 'light', '轻度': 'light', medium: 'medium', '中': 'medium', '中等': 'medium',
+   standard: 'medium', '标准': 'medium', high: 'high', '高': 'high', extended: 'high', '扩展': 'high',
+   'extra high': 'xhigh', xhigh: 'xhigh', '超高': 'xhigh', '极高': 'xhigh', heavy: 'xhigh', max: 'max', '最高': 'max', pro: 'pro' };
+  const closedEffort = (trigger, effort) => {
+   if (trigger.getAttribute('aria-expanded') !== 'false' || trigger.disabled || trigger.getAttribute('aria-disabled') === 'true') return false;
+   if (!effort) return true; // Model-only picker with no slider.
+   // A background tab can retain the outgoing picker title during the
+   // closing animation. Only strip it when the picker reports a real close.
+   const label = normalized(trigger.innerText).toLowerCase();
+   const value = trigger.getAttribute('data-state') === 'closed' ? label.replace(/^(?:选择模型|select model) /, '') : label;
+   return aliases[value] === effort;
+  };
+  const reasoningTriggers = () => {
    const behindMenu = node => node.getAttribute('aria-expanded') === 'true' && !node.closest?.('[hidden], [inert]')
     && (typeof node.getClientRects !== 'function' || node.getClientRects().length > 0)
     && (typeof getComputedStyle !== 'function' || !['hidden', 'collapse'].includes(getComputedStyle(node).visibility) && getComputedStyle(node).display !== 'none');
-   const triggers = buttons().filter(b => (visible(b) || behindMenu(b)) && !b.closest?.(historySelector + ', nav, aside')
+   return buttons().filter(b => (visible(b) || behindMenu(b)) && !b.closest?.(historySelector + ', nav, aside')
     && (b.getAttribute('data-codex-intelligence-trigger') === 'true'
      || b.getAttribute('data-composer-navigation-target') === 'reasoning'
      || ['选择 ChatGPT 模型', 'Select ChatGPT model'].includes(b.getAttribute('aria-label'))));
+  };
+
+  if (operation === 'reasoning') {
+   const levels = ['instant', 'light', 'medium', 'high', 'xhigh', 'max', 'pro'];
+   const target = job.reasoningEffort === 'default' ? undefined : job.reasoningEffort;
+   const model = job.webModel || (chatInstant ? 'auto' : undefined);
+   if (!target && !model) return { applied: true };
+   if (target && !levels.includes(target)) throw Error('推理程度参数无效；本次未提交');
+   if (chatInstant && model !== 'auto') throw Error('ChatGPT 即时需要默认模型；本次未提交');
+   const triggers = reasoningTriggers();
    // The editor can mount before the model picker during page hydration.
    // Keep this bounded by the worker's persisted attempt count, and never
    // treat missing/ambiguous controls as permission to use another effort.
@@ -241,50 +353,81 @@ async function chatgptPageStep(operation, job) {
     && ((triggerId && n.getAttribute('aria-labelledby') === triggerId)
      || (menuId && n.getAttribute('id') === menuId)));
    if (menus.length !== 1) return { pending: true };
-   const controls = Array.from(menus[0].querySelectorAll('[data-reasoning-slider]')).filter(visible);
-   if (controls.length !== 1) throw Error('网页未提供可识别的推理程度滑块；本次未提交');
-   const control = controls[0], slider = control.querySelector('[role="slider"]');
+   const menu = menus[0];
+   const merged = Array.from(menu.querySelectorAll('[data-merged-picker="true"]')).filter(visible);
+   if (merged.length > 1) throw Error('无法确认唯一的 ChatGPT 模型菜单；本次未提交');
+   const picker = merged[0];
+   const disabled = node => node.disabled || node.getAttribute('aria-disabled') === 'true'
+    || node.getAttribute('data-disabled') != null || node.getAttribute('data-locked') === 'true';
+   const descriptionsOf = node => (node.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
+    .map(id => document.getElementById(id)?.textContent || '');
+   // The two views share a menu. Both remain mounted. Read the checked radio
+   // in the model pane, but only click it after that pane becomes interactive.
+   let modelLabel = '', display = '';
+   if (model && picker) {
+    const view = picker.getAttribute('data-model-picker-view');
+    const rows = Array.from(picker.querySelectorAll('[role="menuitemradio"]')).filter(row => row.closest('[role="menu"]') === menu);
+    const name = row => normalized(row.getAttribute('aria-label') || row.innerText);
+    const matches = rows.filter(row => model === 'auto' ? /^(默认|default)$/i.test(name(row)) : name(row).toLowerCase() === model.toLowerCase());
+    if (matches.length !== 1) throw Error('ChatGPT 模型不存在或名称不唯一，请核对网页模型名称；本次未提交');
+    const row = matches[0];
+    if (disabled(row) || descriptionsOf(row).some(s => /已锁定|已达到使用限额|locked|usage limit/i.test(s)))
+     throw Error('ChatGPT 网页模型不可用；本次未提交');
+    const checked = rows.filter(item => item.getAttribute('aria-checked') === 'true');
+    if (checked.length > 1) throw Error('ChatGPT 网页同时标记了多个模型；本次未提交');
+    const selectedModel = checked[0] === row;
+    if (job.reasoningVerify && (!selectedModel || view !== 'simple')) throw Error('ChatGPT 网页模型在关闭菜单后发生变化；本次未提交');
+    if (view === 'advanced') {
+     if (!visible(row) || !['true', 'false'].includes(row.getAttribute('aria-checked'))) throw Error('无法确认可用的网页模型选项；本次未提交');
+     row.click(); return { pending: true };
+    }
+    const toggles = Array.from(picker.querySelectorAll('[data-model-picker-view-toggle="true"]')).filter(visible);
+    if (view !== 'simple' || toggles.length !== 1) throw Error('无法确认 ChatGPT 模型选择器；本次未提交');
+    if (!selectedModel) {
+     if (disabled(toggles[0])) throw Error('ChatGPT 模型选择器不可用；本次未提交');
+     toggles[0].click(); return { pending: true };
+    }
+    modelLabel = name(row);
+    display = normalized(toggles[0].innerText).slice(0, 120);
+   } else if (model && (job.webModel || menu.querySelector('[data-model-picker-view-toggle], [role="menuitemradio"]'))) {
+    throw Error('网页未提供可识别的模型选择器；本次未提交');
+   }
+   const controls = Array.from((picker || menu).querySelectorAll('[data-reasoning-slider]')).filter(visible);
+   if (controls.length > 1 || target && controls.length !== 1) throw Error('网页未提供可识别的推理程度滑块；本次未提交');
+   const control = controls[0], slider = control?.querySelector('[role="slider"]');
    // The slider thumb is intentionally aria-hidden; its enclosing menuitem is
    // the keyboard target, and aria-describedby announces the selected level.
-   const descriptions = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
-    .map(id => document.getElementById(id)?.textContent || '');
-   const aliases = { instant: 'instant', '即时': 'instant', '立即': 'instant', medium: 'medium', '中': 'medium', '中等': 'medium',
-    standard: 'medium', '标准': 'medium', high: 'high', '高': 'high', extended: 'high', '扩展': 'high',
-    'extra high': 'xhigh', xhigh: 'xhigh', '超高': 'xhigh', '极高': 'xhigh', heavy: 'xhigh', pro: 'pro' };
-   const selected = descriptions.map(text => aliases[text.split(/[,，。]/)[0].trim().toLowerCase()]).find(Boolean);
+   const descriptions = control ? descriptionsOf(control) : [];
+   const selected = descriptions.map(text => aliases[text.split(/[,，。]/)[0].trim().toLowerCase()]).find(level => levels.includes(level));
+   const confirmLevel = async (level, fallback) => {
+    // Legacy pickers have just one slider. Only the explicit Instant label
+    // can satisfy an Instant request there, never a position or a Light label.
+    const selection = model && { kind: 'chat-model', model, label: modelLabel || 'Instant', display, effort: selected || '' };
+    if (selection && job.reasoningVerify && Object.keys(selection).some(key => selection[key] !== job.reasoningSelection?.[key]))
+     throw Error('ChatGPT 网页模型或推理程度在关闭菜单后发生变化；本次未提交');
+    if (picker) {
+     // The merged picker can ignore a second programmatic trigger click.
+     // Dismiss its own menu and require a real close on BOTH reads so the
+     // next polling turn cannot verify the same still-open preview.
+     const closed = () => trigger.isConnected !== false && trigger.getAttribute('aria-expanded') === 'false';
+     menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+     if (!closed()) {
+      await new Promise(resolve => setTimeout(resolve, 60));
+      if (trigger.isConnected !== false && trigger.getAttribute('aria-expanded') === 'true') trigger.click();
+      const deadline = Date.now() + 1200;
+      while (!closed() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 60));
+     }
+     if (!closed()) throw Error('无法确认 ChatGPT 模型菜单已关闭；本次未提交');
+    } else trigger.click();
+    return { ...(job.reasoningVerify ? { applied: true, level } : { pending: true, verify: true }),
+     ...(selection ? { selection } : {}), ...(fallback ? { fallback } : {}) };
+   };
+   if (!target) return await confirmLevel();
    const value = Number(slider?.getAttribute('aria-valuenow')),
     min = Number(slider?.getAttribute('aria-valuemin')), max = Number(slider?.getAttribute('aria-valuemax'));
    if (!slider || !['aria-valuenow', 'aria-valuemin', 'aria-valuemax'].every(attr => /^\d+$/.test(slider.getAttribute(attr) || ''))
     || ![value, min, max].every(Number.isInteger) || min > value || value > max || max - min > 8)
     throw Error('无法确认网页当前推理程度；本次未提交');
-   // Work's slider can choose different models with repeated effort labels:
-   // e.g. Luna High, Sol Light, Sol Medium, Astra Light, Medium, Extra High.
-   // Use its announced native position, never the Chat label ordering.
-   if (requestedMode === 'work' && (tierTarget || target === 'instant' || target === 'pro' || max - min !== 4)) {
-    const ordinal = descriptions.map(text => /第\s*(\d+)\s*项[，,]\s*共\s*(\d+)\s*项|(?:item\s+)?(\d+)\s+of\s+(\d+)/i.exec(text)).find(Boolean);
-    const position = ordinal && Number(ordinal[1] || ordinal[3]), total = ordinal && Number(ordinal[2] || ordinal[4]);
-    if (position !== value - min + 1 || total !== max - min + 1)
-     throw Error('无法确认工作网页强度档位；本次未提交');
-    const desired = tierTarget ? Number(tierTarget[1]) : target === 'instant' ? 1 : target === 'pro' ? total : 0;
-    if (!desired) throw Error('工作网页使用跨模型强度档位，请使用 /reasoning 1–' + total + '，或 instant（最低档）、pro（最高档）；本次未提交');
-    if (desired > total) throw Error('工作网页当前只有 ' + total + ' 档强度，无法选择第 ' + desired + ' 档；本次未提交');
-    const label = descriptions.find(text => text.trim())?.split(/[,，。]/)[0].trim().slice(0, 80) || '';
-    const modelControl = Array.from(menus[0].querySelectorAll('[aria-label]')).find(b => ['选择模型', 'Select model'].includes(b.getAttribute('aria-label')));
-    const selection = { kind: 'work-tier', tier: position, total, label, model: String(modelControl?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 120) };
-    // Chrome storage/RPC can reorder object keys; compare the actual fields.
-    const sameSelection = ['kind', 'tier', 'total', 'label', 'model'].every(key => selection[key] === job.reasoningSelection?.[key]);
-    if (job.reasoningVerify && (position !== desired || !sameSelection))
-     return { error: '工作网页强度档位在关闭菜单后发生变化；本次未提交',
-      probe: { requestedMode, reasoningEffort: target, expectedSelection: job.reasoningSelection, actualSelection: selection } };
-    if (position === desired) {
-     trigger.click(); return { ...(job.reasoningVerify ? { applied: true, level: target } : { pending: true, verify: true }), selection };
-    }
-    const key = position < desired ? 'ArrowRight' : 'ArrowLeft';
-    control.focus();
-    control.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
-    control.dispatchEvent(new KeyboardEvent('keyup', { key, code: key, bubbles: true }));
-    return { pending: true };
-   }
    if (!selected) throw Error('无法确认网页当前推理程度；本次未提交');
    // Closing the menu can discard a preview or reveal a late account setting.
    // Reopen and read it back on later worker ticks before allowing a submission.
@@ -298,19 +441,23 @@ async function chatgptPageStep(operation, job) {
    const proUnavailable = target === 'pro' && selected !== 'pro' && value === max;
    if (selected === target || proUnavailable) {
     const reasoningFallback = proUnavailable ? { requested: target, level: selected, reason: 'pro-unavailable' } : null;
-    trigger.click();
-    return { ...(job.reasoningVerify ? { applied: true, level: selected } : { pending: true, verify: true }),
-     ...(reasoningFallback ? { fallback: reasoningFallback } : {}) };
+    return await confirmLevel(selected, reasoningFallback);
    }
-   const direction = levels.indexOf(target) < levels.indexOf(selected) ? -1 : 1;
+   // The default slider spans models and can read Instant, Medium, High,
+   // Light, Medium, Pro. Scan it once in each direction instead of assuming
+   // increasing strength. Instant and Pro are the two endpoint shortcuts.
+   const scan = picker && !chatInstant && target !== 'pro';
+   const scanRight = !!job.reasoningScanRight || value === min;
+   const direction = scan ? (scanRight ? 1 : -1) : levels.indexOf(target) < levels.indexOf(selected) ? -1 : 1;
    if ((direction < 0 && value === min) || (direction > 0 && value === max))
-    throw Error('当前账号或模型不支持推理程度 ' + target + '；请用 /reasoning 选择其他程度；本次未提交');
+    throw Error('当前账号或模型不支持推理程度 ' + target + '；请用 /admin reasoning 选择其他程度；本次未提交');
+   if (disabled(control)) throw Error('网页推理程度滑块不可用；本次未提交');
    const key = direction < 0 ? 'ArrowLeft' : 'ArrowRight';
    control.focus();
    control.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
    control.dispatchEvent(new KeyboardEvent('keyup', { key, code: key, bubbles: true }));
    // Read back on the next polling turn, after React commits the selection.
-   return { pending: true, selected };
+   return { pending: true, selected, ...(scan ? { scanRight } : {}) };
   }
 
   const attachmentSelector = 'img[src^="blob:"], img[src^="data:image/"], img[src^="https://"], [data-testid*="attachment" i], [data-testid*="composer-file" i]';
@@ -324,18 +471,10 @@ async function chatgptPageStep(operation, job) {
    .filter(node => visible(node) && outsideMention(node) && !node.closest?.('[data-mention-section-id]'));
   const uploading = !!composerBusy.length
    || attachmentNodes.some(node => node.tagName === 'IMG' && node.complete === false);
-  const chatGroup = document.querySelector('[aria-label="撰写器模式"], [aria-label="Composer mode"]');
-  const chatButton = chatGroup && Array.from(chatGroup.querySelectorAll('button')).find(b => ['聊天', 'Chat'].includes(b.innerText.trim()));
-  const workButton = chatGroup && Array.from(chatGroup.querySelectorAll('button')).find(b => ['工作', 'Work'].includes(b.innerText.trim()));
-  const workMode = !!editor && (/ChatGPT Work/i.test(editor.getAttribute('aria-label') || '')
-   || !!composer?.querySelector?.('[data-composer-input-variant^="work"]'));
-  const needsChat = requestedMode === 'chat' && (workMode || !!chatButton && chatButton.getAttribute('aria-pressed') !== 'true');
-  const needsWork = requestedMode === 'work' && !workMode;
-
   if (operation === 'attach') {
-   if (stop || (requestedMode === 'work' ? needsWork : needsChat)) throw Error('网页不在所需模式，未上传附件');
-   if (job.threadId && job.threadId !== threadId) throw Error('网页会话与任务不一致');
+   if (stop) throw Error('网页正在生成，未上传附件');
    if (!editor || candidates.length > 1) throw Error('无法确定 ChatGPT 消息输入框，未上传附件');
+   checkMentions();
    if (unknownDrafts || attachments.length || uploading) throw Error('专用标签页已有草稿或附件，未上传参考图片');
    const list = Array.isArray(job.images) ? job.images : [];
    if (!list.length) return { attached: 0 };
@@ -454,9 +593,8 @@ async function chatgptPageStep(operation, job) {
   if (operation === 'prepare' || operation === 'submit') {
    if (submitted) return { alreadySent: true };
    if (candidates.length > 1) throw Error('检测到多个输入框，无法确定 ChatGPT 消息输入框');
-   if (!editor || stop || (requestedMode === 'work' ? needsWork : needsChat)) throw Error('网页未就绪或不在所需模式');
-   if (job.skill && !selectedSkill()) throw Error('网页 @技能标记缺失或已变化；本次未提交');
-   if (job.threadId && job.threadId !== threadId) throw Error('网页会话与任务不一致');
+   if (!editor || stop) throw Error('网页未就绪，无法填写消息');
+   checkMentions();
    const current = editorBody(editor).trim();
    const placeholder = ['询问 ChatGPT', 'Ask ChatGPT'];
    // A previous run can leave its own unsent draft behind. The extension remembers
@@ -478,7 +616,8 @@ async function chatgptPageStep(operation, job) {
     document.execCommand('selectAll', false); document.execCommand('insertText', false, message);
    }
    editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: message }));
-   return { filled: normalize(editorBody(editor)) === normalize(message) && (!job.skill || !!selectedSkill()) };
+   checkMentions();
+   return { filled: normalize(editorBody(editor)) === normalize(message) };
   }
 
   if (operation === 'send') {
@@ -487,16 +626,31 @@ async function chatgptPageStep(operation, job) {
    // React may render the button before it has committed the editor value. This is
    // a safe retry point because no click has happened yet.
    if (!editor || candidates.length > 1) throw Error('无法确定 ChatGPT 消息输入框，未发送');
-   if (stop || (requestedMode === 'work' ? needsWork : needsChat)) throw Error('网页不在所需模式；本次未提交');
-   if (job.threadId && job.threadId !== threadId) throw Error('网页会话与任务不一致');
-   if (job.skill && !selectedSkill()) throw Error('网页 @技能标记缺失或已变化；本次未提交');
+   if (stop) throw Error('网页正在生成；本次未提交');
+   checkMentions();
    if (sendButtons.length > 1) throw Error('消息输入框对应多个发送按钮，未发送');
    if (normalize(editorBody(editor)) !== message) throw Error('输入内容已变化，未发送');
    if (!sendButton || sendButton.disabled) return { ready: false };
+   if (job.webModel || job.reasoningEffort) {
+    // A closed trigger often shows the effort only. Require the worker's
+    // fresh menu read for explicit models, including identical effort labels.
+    const selection = job.reasoningSelection, check = job.sendCheck;
+    const triggers = reasoningTriggers(), effort = job.reasoningApplied || selection?.effort;
+    if ((job.webModel || !chatInstant) && (!check?.applied || check.level !== job.reasoningApplied
+     || job.webModel && (selection?.kind !== 'chat-model' || selection.model !== job.webModel
+      || ['kind', 'model', 'label', 'display', 'effort'].some(key => check.selection?.[key] !== selection[key]))))
+     throw Error('发送前无法确认 ChatGPT 网页模型或推理程度；本次未提交');
+    if (chatInstant && (!job.reasoningVerify || job.reasoningApplied !== 'instant'
+     || selection?.kind !== 'chat-model' || selection.model !== 'auto' || selection.effort !== 'instant'))
+     throw Error('发送前无法确认 ChatGPT 即时模式；本次未提交');
+    if (triggers.length !== 1 || !composer?.contains(triggers[0]) || !closedEffort(triggers[0], effort))
+     throw Error('发送前无法确认 ChatGPT ' + (chatInstant ? '即时模式' : '模型或推理程度') + '；本次未提交');
+   }
+   if (Number.isFinite(job.deadlineAt) && Date.now() >= job.deadlineAt) throw Error('ChatGPT 任务已过期；本次未提交');
    sendButton.click(); return { clicked: true };
   }
 
-  // Reply-level analysis: only reached by inspect, chat, work, read, image, probe.
+  // Reply-level analysis: only reached by inspect, read, image, probe.
   const assistant = roles('assistant'), lastAssistant = turn(assistant.at(-1));
   // A reply may consist of a generated-image block plus a separate, empty final
   // assistant block. Keep all reply blocks after the latest user bubble.
@@ -1066,7 +1220,7 @@ async function chatgptPageStep(operation, job) {
   const gallery = galleries.length > 0 || imageCollections.length > 0;
   const pendingGallery = imageCollections.some(pendingCollection) || galleries.some(root => !Array.from(root.querySelectorAll('img'))
    .some(img => img.complete !== false && (images.includes(img) || images.some(image => source(image) === source(img)))));
-  // Work replaces a copy-reference placeholder with the real resource after
+  // ChatGPT replaces a copy-reference placeholder with the real resource after
   // generation has stopped. Text on either side can already be stable; do not
   // commit that partial reply while its image/file is still mounting.
   const pendingMedia = imageCollections.some(pendingCollection) || replyRoots.some(root => Array.from(root.querySelectorAll?.(
@@ -1125,9 +1279,9 @@ async function chatgptPageStep(operation, job) {
    editor: !!editor, editorAmbiguous: candidates.length > 1, editorSelection: best, unknownDrafts, recoverySafe, stopping: !!stop, images: images.length, imageLoading, gallery, pendingGallery, pendingMedia, attachments: attachments.length, uploading,
    replyLength, assistantId, replySignature: streamingInspect ? '' : checksum(answerText) + '/' + replyLength + '/' + images.length + '/' + checksum([...images.map(mediaKey), ...webImages].join('|')),
    busyText,
-   needsChat, needsWork, workMode,
+   product,
    login: !editor && !!byLabel(['登录', 'Log in', 'Sign in']),
-   challenge: /verify you are human|确认您是真人|验证您是真人|checking your browser/i.test(document.body.innerText.slice(0, 1500)) };
+   challenge: challenged() };
 
   if (operation === 'probe') return { ...probeDom(), phase: job.phase, users: user.length, userBaseline: job.userBaseline,
    unreadableHistory, canRevealLatest,
@@ -1139,7 +1293,7 @@ async function chatgptPageStep(operation, job) {
     ancestors: ancestorChain(node), testid: node.getAttribute('data-testid'), label: node.getAttribute('aria-label') })),
    composerTag: composer?.tagName || null, sendCandidates: sendButtons.length,
    reasoningEffort: job.reasoningEffort || 'default', reasoningAttempts: job.reasoningAttempts || 0,
-   requestedMode, observedMode: workMode ? 'work' : 'chat',
+   observedMode: product,
    skillRequested: job.skill?.name || null, skillAttempts: job.skillAttempts || 0,
    documentFocused: typeof document.hasFocus === 'function' ? document.hasFocus() : null,
    visibility: document.visibilityState || null, skillQueryWritten: !!job.skillQueryWritten,
@@ -1147,7 +1301,7 @@ async function chatgptPageStep(operation, job) {
    composerBusy: composerBusy.map(node => ({ tag: node.tagName, role: node.getAttribute('role'), label: node.getAttribute('aria-label') })).slice(0, 8),
    skillSelected: selectedSkill() ? { name: selectedSkill().name, id: selectedSkill().id } : null,
    skillCandidates: Array.from(document.querySelectorAll('[data-mention-section-id="skills"] button, [data-mention-section-id="exact-matches"] button')).filter(visible)
-    .slice(0, 12).map(node => normalized(node.innerText).slice(0, 180)), workMode,
+    .slice(0, 12).map(node => normalized(node.innerText).slice(0, 180)),
    // Capture only page controls, not labels from replies or conversation titles.
    // The old send/upload-only probe could not explain model-picker failures.
    reasoningControls: buttons().filter(b => !b.closest?.(historySelector + ', nav, aside')
@@ -1169,20 +1323,6 @@ async function chatgptPageStep(operation, job) {
    // page structure so the selectors can be corrected without guessing.
    if (!replyLength && !images.length && job.sentAt && Date.now() - job.sentAt > 90000) snapshot.probe = probeDom();
    return snapshot;
-  }
-  if (operation === 'chat') {
-   if (!snapshot.needsChat) return snapshot;
-   if (unknownDrafts || attachments.length || stop) throw Error('网页已有草稿或附件，未切换聊天模式');
-   if (!chatButton || chatButton.disabled) return { pending: true, waitingFor: 'chat-mode-control' };
-   chatButton.click(); return snapshot;
-  }
-  if (operation === 'work') {
-   if (workMode) return snapshot;
-   if (unknownDrafts || attachments.length || stop) throw Error('网页已有草稿或附件，未切换工作模式');
-   // Existing Work threads briefly mount an empty Chat-shaped loading shell.
-   // Missing mode controls at this point do not prove the thread is incompatible.
-   if (!workButton || workButton.disabled) return { pending: true, waitingFor: 'work-mode-control' };
-   workButton.click(); return snapshot;
   }
   if (operation === 'read') {
    if (pendingMedia || imageLoading) return { pending: true };

@@ -4,7 +4,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {randomUUID,createHash}=require('node:crypto');
 const net=require('node:net');
-const plugin=require('../src/index.cjs');
+const {startValidationBridge}=require('./validation-bridge.cjs');
 const {install}=require('./install-browser-extension.cjs');
 const {visionPng}=require('./vision-fixture.cjs');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -19,15 +19,10 @@ async function validate({root,port=5150,prepare=false,textOnly=false,settingsOnl
  const probe=net.createServer();
  await new Promise((resolve,reject)=>{probe.once('error',reject);probe.listen(port,'127.0.0.1',resolve);});
  await new Promise(resolve=>probe.close(resolve));
- const owner='deepseek-live',stages=[],disposes=[],marker='DEEPSEEK-'+randomUUID().slice(0,8);
+ const owner='deepseek-live',marker='DEEPSEEK-'+randomUUID().slice(0,8);
  const report={startedAt:new Date().toISOString(),backend:'real-deepseek-web',qqTransport:'simulated',scope:settingsOnly?'settings-only':textOnly?'text-only':'text-and-images',marker,turns:[],passed:false};
  const save=()=>fs.writeFileSync(path.join(root,'validation.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});
- const session=(prompt,image)=>({platform:'qq',userId:owner,channelId:owner,isDirect:true,messageId:randomUUID(),timestamp:Date.now(),sent:[],stripped:{content:prompt},
-  elements:[{type:'text',attrs:{content:prompt}},...(image?[{type:'img',attrs:{src:'data:image/png;base64,'+image.toString('base64')}}]:[])],
-  async send(content){this.sent.push(content);return ['simulated-'+this.sent.length];}});
- const dispatch=async s=>{const run=async i=>{if(i>=stages.length)return;const stage=stages[i];if(!stage.filter(s))return run(i+1);
-  return stage.fn(s,async fallback=>{const out=await run(i+1);return out===undefined&&typeof fallback==='function'?fallback():out;});};return run(0);};
- const command=prompt=>dispatch(session(prompt));
+ const {session,dispatch,command,waitForBrowser,close}=await startValidationBridge({root,port,owner,defaultWebProvider:'deepseek'});
  async function turn(name,prompt,image){
   const s=session(prompt,image),row={name,prompt,startedAt:Date.now()};report.turns.push(row);save();
   const out=await dispatch(s);if(out)throw Error(out);console.log('开始：'+name);
@@ -52,16 +47,12 @@ async function validate({root,port=5150,prepare=false,textOnly=false,settingsOnl
   throw Error('实际 DeepSeek 验收超时；未自动重发');
  }
  try{
-  plugin.apply({intersect:filter=>({middleware:fn=>stages.push({filter,fn})}),setInterval(){},on:(event,fn)=>{if(event==='dispose')disposes.push(fn);},logger:()=>({info(){},warn(){}})},
-   {allowedUsers:[owner],adminUsers:[owner],dataDir:root,webBridgePort:port,notifyProgress:false,defaultWebProvider:'deepseek'});
   save();console.log('等待真实扩展连接；验收记录：'+path.join(root,'validation.json'));
-  const token=fs.readFileSync(path.join(root,'web-bridge-token'),'utf8').trim();
-  const started=Date.now();
-  for(;;){const health=await(await fetch('http://127.0.0.1:'+port+'/health',{headers:{'x-bridge-token':token},signal:AbortSignal.timeout(5000)})).json();if(health.online)break;if(Date.now()-started>20*60*1000)throw Error('验收扩展未连接');await pause(1000);}
+  await waitForBrowser(20*60*1000);
   // Each run starts independently; earlier image-editing turns can steer a
   // reused remote conversation into returning images even for text prompts.
-  assert.match(await command('/new DeepSeek 网页链路验收'),/已开启/);
-  assert.match(await command('/provider deepseek'),/DeepSeek/);
+  assert.match(await command('/chat new DeepSeek 网页链路验收'),/已开启/);
+  assert.match(await command('/admin provider deepseek'),/DeepSeek/);
   if(settingsOnly){
    for(const level of ['off','on']){
     assert.match(await command(level==='off'?'/admin webmodel chat':'/admin reasoning on'),/已设为/);
@@ -74,7 +65,7 @@ async function validate({root,port=5150,prepare=false,textOnly=false,settingsOnl
   }
   const first=await turn('text-table-code','网页桥接验收。请记住校验码 '+marker+'，回复一段简短中文、一张含两行数据的 Markdown 表格和一个 JavaScript 代码块，最后写出校验码。');
   assert.match(first.reply,new RegExp(marker));assert.ok(first.segments.some(s=>s.type==='code'));assert.match(first.reply,/\|/);
-  assert.match(await command('/provider chatgpt'),/ChatGPT/);assert.match(await command('/provider deepseek'),/DeepSeek/);
+  assert.match(await command('/admin provider chatgpt'),/ChatGPT/);assert.match(await command('/admin provider deepseek'),/DeepSeek/);
   const follow=await turn(textOnly?'text-follow-up':'image-follow-up',textOnly?'请只写出上一条让你记住的校验码。':'请描述附件左右的颜色、形状，并写出上一条让你记住的校验码。',textOnly?undefined:visionPng());
   assert.equal(follow.threadId,first.threadId);assert.match(follow.reply,new RegExp(marker));
   if(!textOnly){assert.match(follow.reply,/红/);assert.match(follow.reply,/蓝/);}
@@ -82,11 +73,11 @@ async function validate({root,port=5150,prepare=false,textOnly=false,settingsOnl
   assert.equal(drawingRequest.threadId,first.threadId);assert.ok(drawingRequest.reply.trim());
   const drawingJob=JSON.parse(fs.readFileSync(path.join(root,'jobs',drawingRequest.jobId,'job.json')));
   assert.equal(drawingJob.input[0].text,'画一颗橙色星星');
-  assert.match(await command('/new DeepSeek 新话题验收'),/已开启/);
+  assert.match(await command('/chat new DeepSeek 新话题验收'),/已开启/);
   const fresh=await turn('new-topic','只回复：新的 DeepSeek 话题已就绪。');assert.notEqual(fresh.threadId,first.threadId);
   report.passed=true;
  }catch(err){report.error=err.message;throw err;}
- finally{for(const fn of disposes)fn();report.finishedAt=new Date().toISOString();save();}
+ finally{await close();report.finishedAt=new Date().toISOString();save();}
  return report;
 }
 if(require.main===module)validate({prepare:process.argv.includes('--prepare'),settingsOnly:process.argv.includes('--settings-only'),textOnly:process.argv.includes('--text-only'),root:process.env.DEEPSEEK_ACCEPTANCE_ROOT,port:Number(process.env.WEB_BRIDGE_PORT||5150)}).catch(err=>{console.error(err.message);process.exitCode=1;});

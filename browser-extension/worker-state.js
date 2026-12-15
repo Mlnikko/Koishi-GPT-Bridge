@@ -1,7 +1,39 @@
 // Shared durable state and temporary focus. Site workflows own DOM operations.
-async function storeCurrent(current,status){
- if(!current)inputs.clear();
- await chrome.storage.local.set({current,status});
+function workerStateKeys(provider){
+ return provider==='chatgpt'?['current','status']:[`current:${provider}`,`status:${provider}`];
+}
+function createWorkerState(provider){
+ const [currentKey,statusKey]=workerStateKeys(provider);
+ return {
+  async read(){
+   const saved=await chrome.storage.local.get([currentKey,statusKey]);
+   return {current:saved[currentKey],status:saved[statusKey]};
+  },
+  async store(current,status){
+   if(!current)clearInputs(provider);
+   await chrome.storage.local.set({[currentKey]:current,[statusKey]:status});
+  },
+ };
+}
+
+// Recheck the specific provider and attempt after all page preparation. A
+// stale poll, a cancelled request or an unavailable bridge cannot grant a send.
+async function beginSubmission(current,task,provider,label,store){
+ const deadlineAt=current.deadlineAt??task.deadlineAt;
+ const expired=()=>Number.isFinite(deadlineAt)&&Date.now()>=deadlineAt;
+ if(task.cancelled||expired()||task.deadlineAt!==undefined&&task.deadlineAt!==deadlineAt)return false;
+ let check;
+ try{check=await api('/progress',{id:task.id,provider,phase:'before-send'});}
+ catch(err){if(err.status===409)return false;throw err;}
+ // Older bridges return only ok + cancelled. Defer cleanup of stale tasks
+ // to the next poll, which can distinguish cancellation from replacement.
+ if(check?.ok!==true||check.cancelled!==false||expired()
+  ||check.deadlineAt!==undefined&&check.deadlineAt!==deadlineAt)return false;
+ // Persist before the only send click. Even if local storage has fallen
+ // behind the bridge, recover a submitted job through inspection only.
+ current.phase='sending';current.sentAt=Date.now();current.deadlineAt=deadlineAt;
+ await store(current,check.submitted?'正在确认已提交的 '+label+' 任务':'正在提交 '+label);
+ return !check.submitted&&!expired();
 }
 
 // Gemini and DeepSeek allow four minutes for an incomplete answer. A reload
@@ -10,11 +42,11 @@ function checkReplyWait(current,now,label){
  if(now-current.sentAt>240000)throw Error('等待 '+label+' 网页回复超时，未读取到完整内容');
 }
 
-async function waitingForPage(current,loading,now,label){
+async function waitingForPage(current,loading,now,label,store){
  if(!loading){
   if(current.navigationAt!==undefined){
    delete current.navigationAt;
-   await storeCurrent(current,label+' 页面已就绪');
+   await store(current,label+' 页面已就绪');
   }
   return false;
  }
@@ -24,34 +56,33 @@ async function waitingForPage(current,loading,now,label){
  if(start===undefined){
   current.navigationAt=now;
   delete current.signature;delete current.stableAt;
-  await storeCurrent(current,'正在等待 '+label+' 页面加载');
+  await store(current,'正在等待 '+label+' 页面加载');
  }
  return true;
 }
 
-function createTaskFocus(label, {
+function createTaskFocus(label, store, {
  tabKey='previousResourceTab',
  windowKey='resourceWindowFocus',
  startedKey,
  status='正在激活 '+label+' 窗口以完成渲染',
  tabOnly=false,
 }={}){
- async function activateTask(current,force=false,customStatus=status){
+ async function activateTask(current,force=false,customStatus=status,taskTabs){
   const tab=await chrome.tabs.get(current.tabId);
   if(!Number.isInteger(tab.windowId))return false;
   const window=!tabOnly&&chrome.windows?.get?await chrome.windows.get(tab.windowId):null;
   const minimized=window?.state==='minimized';
   if(!force&&!minimized&&tab.active!==false&&window?.focused!==false)return false;
+  const [previous]=tab.active===false?await chrome.tabs.query({active:true,windowId:tab.windowId}):[];
+  if(taskTabs&&!taskTabs.has(previous?.id))return false;
   if(startedKey)current[startedKey]=true;
-  if(tab.active===false){
-   const [previous]=await chrome.tabs.query({active:true,windowId:tab.windowId});
-   current[tabKey]=previous?.id;
-  }
+  if(tab.active===false)current[tabKey]??=previous?.id;
   if(!tabOnly&&(minimized||window?.focused===false)&&!current[windowKey]){
    const last=await chrome.windows.getLastFocused();
    current[windowKey]={id:tab.windowId,previousFocusedWindow:last.focused&&last.id!==tab.windowId?last.id:null,minimized};
   }
-  await storeCurrent(current,customStatus);
+  await store(current,customStatus);
   if(!tabOnly&&chrome.windows?.update&&(!startedKey||current[windowKey]))
    await chrome.windows.update(tab.windowId,minimized?{state:'normal',focused:true}:{focused:true});
   if(tab.active===false)await chrome.tabs.update(current.tabId,{active:true});
@@ -87,8 +118,8 @@ function createWebWorker(adapter){
   progressFields=()=>({}),
  }=adapter;
  const post=(route,body)=>api(route,{...body,provider});
- const store=storeCurrent;
- const {activateTask,restoreFocus}=createTaskFocus(label);
+ const {read,store}=createWorkerState(provider);
+ const {activateTask,restoreFocus}=createTaskFocus(label,store);
  const settings=createTaskSettings(label,page,store,{verifyStep});
  async function page(current,op,extra={}){
   const tab=await chrome.tabs.get(current.tabId);
@@ -124,7 +155,7 @@ function createWebWorker(adapter){
    await store(null,label+' 回复已交给 Koishi');
   }finally{
    await restoreFocus(current);
-   const saved=await chrome.storage.local.get(['current','status']);
+   const saved=await read();
    if(saved.current?.id===current.id)await store(current,saved.status);
   }
   await chrome.tabs.remove(current.tabId).catch(()=>{});
@@ -132,7 +163,7 @@ function createWebWorker(adapter){
  async function step(remote){
   let current;
   try{
-   const stored=await chrome.storage.local.get(['current','status']);current=stored.current;
+   const stored=await read();current=stored.current;
    if(!remote.job){
     await restoreFocus(current);
     if(current?.sentAt)await page(current,'stop').catch(()=>{});
@@ -160,12 +191,17 @@ function createWebWorker(adapter){
     return;
    }
    if(current.phase==='returning'){await returnReply(current);return;}
+   // Another provider can own the visible tab between polling turns.
+   if(remote.parallel&&(!current.sentAt||current.phase==='settings'))await activateTask(current);
    if(current.phase==='settings'){
     if(!await settings.apply(current))return;
     current.phase=current.images?.length?preAttachPhase:'filling';await store(current,label+' 网页模型与推理程度已就绪');return;
    }
-   const info=await page(current,'inspect');const now=Date.now();
-   if(await waitingForPage(current,info.pageLoading,now,label))return;
+   let info=await page(current,'inspect');
+   if(remote.parallel&&current.sentAt&&info.visibility==='hidden'
+    &&await activateTask(current,false,undefined,remote.taskTabs))info=await page(current,'inspect');
+   const now=Date.now();
+   if(await waitingForPage(current,info.pageLoading,now,label,store))return;
    if(checkUploadError&&info.uploadError)throw Error(label+' 参考图片上传失败；本次未提交');
    if(info.login)throw Error(label+' 网页需要登录，请在专用标签页登录后重试');
    if(current.threadId&&info.threadId&&current.threadId!==info.threadId)throw Error(label+' 会话与任务不一致；已停止');
@@ -209,10 +245,8 @@ function createWebWorker(adapter){
    }
    if(current.phase==='filled'){
     if(!await settings.apply(current,true))return;
-    // Persist intent before the only send click. Uncertain submission can never
-    // be retried by worker restart or an HTTP reconnection.
-    current.phase='sending';current.sentAt=now;await store(current,'正在提交 '+label);
-    await page(current,'send');return;
+    if(await beginSubmission(current,task,provider,label,store))await page(current,'send');
+    return;
    }
    if(current.phase==='sending'||current.phase==='waiting'){
     if(checkFailure&&info.failure)throw Object.assign(Error(label+'：'+info.failure),{probe:{workerRevision:revision,stage:current.phase,threadId:info.threadId,turnId:info.turnId,responseId:info.responseId,failure:info.failure}});

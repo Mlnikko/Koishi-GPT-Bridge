@@ -43,7 +43,7 @@ async function chain(t, elements) {
   const { job } = queue.enqueue({ owner: 'alice', conversation: 'qq:alice', messageId: 'm1', segments: prepared });
 
   const call = (route, body, token = bridge.token) => fetch(`http://127.0.0.1:${bridge.port}${route}`,
-    { method: body ? 'POST' : 'GET', headers: { 'x-bridge-token': token, 'Content-Type': 'application/json' },
+    { method: body ? 'POST' : 'GET', headers: { 'x-bridge-token': token, 'x-bridge-capabilities': 'provider-chatgpt-unified-v1', 'Content-Type': 'application/json' },
       body: body ? JSON.stringify({ provider: 'chatgpt', ...body }) : undefined });
   const asset = (route, bytes, token = bridge.token) => fetch(`http://127.0.0.1:${bridge.port}${route}`,
     { method: 'POST', headers: { 'x-bridge-token': token, 'x-bridge-provider': 'chatgpt', 'Content-Type': 'image/png' }, body: bytes });

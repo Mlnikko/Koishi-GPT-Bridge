@@ -1,14 +1,14 @@
 # 项目功能检查与扩展开发基线
 
-本文按日期保存检查记录，版本号、性能数据与现场验收范围以各次记录为准。当前改动入口和回归测试见[扩展开发](extending.md)，模块职责见[项目架构](architecture.md)。0.5.0 的发布审查另见[发布审查](release-readiness.md)。
+本文按日期保存检查记录，版本号、性能数据与现场验收范围以各次记录为准。当前改动入口和回归测试见[扩展开发](../extending.md)，模块职责见[项目架构](../architecture.md)。0.5.0 的发布审查另见[发布审查](release-readiness.md)。
 
 ## 2026-11-23 群画廊与抽卡插件拆分
 
 | 开发步骤 | 验收场景 |
 | --- | --- |
-| 提取群画廊上传队列，将任务完成通知替换为 Koishi 事件 | 目标群的生成图片进入队列。插件遵循原会话过滤条件，关闭后停止收图，单独重启可续传原队列。[上传与恢复测试](../packages/group-gallery/test/gallery-upload.test.cjs)、[真实会话过滤测试](../test/app/generated-images.test.cjs) |
+| 提取群画廊上传队列，将任务完成通知替换为 Koishi 事件 | 目标群的生成图片进入队列。插件遵循原会话过滤条件，关闭后停止收图，单独重启可续传原队列。[上传与恢复测试](../../packages/group-gallery/test/gallery-upload.test.cjs)、[真实会话过滤测试](../../test/app/generated-images.test.cjs) |
 | 提取冻梨卡池、按日收据和命令，将生图改为可选桥接服务 | 单独加载可按日抽取文字卡，同一天接入桥接可为同一张卡补图。按钮和命令共用原抽取结果，服务卸载时撤销注册。[0.6.0 抽卡测试](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/packages/qq-image-draw/test/daily-pear.test.cjs) |
-| 兼容升级前的配置与任务，分别打包主桥接和两个可选插件 | 已有安装可指向原数据目录继续使用，桥接可从旧 `dailyPear` 任务恢复卡图。源码和独立安装包的验证入口见[扩展开发](extending.md#验证入口)。 |
+| 兼容升级前的配置与任务，分别打包主桥接和两个可选插件 | 已有安装可指向原数据目录继续使用，桥接可从旧 `dailyPear` 任务恢复卡图。源码和独立安装包的验证入口见[扩展开发](../extending.md#验证入口)。 |
 
 ## 2026-11-23 功能修复计划与验收
 
@@ -16,17 +16,17 @@
 
 | 顺序 | 修复项 | 验收场景 |
 | --- | --- | --- |
-| 1 | [Studio 回传绑定原站](../test/app/studio-worker.test.cjs) | A 站回传失败后切到 B，B 收不到 A 的图和租约。切回 A 可以续传。旧版无来源记录保留在本机。 |
-| 2 | [群友管理命令跨重启去重](../test/app/group-friend.test.cjs) | 清空后记录新消息，重启并重放原命令，新消息和在途任务都保留。 |
-| 3 | [QQ 获得共享浏览器后复核期限](../test/adapters/web-bridge.test.cjs) | 等候占用期间过期或取消，扩展领不到任务。按时取得执行机会时，等待用时计入原预算。 |
-| 4 | [恢复任务和消息索引](../test/core/queue.test.cjs) | 恢复有效收据时注入一次写盘故障，原结果仍可查询，重投原消息只返回已有任务。 |
-| 5 | [Studio 逐任务处理损坏记录](../test/app/studio-worker.test.cjs) | 一条坏记录或缺图不能卡住后续轮询，暂时性回传错误可重试。 |
-| 6 | [Gemini](../test/gemini-worker.test.cjs)、[DeepSeek](../test/deepseek-worker.test.cjs) 独立计算页面加载时间 | 已生成 90 秒后刷新，短暂加载可继续，持续加载超过页面期限才失败。 |
-| 7 | [QQ 按确认的片段数恢复](../test/app/delivery.test.cjs) | 全部片段已确认且游标已保存时，最后一次状态写入失败或进程重启仍识别为已送达。部分确认从未确认段继续。 |
-| 8 | [会话短编号冲突](../test/core/conversations.test.cjs) | 新编号避开所有历史话题。读取已有冲突记录时，改名、切换或关闭只作用于对应话题。 |
-| 9 | [QQ 帮助菜单确认](../test/index.test.cjs) | 明确拒绝时可回退文字版，连接中断或进入审核时只提交一次。 |
+| 1 | [Studio 回传绑定原站](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/test/app/studio-worker.test.cjs) | A 站回传失败后切到 B，B 收不到 A 的图和租约。切回 A 可以续传。旧版无来源记录保留在本机。 |
+| 2 | [群友管理命令跨重启去重](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/test/app/group-friend.test.cjs) | 清空后记录新消息，重启并重放原命令，新消息和在途任务都保留。 |
+| 3 | [QQ 获得共享浏览器后复核期限](../../test/adapters/web-bridge.test.cjs) | 等候占用期间过期或取消，扩展领不到任务。按时取得执行机会时，等待用时计入原预算。 |
+| 4 | [恢复任务和消息索引](../../test/core/queue.test.cjs) | 恢复有效收据时注入一次写盘故障，原结果仍可查询，重投原消息只返回已有任务。 |
+| 5 | [Studio 逐任务处理损坏记录](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/test/app/studio-worker.test.cjs) | 一条坏记录或缺图不能卡住后续轮询，暂时性回传错误可重试。 |
+| 6 | [Gemini](../../test/gemini-worker.test.cjs)、[DeepSeek](../../test/deepseek-worker.test.cjs) 独立计算页面加载时间 | 已生成 90 秒后刷新，短暂加载可继续，持续加载超过页面期限才失败。 |
+| 7 | [QQ 按确认的片段数恢复](../../test/app/delivery.test.cjs) | 全部片段已确认且游标已保存时，最后一次状态写入失败或进程重启仍识别为已送达。部分确认从未确认段继续。 |
+| 8 | [会话短编号冲突](../../test/core/conversations.test.cjs) | 新编号避开所有历史话题。读取已有冲突记录时，改名、切换或关闭只作用于对应话题。 |
+| 9 | [QQ 帮助菜单确认](../../test/index.test.cjs) | 明确拒绝时可回退文字版，连接中断或进入审核时只提交一次。 |
 
-九项修复均已在开发工作树完成。群管理去重另覆盖清空后收到超过 2,000 条普通消息、重启再重放的场景。[高流量回归](../test/core/group-memory.test.cjs)
+九项修复均已在开发工作树完成。群管理去重另覆盖清空后收到超过 2,000 条普通消息、重启再重放的场景。[高流量回归](https://github.com/Mlnikko/Koishi-GPT-Bridge/blob/v0.6.0/test/core/group-memory.test.cjs)
 
 - `npm test` 通过 898 项，较基线增加 19 项。`npm run check` 检查 140 个脚本及插件、扩展入口和版本一致性。
 - `npm run benchmark:conversations` 和 `npm run benchmark:queue` 验证索引与原查询结果一致。`npm run check:package` 在隔离 Koishi 4.18.11 实例验证安装、控制台、HTTP 桥接、扩展导出与配对。
@@ -103,7 +103,7 @@
 
 ## 2026-11-07 开发分支审查
 
-范围：已发布的 `main` / `fc6cf87`（0.4.6），以及 `feature/gemini-web` / `086d0c5` 上的未提交 Gemini 开发改动。当前目录按应用、领域、供应商适配器、平台适配器和传输层分工；新增后台或平台继续沿用注册表与契约，不另建队列或发送管线。目录与依赖关系以 [架构](architecture.md)、[扩展开发](extending.md) 和 [运行机制](runtime.md) 为准。
+范围：已发布的 `main` / `fc6cf87`（0.4.6），以及 `feature/gemini-web` / `086d0c5` 上的未提交 Gemini 开发改动。当前目录按应用、领域、供应商适配器、平台适配器和传输层分工；新增后台或平台继续沿用注册表与契约，不另建队列或发送管线。目录与依赖关系以 [架构](../architecture.md)、[扩展开发](../extending.md) 和 [运行机制](../runtime.md) 为准。
 
 ### 已复现并修复
 
@@ -126,10 +126,10 @@
 ### 发布与验收边界
 
 - Gemini、`/provider` 和 `defaultWebProvider` 尚未发布，包版本仍为 0.4.6；发布时需使用新版本并同步发行说明及固定版本文档链接。
-- 本次修复将 Gemini 工作流修订号从 7 更新为 8。修订号 7 已在 macOS + Chrome + 官方 QQ 适配器完成文字、看图、生图、改图、续聊与新话题验收；详见 [现场记录](gemini.md)。修订号 8 的修正仅完成自动化验证，未重新进行现场验收。
+- 本次修复将 Gemini 工作流修订号从 7 更新为 8。修订号 7 已在 macOS + Chrome + 官方 QQ 适配器完成文字、看图、生图、改图、续聊与新话题验收；详见 [现场记录](../gemini.md)。修订号 8 的修正仅完成自动化验证，未重新进行现场验收。
 - 本次未修改主分支或生产实例，未提交、合并或发布开发改动。
 - 尚需补充 Gemini 的 Edge / Windows 实测、单回复多图、同页连续原图下载及网络中断恢复；不能用模拟 QQ 回执或其他后台的验收代替。
-- DeepSeek 后续实现及验收边界见 [DeepSeek 接入](deepseek.md)；Telegram 尚无实现。
+- DeepSeek 后续实现及验收边界见 [DeepSeek 接入](../deepseek.md)；Telegram 尚无实现。
 
 ## 历史记录
 

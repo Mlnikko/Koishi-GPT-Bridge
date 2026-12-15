@@ -1,6 +1,6 @@
 # 通用 QQ ↔ ChatGPT 网页桥接器 · 第一版设计
 
-> 早期设计归档，保留当时决策与协议背景；其中计划、目录、命令和未实现项不代表当前版本。当前开发以[架构](architecture.md)与[运行机制](runtime.md)为准。
+> 早期设计归档，保留当时决策与协议背景；其中计划、目录、命令和未实现项不代表当前版本。当前开发以[架构](../architecture.md)与[运行机制](../runtime.md)为准。
 
 当时状态：设计已定稿（三项关键决策已确认），未实施。
 
@@ -429,7 +429,7 @@ V1 的关键简化：**模型的内容拒绝不再是失败**。
 | P2 | 队列 v2 数据模型 + 桥接协议 v2 + 协议测试 | 桥接测试全绿 |
 | P3 | 扩展：原文提交、无标记回合识别、`readReply()`、`/result-asset` | `browser-worker.test.cjs` |
 | P4 | `index.cjs` 接线：兜底中间件、新命令、删除 intent/natural | `index.test.cjs` |
-| P5 | 文档更新 + 真实 QQ 端到端验收 | `docs/history.md` 记录 |
+| P5 | 文档更新 + 真实 QQ 端到端验收 | `docs/archive/history.md` 记录 |
 
 每阶段结束都要求 `npm test` 全绿，且 P2 之后不再保留 `kind: 'intent'` 相关代码路径。
 
@@ -439,4 +439,4 @@ V1 的关键简化：**模型的内容拒绝不再是失败**。
 - 不引入任何本地 CLI 或子进程，架构哨兵继续生效。
 - 群聊 `@` 语义仍由 Koishi 提供，插件不自己解析。
 - 授权仍是唯一闸门，不新增第二处判断。
-- 文档同步：`README.md`、`docs/architecture.md`、`koishi.example.yml`、`docs/history.md`。
+- 文档同步：`README.md`、`docs/architecture.md`、`koishi.example.yml`、`docs/archive/history.md`。

@@ -25,6 +25,8 @@ const pngBytes = (size = 300, width = 8, height = 8) => {
 const png = (size = 300) => `data:image/png;base64,${pngBytes(size).toString('base64')}`;
 const THREAD = '11111111-2222-3333-4444-555555555555';
 
+const CHAT_CAPS = 'provider-chatgpt-unified-v1,reasoning,chatgpt-model-picker-v1,native-skills';
+const chatHeaders = token => ({ 'x-bridge-token': token, 'x-bridge-capabilities': CHAT_CAPS, 'Content-Type': 'application/json' });
 const apps = [];
 
 // A minimal stand-in for the parts of the Koishi context this plugin uses. It
@@ -34,7 +36,10 @@ const apps = [];
 // fallback only fires when nothing downstream produced a result.
 function harness() {
   const stages = [], intervals = [], disposes = [], timers = [], events = new Map();
+  let beforeParse;
   const scope = filter => ({
+    filter,
+    before: (event, callback) => { if (event === 'parse') beforeParse = callback; },
     command: definition => {
       const stage = { kind: 'command', name: definition.split(' ')[0], aliases: [], handler: null, filter };
       const chain = {
@@ -56,24 +61,26 @@ function harness() {
     on: (event, fn) => { if (event === 'dispose') disposes.push(fn); else events.set(event, fn); },
     logger: () => ({ info: () => {}, warn: () => {} }),
   };
-  return { ctx, stages, intervals, disposes, timers, events };
+  return { ctx, stages, intervals, disposes, timers, events, parse: (raw, s) => beforeParse?.(raw, s) };
 }
 function session({ userId = 'alice', isDirect = true, channelId = 'alice', messageId = 'm1', elements = [], sent = [], stripped } = {}) {
   return { platform: 'qq', userId, channelId, isDirect, messageId, elements, sent, timestamp: Date.now(), stripped,
     send: async content => { sent.push(content); return ['msg-id']; } };
 }
-async function dispatch({ stages }, s, text) {
+async function dispatch({ stages, parse }, s, text) {
   const previous = s.stripped;
   if (text !== undefined) s.stripped = { ...previous, content: text };
+  const raw = String(text !== undefined ? text
+    : (s.stripped?.content ?? (s.elements || []).filter(e => e.type === 'text').map(e => e.attrs?.content || '').join(''))).trim();
+  const first = raw.split(/\s+/, 1)[0].toLowerCase();
+  // Apply the bridge's before-parse hook and the namespace's /bridge alias.
+  const name = parse(raw, s)?.tokens[0]?.content.toLowerCase() ?? first.replace(/^\/(?=bridge\.)/, '');
   const run = async index => {
     if (index >= stages.length) return { handled: false };
     const stage = stages[index];
     if (stage.filter && !stage.filter(s)) return run(index + 1);
     if (stage.kind === 'command') {
-      const raw = String(text !== undefined ? text
-        : (s.stripped?.content ?? (s.elements || []).filter(e => e.type === 'text').map(e => e.attrs?.content || '').join(''))).trim();
-      const first = raw.split(/\s+/, 1)[0].toLowerCase();
-      const matches = first && (first === stage.name.toLowerCase() || stage.aliases.includes(first));
+      const matches = first && (name === stage.name.toLowerCase() || stage.aliases.includes(first));
       if (!matches) return run(index + 1);
       let passedNext = false;
       const value = await stage.handler({
@@ -87,8 +94,8 @@ async function dispatch({ stages }, s, text) {
       if (rest.handled) return rest;
       return typeof fallback === 'function' ? { handled: true, value: await fallback() } : rest;
     };
-    const raw = await stage.callback(s, next);
-    return raw && typeof raw === 'object' && 'handled' in raw ? raw : { handled: true, value: raw };
+    const result = await stage.callback(s, next);
+    return result && typeof result === 'object' && 'handled' in result ? result : { handled: true, value: result };
   };
   try {
     const outcome = await run(0);
@@ -146,7 +153,7 @@ test('automatic browser startup and a web task share the authenticated extension
     browserExecutablePath: path.join(root, 'missing-browser'), notifyProgress: false });
   t.after(() => { for (const dispose of app.disposes) dispose(); fs.rmSync(root, { recursive: true, force: true }); });
   const { port, token } = await bridgeOf(root);
-  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  const headers = chatHeaders(token);
   const poll = async () => (await fetch(`http://127.0.0.1:${port}/state`, { headers })).json();
   await poll();
   const s = session({ elements: [{ type: 'text', attrs: { content: '自动连接后的消息' } }] });
@@ -158,6 +165,7 @@ test('automatic browser startup and a web task share the authenticated extension
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.ok(remote.job, 'the task must wait for a fresh extension heartbeat before submission');
+  assert.equal(remote.job.reasoningEffort, 'instant');
   const result = await fetch(`http://127.0.0.1:${port}/result`, { method: 'POST', headers,
     body: JSON.stringify({ id: remote.job.id, provider: 'chatgpt', threadId: THREAD, segments: [{ type: 'text', text: '连接后正常回复' }] }) });
   assert.equal(result.status, 200);
@@ -183,7 +191,7 @@ test('automatic browser launch errors reach the task without submitting a web re
 });
 
 test('all conversation creation routes default to the username', async () => {
-  for (const command of ['/chat new', '/mode 聊天', '/admin reasoning high', '/skill summarize-text', undefined]) {
+  for (const command of ['/chat new', '/admin reasoning high', '/skill summarize-text', undefined]) {
     const app = apply();
     const s = Object.assign(session({ elements: [{ type: 'text', attrs: { content: '你好' } }] }), { username: ' 小明 ' });
     await dispatch(app, s, command);
@@ -215,6 +223,7 @@ test('a private message is forwarded as-is and persisted as a job', async () => 
   assert.equal(jobs.length, 1);
   assert.equal(s.sent[0], `已接收 ${jobs[0].id}。`);
   assert.equal(jobs[0].version, 2);
+  assert.equal(jobs[0].reasoningEffort, 'instant');
   assert.deepEqual(jobs[0].input, [
     { type: 'image', file: 'input-0.png', mime: 'image/png', size: 300 },
     { type: 'text', text: '把背景改成夜晚' },
@@ -305,7 +314,7 @@ test('/chat new starts a fresh context and preserves the previous conversation f
 test('a deleted ChatGPT thread after submission is unbound without resending the message', async () => {
   const app = apply();
   const { port, token } = await bridgeOf(app.root);
-  const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: { 'x-bridge-token': token } });
+  const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: chatHeaders(token) });
   await beat();
   const post = (route, body) => fetch(`http://127.0.0.1:${port}${route}`,
     { method: 'POST', headers: { 'x-bridge-token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -328,10 +337,10 @@ test('a deleted ChatGPT thread after submission is unbound without resending the
   assert.ok(saved.items[0].id);
 });
 
-for (const mode of ['chat', 'work']) test(mode + ' automatically recovers an unopened thread and returns the original message result', async () => {
+for (const scenario of ['plain', 'skill']) test(scenario + ' automatically recovers an unopened thread and returns the original message result', async () => {
   const app = apply({ notifyProgress: false });
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'x-bridge-capabilities': 'web-modes,native-skills,reasoning', 'Content-Type': 'application/json' };
+  const headers = { ...chatHeaders(token), 'x-bridge-capabilities': CHAT_CAPS };
   const call = (route, body) => fetch(`http://127.0.0.1:${port}${route}`, {
     method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined,
   });
@@ -343,34 +352,34 @@ for (const mode of ['chat', 'work']) test(mode + ' automatically recovers an uno
     }
     throw Error('桥接未发布预期的网页请求');
   };
-  const workThread = '99999999-2222-3333-4444-555555555555';
+  const otherThread = '99999999-2222-3333-4444-555555555555';
   const newThread = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
   await call('/state');
-  // Both modes already have history; recovery must change only the active one.
-  for (const [selected, threadId] of [['chat', THREAD], ['work', workThread]]) {
-    await slash(app, '/mode ' + selected);
+  // Recovery must leave the previous topic's history untouched.
+  for (const [selected, threadId] of [['other', otherThread], ['active', THREAD]]) {
+    await slash(app, '/chat new ' + selected);
     const seed = session({ messageId: 'seed-' + selected, elements: [{ type: 'text', attrs: { content: '建立上下文' } }] });
     await dispatch(app, seed);
     const job = await activeJob();
+    assert.equal(job.reasoningEffort, 'instant');
     await call('/result', { id: job.id, provider: 'chatgpt', threadId, segments: [{ type: 'text', text: '已建立' }] });
     await settle(app.root);
   }
-  await slash(app, '/mode ' + mode);
-  const reasoning = mode === 'work' ? 'tier-4' : 'high';
-  await slash(app, '/admin reasoning ' + (mode === 'work' ? '4' : reasoning));
-  if (mode === 'work') await slash(app, '/skill summarize-text');
+  const reasoning = scenario === 'skill' ? 'light' : 'high';
+  await slash(app, '/admin reasoning ' + reasoning);
+  if (scenario === 'skill') await slash(app, '/skill summarize-text');
   const original = session({ messageId: 'recover', elements: [
     { type: 'text', attrs: { content: '继续处理这张图' } }, { type: 'img', attrs: { src: png() } },
   ] });
   await dispatch(app, original);
   const first = await activeJob();
-  assert.equal(first.threadId, mode === 'chat' ? THREAD : workThread);
+  assert.equal(first.threadId, THREAD);
   assert.equal((await call('/failure', { id: first.id, provider: 'chatgpt', message: 'ChatGPT 网页会话已不存在或无法打开', beforeSubmission: true })).status, 200);
   const retry = await activeJob(first.id);
   assert.equal(retry.threadId, ''); assert.equal(retry.text, first.text);
-  assert.equal(retry.mode, mode); assert.equal(retry.reasoningEffort, reasoning);
+  assert.equal(retry.mode, 'chat'); assert.equal(retry.reasoningEffort, reasoning);
   assert.deepEqual(retry.images, first.images); assert.deepEqual(retry.skill, first.skill);
-  if (mode === 'work') assert.equal(retry.skill.name, 'summarize-text');
+  if (scenario === 'skill') assert.equal(retry.skill.name, 'summarize-text');
   const running = jobFiles(app.root).find(job => job.id === first.id);
   assert.equal(running.status, 'running'); assert.equal(running.threadId, undefined);
   assert.deepEqual(original.sent, [], '恢复过程中不应向 QQ 报告任务失败');
@@ -397,16 +406,16 @@ for (const mode of ['chat', 'work']) test(mode + ' automatically recovers an uno
   const dir = path.join(app.root, 'jobs', first.id);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'result.json'))).id, first.id);
   assert.equal(fs.existsSync(path.join(dir, 'failure.json')), false);
-  const saved = JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items[0];
-  assert.equal(saved.contexts[mode].webThreadId, newThread);
-  assert.equal(saved.contexts[mode === 'chat' ? 'work' : 'chat'].webThreadId, mode === 'chat' ? workThread : THREAD);
-  assert.equal(saved.contexts[mode].reasoningEffort, reasoning);
+  const [other, saved] = JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items;
+  assert.equal(saved.contexts.chat.webThreadId, newThread);
+  assert.equal(other.contexts.chat.webThreadId, otherThread);
+  assert.equal(saved.contexts.chat.reasoningEffort, reasoning);
 });
 
 test('while one message is still running, the same conversation refuses a second one', async () => {
   const app = apply();
   const { port, token } = await bridgeOf(app.root);
-  const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: { 'x-bridge-token': token } });
+  const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: chatHeaders(token) });
   await beat();
   const s = session({ elements: [{ type: 'text', attrs: { content: '第一条' } }] });
   await dispatch(app, s, undefined);
@@ -449,7 +458,7 @@ test('unauthorized sessions never reach the forwarder or the downloader', async 
   assert.equal(await dispatch(app, withImage, undefined), undefined);
   assert.deepEqual(jobFiles(app.root), []);
   // A mention alone is not enough: group chat stays off unless `groupChat` is set.
-  const group = session({ isDirect: false, channelId: 'group-1', stripped: { appel: true, content: '你好' },
+  const group = session({ isDirect: false, channelId: 'group-1', stripped: { atSelf: true, appel: true, content: '你好' },
     elements: [{ type: 'text', attrs: { content: '你好' } }] });
   assert.equal(await dispatch(app, group, undefined), undefined);
   assert.deepEqual(jobFiles(app.root), []);
@@ -465,7 +474,7 @@ test('a group message is inert unless the bot is mentioned', async () => {
 
 test('a mentioned group message lands in the group conversation', async () => {
   const app = apply({ groupChat: true, notifyProgress: true });
-  const s = session({ isDirect: false, channelId: 'group-1', stripped: { appel: true, content: '帮我写首诗' },
+  const s = session({ isDirect: false, channelId: 'group-1', stripped: { atSelf: true, appel: true, content: '帮我写首诗' },
     elements: [{ type: 'at', attrs: { id: 'bot' } }, { type: 'text', attrs: { content: '帮我写首诗' } }] });
   await dispatch(app, s, undefined);
   const jobs = jobFiles(app.root);
@@ -480,7 +489,7 @@ test('a mentioned group message lands in the group conversation', async () => {
 test('the reply is delivered in order, with images in their original position', async () => {
   const app = apply();
   const { port, token } = await bridgeOf(app.root);
-  const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: { 'x-bridge-token': token } });
+  const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: chatHeaders(token) });
   // The bridge refuses to hand a task to a browser it has not heard from, so the
   // extension heartbeat has to exist before the job is enqueued.
   await beat();
@@ -517,7 +526,7 @@ test('the reply is delivered in order, with images in their original position', 
 
 test('QQ receives original GIF and PNG bytes and retries unfinished delivery from persisted media',async()=>{
  const app=apply({notifyProgress:false});
- const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'Content-Type':'application/json'};
+ const {port,token}=await bridgeOf(app.root),headers=chatHeaders(token);
  const beat=()=>fetch(`http://127.0.0.1:${port}/state`,{headers});await beat();
  const s=session({elements:[{type:'text',attrs:{content:'create animation'}}]});
  s.send=async content=>{if(content.includes('data:image/gif;'))throw Error('QQ temporarily unavailable');s.sent.push(content);return ['ok'];};
@@ -583,7 +592,7 @@ test('canonical task commands inspect and replay saved results without generatin
   const app = apply({ commandPermissions: true, notifyProgress: false });
   assert.equal(await slash(app, '/task'), '当前会话暂无任务');
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  const headers = chatHeaders(token);
   const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, {
     headers, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
   })).json();
@@ -613,7 +622,7 @@ test('help separates detailed categories and hides compatibility aliases', async
   const chats = await slash(app, '/help 会话');
   assert.equal(chats, await slash(app, '/help session'));
   for (const action of ['new', 'close']) assert.ok(chats.includes('/chat ' + action));
-  assert.match(chats, /\/mode/); assert.match(chats, /\/skill/);
+  assert.doesNotMatch(chats, /\/mode/); assert.match(chats, /\/skill/);
   const tasks = await slash(app, '/help task');
   assert.match(tasks, /\/task stop/); assert.match(tasks, /\/task retry/);
   const management = await slash(app, '/admin', { userId: 'manager' });
@@ -630,8 +639,8 @@ const groupSession = (id, text, fields = {}) => Object.assign(session({ isDirect
 test('group conversation sharing defaults to independent member conversations', async () => {
   for (const options of [{}, { groupChatShared: false }]) {
     const app = apply({ groupChat: true, ...options });
-    const alice = groupSession('a', '', { stripped: { appel: true } });
-    const bob = groupSession('b', '', { userId: 'bob', stripped: { appel: true } });
+    const alice = groupSession('a', '', { stripped: { atSelf: true, appel: true } });
+    const bob = groupSession('b', '', { userId: 'bob', stripped: { atSelf: true, appel: true } });
     await dispatch(app, alice, '/chat new 甲的话题');
     assert.doesNotMatch(await dispatch(app, bob, '/chat'), /甲的话题/);
     await dispatch(app, bob, '/chat new 乙的话题');
@@ -644,7 +653,7 @@ test('group conversation sharing defaults to independent member conversations', 
 
 test('group sharing does not enable group access or bypass private permissions', async () => {
   const app = apply({ allowedUsers: ['alice'], groupChatShared: true });
-  const group = groupSession('group', '', { userId: 'bob', stripped: { appel: true } });
+  const group = groupSession('group', '', { userId: 'bob', stripped: { atSelf: true, appel: true } });
   assert.equal(await dispatch(app, group, '/chat new'), undefined);
   assert.equal(await slash(app, '/chat new', { userId: 'bob' }), undefined);
   assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
@@ -652,13 +661,13 @@ test('group sharing does not enable group access or bypass private permissions',
 
 test('shared groups synchronize topic management and isolate other groups, bots and private chats', async () => {
   const app = apply({ groupChat: true, groupChatShared: true });
-  const alice = groupSession('a', '', { stripped: { appel: true }, event: { channel: { name: ' 测试群 ' } } });
-  const bob = groupSession('b', '', { userId: 'bob', stripped: { appel: true } });
+  const alice = groupSession('a', '', { stripped: { atSelf: true, appel: true }, event: { channel: { name: ' 测试群 ' } } });
+  const bob = groupSession('b', '', { userId: 'bob', stripped: { atSelf: true, appel: true } });
   assert.match(await dispatch(app, alice, '/chat new'), /已开启：测试群/);
   const first = JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items[0];
   assert.match(await dispatch(app, bob, '/chat'), /测试群/);
   for (const fields of [{ channelId: 'other-group' }, { selfId: 'other-bot' }, { isDirect: true }]) {
-    const outsider = groupSession('outside', '', { stripped: { appel: true }, ...fields });
+    const outsider = groupSession('outside', '', { stripped: { atSelf: true, appel: true }, ...fields });
     assert.doesNotMatch(await dispatch(app, outsider, '/chat'), /测试群/);
     assert.match(await dispatch(app, outsider, '/chat ' + first.id), /未找到你的会话/);
   }
@@ -671,8 +680,8 @@ test('shared groups synchronize topic management and isolate other groups, bots 
 });
 
 test('switching group sharing preserves separate personal and shared topics across restarts', async () => {
-  const alice = groupSession('a', '', { stripped: { appel: true } });
-  const bob = groupSession('b', '', { userId: 'bob', stripped: { appel: true } });
+  const alice = groupSession('a', '', { stripped: { atSelf: true, appel: true } });
+  const bob = groupSession('b', '', { userId: 'bob', stripped: { atSelf: true, appel: true } });
   let app = apply({ groupChat: true });
   await dispatch(app, alice, '/chat new 甲的个人话题');
   await dispatch(app, bob, '/chat new 乙的个人话题');
@@ -699,13 +708,13 @@ test('shared group web task controls work across members and restart', async () 
   const config = { groupChat: true, groupChatShared: true, notifyProgress: false };
   let app = apply(config);
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  const headers = chatHeaders(token);
   const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, {
     headers, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
   })).json();
   await call('/state');
-  const alice = groupSession('web-share-a', '甲提出的计划', { stripped: { appel: true } });
-  const bob = groupSession('web-share-b', '', { userId: 'bob', stripped: { appel: true } });
+  const alice = groupSession('web-share-a', '甲提出的计划', { stripped: { atSelf: true, appel: true } });
+  const bob = groupSession('web-share-b', '', { userId: 'bob', stripped: { atSelf: true, appel: true } });
   await dispatch(app, alice);
   let pending;
   for (let i = 0; i < 100 && !pending; i++) { pending = (await call('/state')).job; if (!pending) await wait(); }
@@ -714,7 +723,7 @@ test('shared group web task controls work across members and restart', async () 
   assert.match(await dispatch(app, bob, '/task ' + first.id), /回复已取回/);
   await dispatch(app, bob, '/task retry ' + first.id);
   assert.equal(bob.sent.at(-1), '共享回答');
-  const outsider = groupSession('outside', '', { channelId: 'other-group', stripped: { appel: true } });
+  const outsider = groupSession('outside', '', { channelId: 'other-group', stripped: { atSelf: true, appel: true } });
   assert.match(await dispatch(app, outsider, '/task ' + first.id), /未找到你的任务/);
   for (const dispose of app.disposes) dispose();
   fs.rmSync(path.join(app.root, 'web-bridge-port'));
@@ -727,13 +736,13 @@ test('shared group web task controls work across members and restart', async () 
 test('shared group members can stop the same running web task', async () => {
   const app = apply({ groupChat: true, groupChatShared: true, notifyProgress: false });
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  const headers = chatHeaders(token);
   const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, {
     headers, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
   })).json();
   await call('/state');
-  const alice = groupSession('slow', '慢请求', { stripped: { appel: true } });
-  const bob = groupSession('stop', '', { userId: 'bob', stripped: { appel: true } });
+  const alice = groupSession('slow', '慢请求', { stripped: { atSelf: true, appel: true } });
+  const bob = groupSession('stop', '', { userId: 'bob', stripped: { atSelf: true, appel: true } });
   await dispatch(app, alice);
   let running;
   for (let i = 0; i < 100 && !running; i++) { running = (await call('/state')).job; if (!running) await wait(); }
@@ -749,13 +758,13 @@ test('shared group web turns continue the same thread across members', async () 
   for (const provider of ['chatgpt', 'gemini', 'deepseek']) {
     const app = apply({ groupChat: true, groupChatShared: true, defaultWebProvider: provider, notifyProgress: false });
     const { port, token } = await bridgeOf(app.root);
-    const headers = { 'x-bridge-token': token, 'x-bridge-capabilities': 'provider-gemini-v1,provider-deepseek-v1,web-modes', 'Content-Type': 'application/json' };
+    const headers = { 'x-bridge-token': token, 'x-bridge-capabilities': CHAT_CAPS + ',provider-gemini-v1,provider-deepseek-v1', 'Content-Type': 'application/json' };
     const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, {
       headers, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
     })).json();
     await call('/state');
-    const alice = groupSession('web-a', '第一个问题', { stripped: { appel: true } });
-    const bob = groupSession('web-b', '第二个问题', { userId: 'bob', stripped: { appel: true } });
+    const alice = groupSession('web-a', '第一个问题', { stripped: { atSelf: true, appel: true } });
+    const bob = groupSession('web-b', '第二个问题', { userId: 'bob', stripped: { atSelf: true, appel: true } });
     const threadId = provider === 'gemini' ? '0123456789abcdef' : THREAD;
     for (const [index, member] of [alice, bob].entries()) {
       await dispatch(app, member);
@@ -766,7 +775,7 @@ test('shared group web turns continue the same thread across members', async () 
       assert.equal(request.threadId, index === 0 ? '' : threadId);
       if (index === 0) {
         assert.match(await dispatch(app, bob), /当前会话仍在处理/);
-        assert.match(await dispatch(app, bob, '/mode 工作'), /正在处理任务/);
+        assert.match(await dispatch(app, bob, '/skill off'), /正在处理任务/);
         assert.match(await dispatch(app, bob, '/chat close'), /仍在处理消息/);
       } else assert.equal(request.text, '第二个问题');
       await call('/result', { id: request.id, provider, threadId, segments: [{ type: 'text', text: '网页回答' + index }] });
@@ -781,8 +790,8 @@ test('shared group web turns continue the same thread across members', async () 
 
 test('shared group settings synchronize skill and reasoning choices', async () => {
   const app = apply({ groupChat: true, groupChatShared: true });
-  const alice = groupSession('a', '', { stripped: { appel: true } });
-  const bob = groupSession('b', '', { userId: 'bob', stripped: { appel: true } });
+  const alice = groupSession('a', '', { stripped: { atSelf: true, appel: true } });
+  const bob = groupSession('b', '', { userId: 'bob', stripped: { atSelf: true, appel: true } });
   await dispatch(app, alice, '/skill summarize-text');
   assert.match(await dispatch(app, bob, '/skill'), /当前技能：summarize-text/);
   await dispatch(app, alice, '/admin reasoning high');
@@ -799,7 +808,7 @@ test('command permissions default to user access and deny management commands be
   const help = await slash(app, '/help all');
   assert.match(help, /命令权限：普通用户/);
   assert.doesNotMatch(help, /\/provider|\/webmodel|\/model|\/backend|\/reasoning|create|edit|delete/);
-  for (const name of ['/bridge.help', '/chat', '/mode', '/skill', '/task'])
+  for (const name of ['/bridge.help', '/chat', '/skill', '/task'])
     assert.ok(help.includes(name), name);
   assert.doesNotMatch(help, /\/new|\/rename|\/close|\/status|\/stop|\/retry|\/logs|\/notify|\/groupfriend|\/preset/);
 });
@@ -811,12 +820,9 @@ test('command permissions allow everyday personal conversations, skills and task
   assert.match(await slash(app, '/chat ' + chat.id), /已切换/);
   assert.match(await slash(app, '/skill summarize-text'), /已选择技能/);
   assert.match(await slash(app, '/skill show'), /主要结论|主要.*结论/);
-  assert.match(await slash(app, '/mode 工作'), /已切换到工作/);
-  assert.match(await slash(app, '/mode 聊天'), /已切换到聊天/);
-  assert.match(await slash(app, '/mode'), /当前模式：聊天/);
-  assert.doesNotMatch(await slash(app, '/mode'), /\/model|\/provider/);
+  assert.match(await slash(app, '/skill'), /当前技能：summarize-text/);
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  const headers = chatHeaders(token);
   const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, {
     headers, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
   })).json();
@@ -846,7 +852,6 @@ test('command permissions give managers backend settings without granting access
   assert.match(await slash(app, '/admin webmodel 4 Hydrogen', admin), /Gemini 网页模型已设为/);
   assert.match(await slash(app, '/admin provider chatgpt', admin), /已切换到 ChatGPT/);
   assert.match(await slash(app, '/admin reasoning high', admin), /推理程度已设为：高/);
-  assert.match(await slash(app, '/mode 聊天', admin), /已切换到聊天/);
   const help = await slash(app, '/help all', admin);
   assert.match(help, /命令权限：开发 \/ 管理账号/);
   assert.match(help, /\/admin.*provider/); assert.match(help, /\/admin.*webmodel/);
@@ -855,18 +860,18 @@ test('command permissions give managers backend settings without granting access
 
 test('command permissions protect shared group changes while users can read and continue the conversation', async () => {
   const app = apply({ commandPermissions: true, adminUsers: ['manager'], groupChat: true, groupChatShared: true, notifyProgress: false });
-  const manager = groupSession('admin', '', { userId: 'manager', stripped: { appel: true } });
-  const bob = groupSession('user', '大家继续聊', { userId: 'bob', stripped: { appel: true } });
+  const manager = groupSession('admin', '', { userId: 'manager', stripped: { atSelf: true, appel: true } });
+  const bob = groupSession('user', '大家继续聊', { userId: 'bob', stripped: { atSelf: true, appel: true } });
   await dispatch(app, manager, '/chat new 群共享话题');
   const file = path.join(app.root, 'conversations.json'), before = fs.readFileSync(file, 'utf8');
   const chat = JSON.parse(before).items[0];
   for (const text of ['/chat new', '/chat ' + chat.id, '/chat close', '/task stop',
-    '/mode 工作', '/skill summarize-text', '/skill off', '/skill SHOW summarize-text'])
+    '/skill summarize-text', '/skill off', '/skill SHOW summarize-text'])
     assert.match(await dispatch(app, bob, text), /需要开发 \/ 管理权限/, text);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
   assert.deepEqual(jobFiles(app.root), []);
   assert.match(await dispatch(app, bob, '/chat'), /群共享话题/);
-  assert.match(await dispatch(app, bob, '/mode'), /模式由开发\/管理账号设置/);
+  assert.match(await dispatch(app, bob, '/skill'), /共享会话的技能由开发\/管理账号选择/);
   assert.match(await dispatch(app, bob, '/skill show summarize-text'), /技能：summarize-text/);
   const help = await dispatch(app, bob, '/help all');
   assert.doesNotMatch(help, /\/new|\/rename|\/close|\/stop|\/provider|\/webmodel|\/model|\/backend|\/reasoning|create|edit|delete/);
@@ -875,7 +880,7 @@ test('command permissions protect shared group changes while users can read and 
   assert.doesNotMatch(chatHelp, /\/chat (?:new|close|\[编号\])/);
   assert.doesNotMatch(await dispatch(app, bob, '/help 任务'), /\/task stop/);
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  const headers = chatHeaders(token);
   const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, {
     headers, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
   })).json();
@@ -888,7 +893,7 @@ test('command permissions protect shared group changes while users can read and 
   assert.equal(job.status, 'ready');
   assert.deepEqual(bob.sent, ['网页回答 大家继续聊']);
   assert.match(await dispatch(app, bob, '/task'), /回复已取回/);
-  const nativeAdmin = groupSession('native-admin', '', { stripped: { appel: true }, event: { member: { roles: [{ id: 'admin' }] } } });
+  const nativeAdmin = groupSession('native-admin', '', { stripped: { atSelf: true, appel: true }, event: { member: { roles: [{ id: 'admin' }] } } });
   assert.match(await dispatch(app, nativeAdmin, '/admin provider gemini'), /需要开发 \/ 管理权限/);
   assert.match(await dispatch(app, manager, '/chat new 管理员新话题'), /已开启：管理员新话题/);
 });
@@ -916,7 +921,7 @@ test('command permission roles do not widen the private allowlist or group menti
   assert.equal(await slash(app, '/chat new', { userId: 'manager', isDirect: false, stripped: { appel: false } }), undefined);
   assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
   const closed = apply({ commandPermissions: true, adminUsers: ['manager'] });
-  assert.equal(await slash(closed, '/admin provider gemini', { userId: 'manager', isDirect: false, stripped: { appel: true } }), undefined);
+  assert.equal(await slash(closed, '/admin provider gemini', { userId: 'manager', isDirect: false, stripped: { atSelf: true, appel: true } }), undefined);
 });
 
 test('disabling command permissions restores open commands', async () => {
@@ -929,20 +934,21 @@ test('disabling command permissions restores open commands', async () => {
 test('daily help lists only common commands and stays local and authorized', async () => {
   const app = apply({ allowedUsers: ['alice'], groupChat: true });
   const help = await slash(app, '/help');
-  assert.deepEqual(help.match(/^\/[a-z.]+/gm), ['/bridge.help', '/chat', '/mode', '/task']);
+  assert.deepEqual(help.match(/^\/[a-z.]+/gm), ['/bridge.help', '/chat', '/task', '/skill']);
   assert.ok(help.length < 600, 'daily help should fit in one short message');
   const registered = app.stages.filter(s => s.kind === 'command').map(s => s.name);
-  assert.deepEqual(registered, ['bridge.help', 'chat', 'mode', 'task', 'skill', 'admin', 'chat.new', 'task.stop']);
+  assert.deepEqual(registered, ['bridge', 'bridge.help', 'bridge.chat', 'bridge.task',
+    'bridge.skill', 'bridge.admin', 'bridge.chat.new', 'bridge.task.stop']);
   assert.equal(await dispatch(app, session(), '/help'), help);
   assert.equal(await slash(app, '/help', { userId: 'bob' }), undefined);
   assert.equal(await slash(app, '/help', { isDirect: false }), undefined);
-  assert.equal(await slash(app, '/help', { isDirect: false, stripped: { appel: true, content: '/help' } }), help);
+  assert.equal(await slash(app, '/help', { isDirect: false, stripped: { atSelf: true, appel: true, content: '/help' } }), help);
   assert.deepEqual(jobFiles(app.root), []);
 });
 
 test('retired template commands do not appear in help or create sessions and tasks', async () => {
   const app = apply({ groupChat: true }, true);
-  for (const options of [{}, { isDirect: false, channelId: 'group', stripped: { appel: true } }]) {
+  for (const options of [{}, { isDirect: false, channelId: 'group', stripped: { atSelf: true, appel: true } }]) {
     const help = await slash(app, '/help all', options);
     assert.doesNotMatch(help, /\/(?:prompt|draw)\b/);
     assert.match(await slash(app, '/prompt 角色海报', options), /没有这个命令：\/prompt/);
@@ -957,7 +963,7 @@ test('/help falls back to plain text without qq-button-menu and delegates to opt
   const app = apply({ allowedUsers: ['alice'], commandPermissions: true, adminUsers: ['manager'] });
   const direct = session({ messageId: 'private-help' });
   const plainHelp = await dispatch(app, direct, '/help');
-  assert.match(plainHelp, /当前模式：聊天/);
+  assert.match(plainHelp, /^当前后台：ChatGPT/);
   assert.match(plainHelp, /命令权限：普通用户/);
   const allHelp = await dispatch(app, direct, '/help all');
   assert.match(allHelp, /命令权限：普通用户/);
@@ -973,6 +979,37 @@ test('/help falls back to plain text without qq-button-menu and delegates to opt
   // Explicit topic still returns plain text help directly.
   assert.match(await dispatch(app, direct, '/help 会话'), /会话命令：/);
 });
+
+for (const [id, label] of [['gemini', 'Gemini'], ['deepseek', 'DeepSeek']]) {
+  test(label + ' appears in help, menu and status before the first topic and follows provider changes', async t => {
+    const app = harness(), root = temp(), direct = session();
+    t.after(() => {
+      for (const dispose of app.disposes) dispose();
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+    let menu;
+    app.ctx.qqButtonMenu = { registerProvider(provider) { menu = provider; } };
+    plugin.apply(app.ctx, { allowedUsers: ['*'], commandPermissions: false, defaultWebProvider: id, dataDir: root, webBridgePort: 0 });
+    const { help } = app.ctx.chatgptBridge;
+    const check = async expected => {
+      const header = new RegExp('^当前后台：' + expected);
+      for (const command of ['/bridge.help', '/admin', '/admin provider', '/task']) {
+        assert.match(await dispatch(app, direct, command), header, command);
+      }
+      assert.match(await dispatch(app, direct, '/admin reasoning'), new RegExp('（' + expected + '）'));
+      assert.match(help.describe(direct, 'all'), header);
+      assert.deepEqual(help.status(direct), { mode: '聊天', role: '开放模式' });
+      assert.equal(menu.status(direct).subtitle, expected + ' · 开放模式');
+      assert.match(menu.handleSection(direct, 'chat'), header);
+    };
+    await check(label);
+    assert.equal(fs.existsSync(path.join(root, 'conversations.json')), false);
+    await dispatch(app, direct, '/admin provider chatgpt');
+    await check('ChatGPT');
+    assert.match(await dispatch(app, direct, '/admin reasoning high'), /ChatGPT 推理程度已设为：高/);
+    assert.deepEqual(jobFiles(root), []);
+  });
+}
 
 test('chatgptBridge.sendCommandImage uploads bytes cleanly and rejects upload failures', async () => {
   const app = apply({ groupChat: true, allowedUsers: ['alice'] });
@@ -1004,15 +1041,15 @@ test('chatgptBridge.sendCommandImage uploads bytes cleanly and rejects upload fa
 test('chatgptBridge.submitImage draws, deduplicates by key, delivers captioned images, and supports /task retry', async () => {
   const app = apply({ groupChat: true, groupChatShared: true, commandPermissions: true });
   const { port, token } = await bridgeOf(app.root);
-  const web = (route, init) => fetch(`http://127.0.0.1:${port}${route}`, { ...init, headers: { 'x-bridge-token': token, ...init?.headers } });
+  const web = (route, init) => fetch(`http://127.0.0.1:${port}${route}`, { ...init, headers: { ...chatHeaders(token), ...init?.headers } });
   await web('/state');
   const replies = [];
   const bot = { internal: {
     sendFileGuild: async () => ({ file_info: 'card-image' }),
     sendMessage: async (channelId, data) => { replies.push({ channelId, ...data }); return { id: 'sent' }; },
   } };
-  const msg1 = Object.assign(session({ isDirect: false, channelId: 'target', userId: 'alice', messageId: 'cmd-1', stripped: { appel: true } }), { bot });
-  const msg2 = Object.assign(session({ isDirect: false, channelId: 'target', userId: 'bob', messageId: 'cmd-2', stripped: { appel: true } }), { bot });
+  const msg1 = Object.assign(session({ isDirect: false, channelId: 'target', userId: 'alice', messageId: 'cmd-1', stripped: { atSelf: true, appel: true } }), { bot });
+  const msg2 = Object.assign(session({ isDirect: false, channelId: 'target', userId: 'bob', messageId: 'cmd-2', stripped: { atSelf: true, appel: true } }), { bot });
   const id1 = app.ctx.chatgptBridge.submitImage(msg1, {
     key: 'card:1',
     prompt: '生成一张角色写实摄影，扮演《ONE PIECE 航海王》中的「妮可·罗宾」。',
@@ -1081,17 +1118,14 @@ test('chatgptBridge exposes web and help sub-services for decoupled plugins', as
   assert.match(bridge.help.describe(s, 'all'), /命令权限：普通用户/);
 });
 
-test('mode help stays concise, advanced commands remain available, and invalid switches do not generate', async () => {
+test('the retired mode switch no longer appears in help or creates a conversation', async () => {
   const app = apply({ allowedUsers: ['alice'], groupChat: true });
-  assert.match(await slash(app, '/mode'), /当前模式：聊天/);
+  for (const text of ['/mode', '/mode 工作', '/mode Chat', '/bridge.mode 工作']) {
+    assert.match(await slash(app, text), /没有这个命令/);
+  }
   assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
-  assert.match(await slash(app, '/mode 工作'), /已切换到工作/);
-  assert.deepEqual((await slash(app, '/help')).match(/^\/[a-z.]+/gm), ['/bridge.help', '/chat', '/mode', '/task', '/skill']);
   assert.match(await slash(app, '/help all'), /\/admin.*reasoning/);
-  assert.doesNotMatch(await slash(app, '/help all'), /\/backend|\/preset/);
-  assert.match(await slash(app, '/mode Chat'), /已切换到聊天/);
-  for (const bad of ['/mode 本地', '/mode local', '/mode unknown', '/mode 聊天 extra'])
-    assert.match(await slash(app, bad), /用法/);
+  assert.doesNotMatch(await slash(app, '/help all'), /\/mode\b|工作模式|\/backend|\/preset/);
   for (const command of ['/mode 工作', '/admin provider gemini']) {
     assert.equal(await slash(app, command, { userId: 'mallory' }), undefined);
     assert.equal(await slash(app, command, { isDirect: false, stripped: { appel: false, content: command } }), undefined);
@@ -1124,7 +1158,7 @@ test('all short commands remain gated by private authorization and group mention
   const app = apply({ allowedUsers: ['alice'], groupChat: true });
   for (const text of ['/help', '/bridge.help', '/chat new', '/chat', '/chat close',
     '/task', '/task stop', '/task retry', '/admin', '/admin provider gemini', '/admin webmodel 4 Hydrogen', '/admin reasoning high',
-    '/mode 工作', '/skill', '/skill show summarize-text', '/skill summarize-text', '/skill off']) {
+    '/skill', '/skill show summarize-text', '/skill summarize-text', '/skill off']) {
     assert.equal(await slash(app, text, { userId: 'mallory' }), undefined);
     assert.equal(await slash(app, text, { isDirect: false, channelId: 'group', stripped: { appel: false, content: text } }), undefined);
   }
@@ -1133,15 +1167,15 @@ test('all short commands remain gated by private authorization and group mention
 });
 test('/admin reasoning stays local, validates input and follows the selected conversation', async () => {
   const app = apply({ groupChat: true });
-  assert.match(await slash(app, '/admin reasoning'), /跟随网页/);
+  assert.match(await slash(app, '/admin reasoning'), /当前会话推理程度：即时/);
   assert.match(await slash(app, '/admin reasoning wat'), /用法/);
   assert.match(await slash(app, '/admin reasoning high extra'), /用法/);
   assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
   assert.match(await slash(app, '/ADMIN REASONING 高'), /已设为：高/);
   const first = JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items[0];
   assert.equal(first.contexts.chat.reasoningEffort, 'high');
-  assert.match(await slash(app, '/admin reasoning', { userId: 'bob' }), /跟随网页/);
-  assert.match(await slash(app, '/admin reasoning', { isDirect: false, channelId: 'group', stripped: { appel: true } }), /跟随网页/);
+  assert.match(await slash(app, '/admin reasoning', { userId: 'bob' }), /当前会话推理程度：即时/);
+  assert.match(await slash(app, '/admin reasoning', { isDirect: false, channelId: 'group', stripped: { atSelf: true, appel: true } }), /当前会话推理程度：即时/);
   await slash(app, '/chat new second');
   assert.match(await slash(app, '/admin reasoning'), /当前会话推理程度：高/);
   await slash(app, `/chat ${first.id}`);
@@ -1150,10 +1184,63 @@ test('/admin reasoning stays local, validates input and follows the selected con
   assert.deepEqual(jobFiles(app.root), []);
 });
 
+test('ChatGPT follows the page only after explicit opt-out, including after reload and /chat new', async () => {
+  const app = apply();
+  assert.match(await slash(app, '/admin webmodel'), /默认.*即时/);
+  assert.match(await slash(app, '/admin webmodel GPT-6.3 Astra'), /请先用 \/admin reasoning/);
+  assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
+  await slash(app, '/admin reasoning default');
+  await slash(app, '/chat new 延续设置');
+  for (const dispose of app.disposes) dispose();
+  const restored = apply({ dataDir: app.root });
+  assert.match(await slash(restored, '/admin reasoning'), /当前会话推理程度：跟随网页/);
+  const { port, token } = await bridgeOf(restored.root);
+  const headers = chatHeaders(token);
+  const poll = async () => (await (await fetch(`http://127.0.0.1:${port}/state`, { headers })).json()).job;
+  await poll();
+  await dispatch(restored, session({ elements: [{ type: 'text', attrs: { content: '使用当前选项' } }] }));
+  await wait();
+  const pending = await poll();
+  assert.ok(pending);
+  assert.equal(pending.reasoningEffort, undefined);
+  assert.equal(pending.webModel, undefined);
+  await fetch(`http://127.0.0.1:${port}/result`, { method: 'POST', headers,
+    body: JSON.stringify({ provider: 'chatgpt', id: pending.id, threadId: THREAD, segments: [{ type: 'text', text: 'ok' }] }) });
+  await settle(restored.root);
+});
+
+test('ChatGPT model and effort reach the extension together and Instant clears the pin for future chats', async () => {
+  const app = apply();
+  const { port, token } = await bridgeOf(app.root);
+  const headers = chatHeaders(token);
+  const poll = async () => (await (await fetch(`http://127.0.0.1:${port}/state`, { headers })).json()).job;
+  await poll();
+  assert.match(await slash(app, '/admin reasoning 最高'), /已设为：最高/);
+  assert.match(await slash(app, '/admin webmodel GPT-6.3 Astra'), /已设为：GPT-6.3 Astra/);
+  await slash(app, '/admin provider gemini');
+  assert.doesNotMatch(await slash(app, '/admin webmodel'), /Astra/);
+  await slash(app, '/admin provider chatgpt');
+  await slash(app, '/chat new 继承');
+  assert.match(await slash(app, '/admin webmodel'), /GPT-6.3 Astra/);
+  await dispatch(app, session({ elements: [{ type: 'text', attrs: { content: 'hello' } }] }));
+  await wait();
+  const pending = await poll();
+  assert.equal(pending.webModel, 'GPT-6.3 Astra');
+  assert.equal(pending.reasoningEffort, 'max');
+  assert.match(await slash(app, '/admin reasoning 即时'), /默认.*即时/);
+  assert.doesNotMatch(await slash(app, '/admin webmodel'), /Astra/);
+  assert.deepEqual(await poll(), pending);
+  await fetch(`http://127.0.0.1:${port}/result`, { method: 'POST', headers,
+    body: JSON.stringify({ provider: 'chatgpt', id: pending.id, threadId: THREAD, segments: [{ type: 'text', text: 'ok' }] }) });
+  await settle(app.root);
+  await slash(app, '/admin reasoning default');
+  assert.match(await slash(app, '/admin webmodel'), /当前 ChatGPT 网页模型：跟随网页/);
+});
+
 test('/admin reasoning changes only future jobs and the snapshot reaches the browser bridge', async () => {
   const app = apply({ notifyProgress: false });
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'x-bridge-capabilities': 'reasoning', 'Content-Type': 'application/json' };
+  const headers = chatHeaders(token);
   const state = async () => (await (await fetch(`http://127.0.0.1:${port}/state`, { headers })).json()).job;
   await state();
   await slash(app, '/admin reasoning medium');
@@ -1177,22 +1264,24 @@ test('/admin reasoning changes only future jobs and the snapshot reaches the bro
   await settle(app.root);
 });
 
-test('native Work reasoning tiers persist across mode switches without leaking into Chat', async () => {
-  const app = apply({ notifyProgress: false });
-  await slash(app, '/mode 工作');
-  assert.match(await slash(app, '/admin reasoning 4'), /已设为：第 4 档/);
-  assert.match(await slash(app, '/admin reasoning'), /当前会话推理程度：第 4 档/);
-  assert.match(await slash(app, '/chat'), /推理：第 4 档/);
-  const saved = JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items[0];
-  assert.equal(saved.contexts.work.reasoningEffort, 'tier-4');
-  await slash(app, '/mode 聊天');
+test('a migrated numeric tier blocks generation until a named effort is set', async () => {
+  const root = temp(), id = '12345678';
+  fs.writeFileSync(path.join(root, 'conversations.json'), JSON.stringify({ version: 2,
+    items: [{ owner: 'alice', chat: 'qq:alice', id, name: '旧会话', mode: 'work',
+      contexts: { chat: { webThreadId: THREAD }, work: { skill: 'summarize-text', reasoningEffort: 'tier-4' } } }],
+    current: { '["alice","qq:alice"]': id } }));
+  const app = apply({ dataDir: root, notifyProgress: false });
+  assert.match(await slash(app, '/admin reasoning'), /旧.*4.*重新选择/);
+  assert.match(await slash(app, '/chat'), /旧聊天/);
+  assert.match(await slash(app, '继续'), /旧数字档位.*重新选择/);
   assert.match(await slash(app, '/admin reasoning 4'), /用法/);
-  assert.match(await slash(app, '/admin reasoning'), /跟随网页/);
-  await slash(app, '/mode 工作');
-  assert.match(await slash(app, '/admin reasoning'), /第 4 档/);
-  assert.match(await slash(app, '/admin reasoning instant'), /已设为：网页最低档/);
-  assert.match(await slash(app, '/admin reasoning pro'), /已设为：网页最高档/);
-  assert.deepEqual(jobFiles(app.root), []);
+  assert.match(await slash(app, '/admin reasoning high'), /已设为：高/);
+  const data = JSON.parse(fs.readFileSync(path.join(root, 'conversations.json')));
+  assert.equal(data.version, 3);
+  assert.equal(data.items[0].contexts.chat.skill, 'summarize-text');
+  assert.equal(data.items[0].contexts.chat.reasoningEffort, 'high');
+  assert.equal(data.items[1].contexts.chat.webThreadId, THREAD);
+  assert.deepEqual(jobFiles(root), []);
 });
 
 test('bare words and image captions are forwarded; unknown slash commands return local help', async () => {
@@ -1204,14 +1293,17 @@ test('bare words and image captions are forwarded; unknown slash commands return
   const s = session({ messageId: 'caption', elements: [
     { type: 'text', attrs: { content: '/task stop' } }, { type: 'img', attrs: { src: png() } },
   ] });
-  await dispatch(app, s, '/task stop');
+  assert.match(await dispatch(app, s, '/task stop'), /未提交网页/);
+  assert.equal(jobFiles(app.root).length, 4);
+  s.elements[0].attrs.content = '解释这张图片';
+  await dispatch(app, s);
   await settle(app.root);
   const jobs = jobFiles(app.root);
   assert.equal(jobs.length, 5);
   assert.match(await slash(app, '/stopping'), /没有这个命令.*\/bridge\.help/);
   assert.equal(jobFiles(app.root).length, 5);
   assert.deepEqual(jobs.find(j => j.messageId === 'caption').input.map(s => s.type), ['text', 'image']);
-  assert.equal(jobs.find(j => j.messageId === 'caption').input[0].text, '/task stop');
+  assert.equal(jobs.find(j => j.messageId === 'caption').input[0].text, '解释这张图片');
 });
 
 test('receipts and progress are silent by default and obey notifyProgress', async () => {
@@ -1221,7 +1313,7 @@ test('receipts and progress are silent by default and obey notifyProgress', asyn
   fs.writeFileSync(legacyFile, legacyPreferences);
   const app = apply({ dataDir });
   const { port, token } = await bridgeOf(app.root);
-  const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: { 'x-bridge-token': token } });
+  const beat = () => fetch(`http://127.0.0.1:${port}/state`, { headers: chatHeaders(token) });
   await beat();
   const s = session({ elements: [{ type: 'text', attrs: { content: '你好' } }] });
   await dispatch(app, s);
@@ -1232,15 +1324,7 @@ test('receipts and progress are silent by default and obey notifyProgress', asyn
     if (!job) await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.ok(job);
-  const [{ startedAt }] = jobFiles(app.root);
-  const now = Date.now;
-  let elapsed = 60000;
-  Date.now = () => startedAt + elapsed;
-  try {
-    const tick = app.timers.find(t => t.ms === 10000).fn;
-    await tick();
-    assert.deepEqual(s.sent, []);
-  } finally { Date.now = now; }
+  assert.equal(app.timers.some(t => t.ms === 10000), false);
   const response = await fetch(`http://127.0.0.1:${port}/result`, {
     method: 'POST', headers: { 'x-bridge-token': token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ id: job.id, provider: 'chatgpt', threadId: THREAD, segments: [{ type: 'text', text: '最终结果' }] }),
@@ -1253,7 +1337,7 @@ test('receipts and progress are silent by default and obey notifyProgress', asyn
 
   const loud = apply({ notifyProgress: true });
   const loudBridge = await bridgeOf(loud.root);
-  const loudBeat = () => fetch(`http://127.0.0.1:${loudBridge.port}/state`, { headers: { 'x-bridge-token': loudBridge.token } });
+  const loudBeat = () => fetch(`http://127.0.0.1:${loudBridge.port}/state`, { headers: chatHeaders(loudBridge.token) });
   await loudBeat();
   const s2 = session({ elements: [{ type: 'text', attrs: { content: '你好' } }] });
   await dispatch(loud, s2);
@@ -1265,7 +1349,8 @@ test('receipts and progress are silent by default and obey notifyProgress', asyn
   assert.ok(job2);
   assert.deepEqual(s2.sent, [`已接收 ${job2.id}。`]);
   const [{ startedAt: started2 }] = jobFiles(loud.root);
-  elapsed = 59999;
+  const now = Date.now;
+  let elapsed = 59999;
   Date.now = () => started2 + elapsed;
   try {
     const tick2 = loud.timers.find(t => t.ms === 10000).fn;
@@ -1292,6 +1377,58 @@ test('the default notification setting still reports terminal failures', async (
   await settle(app.root);
   assert.equal(s.sent.length, 1);
   assert.match(s.sent[0], /失败/);
+});
+
+test('different QQ topics generate on three providers while ChatGPT topics stay ordered', async () => {
+  const app = apply();
+  const { port, token } = await bridgeOf(app.root);
+  const base = `http://127.0.0.1:${port}`;
+  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json',
+    'x-bridge-capabilities': CHAT_CAPS + ',parallel-providers-v1,provider-gemini-v1,provider-deepseek-v1' };
+  const state = async () => (await (await fetch(base + '/state', { headers })).json()).jobs;
+  const post = (route, body) => fetch(base + route, { method: 'POST', headers, body: JSON.stringify(body) });
+  const waitForJobs = async expected => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const jobs = await state();
+      if (jobs.length === expected.length && expected.every(text => jobs.some(job => job.text === text))) return jobs;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.fail('unexpected jobs in the browser bridge');
+  };
+  const ask = async (provider, text) => {
+    const origin = session({ messageId: text, elements: [{ type: 'text', attrs: { content: text } }] });
+    assert.match(await slash(app, '/chat new ' + text), /已开启/);
+    assert.match(await slash(app, '/admin provider ' + provider), /已切换|已设为/);
+    assert.equal(await dispatch(app, origin), undefined);
+    return origin;
+  };
+  await state();
+  const origins = {
+    chatgpt: await ask('chatgpt', 'first-chatgpt'),
+    gemini: await ask('gemini', 'first-gemini'),
+    deepseek: await ask('deepseek', 'first-deepseek'),
+    next: await ask('chatgpt', 'next-chatgpt'),
+  };
+  const running = Object.fromEntries((await waitForJobs(['first-chatgpt', 'first-gemini', 'first-deepseek']))
+    .map(job => [job.provider, job]));
+  assert.equal(jobFiles(app.root).find(job => job.messageId === 'next-chatgpt').status, 'queued');
+  assert.match(await slash(app, '/task stop ' + running.deepseek.id), /已请求停止/);
+  const stopping = await waitForJobs(['first-chatgpt', 'first-gemini', 'first-deepseek']);
+  assert.deepEqual(stopping.filter(job => job.cancelled).map(job => job.provider), ['deepseek']);
+  assert.equal((await post('/failure', { id: running.deepseek.id, provider: 'deepseek', message: '任务已取消' })).status, 200);
+  const answer = (job, threadId) => post('/result', {
+    id: job.id, provider: job.provider, threadId, segments: [{ type: 'text', text: job.text + '-reply' }],
+  });
+  assert.equal((await answer(running.gemini, '0123456789abcdef')).status, 200);
+  assert.equal((await answer(running.chatgpt, THREAD)).status, 200);
+  const [next] = await waitForJobs(['next-chatgpt']);
+  assert.equal((await answer(next, '22222222-2222-4444-8444-222222222222')).status, 200);
+  await settle(app.root);
+  assert.deepEqual(origins.chatgpt.sent, ['first-chatgpt-reply']);
+  assert.deepEqual(origins.gemini.sent, ['first-gemini-reply']);
+  assert.deepEqual(origins.deepseek.sent, []);
+  assert.deepEqual(origins.next.sent, ['next-chatgpt-reply']);
+  assert.equal(jobFiles(app.root).find(job => job.id === running.deepseek.id).status, 'cancelled');
 });
 
 test('invalid new name leaves the current conversation unchanged', async () => {
@@ -1331,7 +1468,7 @@ test('failed QQ feedback is persisted instead of silently skipped', async () => 
 test('queue waiting consumes the QQ reply budget before browser timeout', async () => {
   const app = apply({ notifyProgress: false });
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  const headers = chatHeaders(token);
   const beat = async () => (await fetch(`http://127.0.0.1:${port}/state`, { headers })).json();
   await beat();
   const s = session({ elements: [{ type: 'text', attrs: { content: '你好' } }] });
@@ -1358,7 +1495,7 @@ test('quote text and images enter the normal validated pipeline', async () => {
 
 test('quoting a QQ group image file validates and queues its original bytes', async () => {
   const app = apply({ groupChat: true });
-  const s = session({ isDirect: false, channelId: 'group', stripped: { appel: true },
+  const s = session({ isDirect: false, channelId: 'group', stripped: { atSelf: true, appel: true },
     elements: [{ type: 'text', attrs: { content: '看一下这张图' } }] });
   const fileQuote = bytes => ({ elements: [{ type: 'file', attrs: {
     filename: '参考图.PNG', src: 'data:application/octet-stream;base64,' + bytes.toString('base64'),
@@ -1404,7 +1541,7 @@ test('quoted content shares input limits and never becomes a management command'
 test('partial QQ delivery resumes at the first unconfirmed segment across repeated commands', async()=>{
  const app=apply({notifyProgress:false,maxTextChars:20});
  const {port,token}=await bridgeOf(app.root);
- const headers={'x-bridge-token':token,'Content-Type':'application/json'};
+ const headers=chatHeaders(token);
  await fetch(`http://127.0.0.1:${port}/state`,{headers});
  const s=session({elements:[{type:'text',attrs:{content:'hello'}}]});
  let sends=0;
@@ -1426,7 +1563,7 @@ test('partial QQ delivery resumes at the first unconfirmed segment across repeat
 
 test('disposing the plugin stops after the in-flight QQ segment and retains the replay cursor',async()=>{
  const app=apply({notifyProgress:false,maxTextChars:20});
- const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'Content-Type':'application/json'};
+ const {port,token}=await bridgeOf(app.root),headers=chatHeaders(token);
  await fetch(`http://127.0.0.1:${port}/state`,{headers});
  const s=session({elements:[{type:'text',attrs:{content:'hello'}}]});
  s.send=async content=>{s.sent.push(content);if(s.sent.length===1)for(const dispose of app.disposes)dispose();return ['ok'];};
@@ -1441,7 +1578,7 @@ test('disposing the plugin stops after the in-flight QQ segment and retains the 
 test('a stuck QQ acknowledgement times out and the job still reaches the browser', async()=>{
  const app=apply({notifyProgress:true,sendTimeoutMs:15});
  const {port,token}=await bridgeOf(app.root);
- const headers={'x-bridge-token':token,'Content-Type':'application/json'};
+ const headers=chatHeaders(token);
  await fetch(`http://127.0.0.1:${port}/state`,{headers});
  const s=session({elements:[{type:'text',attrs:{content:'hello'}}]});
  s.send=()=>new Promise(()=>{});
@@ -1458,7 +1595,7 @@ test('a stuck QQ acknowledgement times out and the job still reaches the browser
 
 test('GIF upload confirmation can outlast the text budget without a false failed delivery',async()=>{
  const app=apply({notifyProgress:false,sendTimeoutMs:15,mediaSendTimeoutMs:100});
- const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'Content-Type':'application/json'};
+ const {port,token}=await bridgeOf(app.root),headers=chatHeaders(token);
  await fetch(`http://127.0.0.1:${port}/state`,{headers});
  const s=session({elements:[{type:'text',attrs:{content:'send GIF'}}]});
  s.send=async content=>{
@@ -1519,12 +1656,12 @@ test('session list, selection and closure stay local and enforce ownership', asy
 
 test('status and cancellation commands operate on the owned running job and await browser acknowledgement', async()=>{
  const app=apply({notifyProgress:false});const {port,token}=await bridgeOf(app.root);
- const headers={'x-bridge-token':token,'Content-Type':'application/json'};
+ const headers=chatHeaders(token);
  const state=async()=> (await fetch(`http://127.0.0.1:${port}/state`,{headers})).json();
  await state();const s=session({elements:[{type:'text',attrs:{content:'running'}}]});
  await dispatch(app,s);await wait();
  const {job}=await state();
- assert.match(await dispatch(app,s,'/task'),/网页处理中/);
+ assert.match(await dispatch(app,s,'/task'),/ChatGPT 网页处理中，/);
  assert.match(await dispatch(app,s,'/chat close'),/仍在处理消息/);
  assert.equal(await dispatch(app,session({userId:'bob'}),`/task stop ${job.id}`),'未找到你的任务');
  assert.match(await dispatch(app,s,'/task stop'),/已请求停止/);
@@ -1534,48 +1671,58 @@ test('status and cancellation commands operate on the owned running job and awai
  assert.match(await dispatch(app,s,'/task stop'),/已结束/);
 });
 
-test('chat and work modes route through shared delivery, resume separate histories after restart and never send skills in Chat', async () => {
+test('enabling and disabling a skill preserves the current ChatGPT thread and model across restart', async () => {
   let app = apply({ notifyProgress: false });
-  const workThread = '99999999-2222-3333-4444-555555555555';
-  const webTurn = async (text, mode, threadId, expectedThread, skill) => {
+  const webTurn = async (text, expectedThread, skill) => {
     const { port, token } = await bridgeOf(app.root);
     const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}` + route, {
-      method: body ? 'POST' : 'GET', headers: { 'x-bridge-token': token, 'x-bridge-capabilities': 'web-modes,native-skills,reasoning', 'Content-Type': 'application/json' },
-      body: body ? JSON.stringify(body) : undefined,
+      method: body ? 'POST' : 'GET', headers: chatHeaders(token), body: body ? JSON.stringify(body) : undefined,
     })).json();
     await call('/state');
     const s = session({ messageId: text, elements: [{ type: 'text', attrs: { content: text } }] });
     assert.equal(await dispatch(app, s), undefined);
     let job;
     for (let i = 0; i < 100 && !job; i++) { job = (await call('/state')).job; if (!job) await wait(); }
-    assert.ok(job); assert.equal(job.mode, mode); assert.equal(job.threadId, expectedThread || '');
+    assert.ok(job); assert.equal(job.mode, 'chat'); assert.equal(job.threadId, expectedThread);
     assert.equal(job.text, text); assert.equal(job.skill?.name, skill);
-    assert.match(await slash(app, '/mode ' + (mode === 'chat' ? '工作' : '聊天')), /正在处理任务/);
+    assert.equal(job.reasoningEffort, 'high'); assert.equal(job.webModel, 'GPT-6.3 Astra');
     assert.match(await slash(app, '/skill summarize-text'), /正在处理任务/);
-    await call('/result', { id: job.id, provider: 'chatgpt', threadId, segments: [{ type: 'text', text: mode + ' reply' }] });
-    await settle(app.root); assert.deepEqual(s.sent, [mode + ' reply']); return job;
+    await call('/result', { id: job.id, provider: 'chatgpt', threadId: THREAD, segments: [{ type: 'text', text: 'ok' }] });
+    await settle(app.root); assert.deepEqual(s.sent, ['ok']);
   };
-  const first = await webTurn('Chat first', 'chat', THREAD, undefined);
-  await slash(app, '/mode 工作'); await webTurn('Work first', 'work', workThread, undefined);
+  await slash(app, '/admin reasoning high');
+  await slash(app, '/admin webmodel GPT-6.3 Astra');
+  await webTurn('first', '');
   await slash(app, '/skill summarize-text');
-  await slash(app, '/mode 聊天');
-  // Chat must not load a remembered Work skill or inject it as plain text.
-  const skillFile = path.join(app.root, 'skills', 'summarize-text', 'SKILL.md');
-  const content = fs.readFileSync(skillFile); fs.unlinkSync(skillFile);
-  await webTurn('Chat second', 'chat', THREAD, THREAD); fs.writeFileSync(skillFile, content);
+  await webTurn('second', THREAD, 'summarize-text');
   const root = app.root; for (const dispose of app.disposes) dispose();
-  // Port 0 chooses a new endpoint on restart; wait for its fresh port record.
   fs.rmSync(path.join(root, 'web-bridge-port'));
   app = apply({ dataDir: root, notifyProgress: false });
-  await slash(app, '/mode 工作'); await webTurn('Work second', 'work', workThread, workThread, 'summarize-text');
-  const sessionId = jobFiles(root).find(job => job.id === first.id).sessionId;
-  assert.ok(sessionId); assert.ok(jobFiles(root).every(job => job.sessionId === sessionId));
-  const saved = JSON.parse(fs.readFileSync(path.join(root, 'conversations.json'))).items[0];
-  assert.equal(saved.contexts.chat.webThreadId, THREAD); assert.equal(saved.contexts.work.webThreadId, workThread);
-  assert.equal(saved.contexts.chat.skill, undefined); assert.equal(saved.contexts.work.skill, 'summarize-text');
+  await webTurn('third', THREAD, 'summarize-text');
+  await slash(app, '/skill off');
+  await webTurn('fourth', THREAD);
+  const { items } = JSON.parse(fs.readFileSync(path.join(root, 'conversations.json')));
+  assert.equal(items.length, 1);
+  assert.ok(jobFiles(root).every(job => job.sessionId === items[0].id));
+  assert.equal(items[0].contexts.chat.webThreadId, THREAD);
+  assert.equal(items[0].contexts.chat.skill, undefined);
 });
 
-test('mode switching is blocked while image preparation owns the conversation', async () => {
+for (const provider of ['gemini', 'deepseek']) test(provider + ' cannot activate a ChatGPT skill or leak its selection', async () => {
+  const app = apply({ defaultWebProvider: provider });
+  assert.match(await slash(app, '/skill summarize-text'), /仅适用于 ChatGPT/);
+  assert.equal(fs.existsSync(path.join(app.root, 'conversations.json')), false);
+  await slash(app, '/admin provider chatgpt');
+  await slash(app, '/skill summarize-text');
+  await slash(app, '/admin provider ' + provider);
+  for (const command of ['/chat', '/task', '/skill off']) assert.doesNotMatch(await slash(app, command), /summarize-text/);
+  assert.match(await slash(app, '/admin provider'), new RegExp(provider));
+  await slash(app, '/admin provider chatgpt');
+  assert.match(await slash(app, '/skill'), /当前技能：summarize-text/);
+  assert.deepEqual(jobFiles(app.root), []);
+});
+
+test('image preparation holds only the current owner’s conversation busy', async () => {
   const { createBot } = require('../src/app/bot.cjs');
   const { Conversations } = require('../src/core/conversations.cjs');
   const { normalizeConfig } = require('../src/core/config.cjs');
@@ -1595,10 +1742,9 @@ test('mode switching is blocked while image preparation owns the conversation', 
   try {
     const pending = bot.forward(s);
     assert.equal(bot.busy(bot.currentChat(s).id), true);
-    await assert.rejects(bot.switchMode(s, 'work'), /正在处理任务/);
+    assert.equal(bot.busy(bot.currentChat(s)), true);
     const other = session({ userId: 'bob', channelId: 'bob' });
     assert.equal(bot.busy(bot.currentChat(other)), false);
-    assert.match(await bot.switchMode(other, 'work'), /工作/);
     release(); await pending; await settle(root);
     assert.equal(jobFiles(root)[0].mode, 'chat');
   } finally { release(); bot.close(); }
@@ -1615,7 +1761,7 @@ test('skill commands browse without generation, isolate conversations and persis
   assert.match(await slash(app, '/task'), /当前技能：summarize-text/);
   const first = JSON.parse(fs.readFileSync(path.join(app.root, 'conversations.json'))).items[0];
   assert.match(await slash(app, '/skill', { userId: 'bob' }), /未启用/);
-  assert.match(await slash(app, '/skill', { isDirect: false, channelId: 'group', stripped: { appel: true } }), /未启用/);
+  assert.match(await slash(app, '/skill', { isDirect: false, channelId: 'group', stripped: { atSelf: true, appel: true } }), /未启用/);
   assert.match(await slash(app, '/chat new 新话题'), /沿用技能：summarize-text/);
   await slash(app, '/skill off'); assert.match(await slash(app, '/skill'), /未启用/);
   await slash(app, `/chat ${first.id}`); assert.match(await slash(app, '/skill'), /当前技能：summarize-text/);
@@ -1637,7 +1783,7 @@ test('skill commands browse without generation, isolate conversations and persis
 test('an @ skill command reaches the webpage as a native name with the original message only', async () => {
   const app = apply({ notifyProgress: false }), { port, token } = await bridgeOf(app.root);
   const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}` + route, {
-    method: body ? 'POST' : 'GET', headers: { 'x-bridge-token': token, 'x-bridge-capabilities': 'reasoning,native-skills,web-modes', 'Content-Type': 'application/json' },
+    method: body ? 'POST' : 'GET', headers: { 'x-bridge-token': token, 'x-bridge-capabilities': CHAT_CAPS, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   })).json();
   await call('/state');
@@ -1655,14 +1801,14 @@ test('an @ skill command reaches the webpage as a native name with the original 
 test('queued messages retain their skill snapshot and busy conversations refuse skill switches', async () => {
   const app = apply({ notifyProgress: false });
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token, 'x-bridge-capabilities': 'web-modes,native-skills,reasoning', 'Content-Type': 'application/json' };
+  const headers = { 'x-bridge-token': token, 'x-bridge-capabilities': CHAT_CAPS, 'Content-Type': 'application/json' };
   const call = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, {
     headers, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
   })).json();
   await call('/state');
   const a = session({ messageId: 'skill-running', elements: [{ type: 'text', attrs: { content: 'a' } }] });
   const b = session({ userId: 'bob', messageId: 'skill-queued', elements: [{ type: 'text', attrs: { content: 'b' } }] });
-  for (const s of [a, b]) { await dispatch(app, s, '/mode 工作'); await dispatch(app, s, '/skill summarize-text'); }
+  for (const s of [a, b]) await dispatch(app, s, '/skill summarize-text');
   await dispatch(app, a);
   let first;
   for (let i = 0; i < 100 && !first; i++) { first = (await call('/state')).job; if (!first) await wait(); }
@@ -1696,7 +1842,7 @@ test('explicit skill libraries are read-only and missing roots fail before start
 test('Gemini commands route through real HTTP and retain its own context across provider switches',async()=>{
  const app=apply({defaultWebProvider:'gemini',notifyProgress:false});
  assert.match(await slash(app,'/admin provider'),/gemini/);assert.match(await slash(app,'/admin reasoning'),/跟随网页/);
- const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-gemini-v1,reasoning,web-modes','Content-Type':'application/json'};
+ const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-gemini-v1,reasoning','Content-Type':'application/json'};
  const call=(route,body)=>fetch('http://127.0.0.1:'+port+route,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
  await call('/state');assert.match(await slash(app,'/admin provider chatgpt'),/ChatGPT/);assert.match(await slash(app,'/admin reasoning high'),/已设为/);
  assert.match(await slash(app,'/admin provider gemini'),/Gemini/);
@@ -1717,7 +1863,7 @@ test('Gemini commands route through real HTTP and retain its own context across 
 test('DeepSeek commands route through real HTTP and retain its own context across provider switches',async()=>{
  const app=apply({defaultWebProvider:'deepseek',notifyProgress:false});
  assert.match(await slash(app,'/admin provider'),/deepseek/);assert.match(await slash(app,'/admin reasoning'),/跟随网页/);
- const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-deepseek-v1,reasoning,web-modes','Content-Type':'application/json'};
+ const {port,token}=await bridgeOf(app.root),headers={'x-bridge-token':token,'x-bridge-capabilities':'provider-deepseek-v1,reasoning','Content-Type':'application/json'};
  const call=(route,body)=>fetch('http://127.0.0.1:'+port+route,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined});
  await call('/state');assert.match(await slash(app,'/admin provider chatgpt'),/ChatGPT/);assert.match(await slash(app,'/admin reasoning high'),/已设为/);
  assert.match(await slash(app,'/admin provider deepseek'),/DeepSeek/);
@@ -1767,7 +1913,7 @@ for (const provider of ['gemini', 'deepseek']) test(provider + ' native settings
  const saved=jobFiles(app.root)[0];assert.equal(saved.reasoningEffort,effort);assert.equal(saved.webModel,job.webModel);
  const thread=provider==='gemini'?'0123456789abcdef':THREAD;
  await call('/result',{id:job.id,provider,threadId:thread,segments:[{type:'text',text:'OK'}]});await settle(app.root);assert.deepEqual(s.sent,['OK']);
- await slash(app,'/admin provider chatgpt');assert.match(await slash(app,'/admin reasoning'),/跟随网页/);
+ await slash(app,'/admin provider chatgpt');assert.match(await slash(app,'/admin reasoning'),/当前会话推理程度：即时/);
  await slash(app,'/admin reasoning pro');await slash(app,'/admin provider '+provider);assert.match(await slash(app,'/admin reasoning'),/跟随网页/);
  if(provider==='gemini')assert.match(await slash(app,'/admin webmodel'),/跟随网页/);
  else assert.match(await slash(app,'/admin webmodel arbitrary-version'),/没有独立模型/);
@@ -1776,8 +1922,7 @@ for (const provider of ['gemini', 'deepseek']) test(provider + ' native settings
 test('Bridge rejects unsupported modes cleanly and does not hardcode sibling /lm commands', async () => {
   const app = apply({ groupChat: true });
   const direct = session({ messageId: 'lm-direct', elements: [{ type: 'text', attrs: { content: '/lm 你好' } }] });
-  assert.match(await dispatch(app, direct, '/mode 本地'), /用法：\/mode 聊天 或 \/mode 工作/);
-  assert.match(await dispatch(app, direct, '/mode'), /聊天/);
+  assert.match(await dispatch(app, direct, '/mode 本地'), /没有这个命令/);
   assert.match(await dispatch(app, direct, '/admin model'), /用法：\/admin/);
   const unmentioned = session({ isDirect: false, channelId: 'room', messageId: 'lm-unmentioned',
     elements: [{ type: 'text', attrs: { content: '/lm 你好' } }] });
@@ -1785,7 +1930,7 @@ test('Bridge rejects unsupported modes cleanly and does not hardcode sibling /lm
   assert.match(await dispatch(app, direct), /没有这个命令：\/lm/);
   const mentioned = session({ isDirect: false, channelId: 'room', messageId: 'lm-mentioned',
     elements: [{ type: 'text', attrs: { content: '/lm 你好' } }],
-    stripped: { appel: true, content: '/lm 你好' } });
+    stripped: { atSelf: true, appel: true, content: '/lm 你好' } });
   assert.match(await dispatch(app, mentioned, '/lm 你好'), /没有这个命令：\/lm/);
   assert.deepEqual(jobFiles(app.root), []);
 });
@@ -1819,7 +1964,7 @@ test('chatgptBridge.web.run validates inputs, honors timeoutMs across browser st
   // FIFO waiting deducts from the queued caller's remaining budget.
   const app2 = apply({ autoLaunchBrowser: false });
   const { port, token } = await bridgeOf(app2.root);
-  const headers = { 'x-bridge-token': token, 'Content-Type': 'application/json' };
+  const headers = chatHeaders(token);
   await fetch(`http://127.0.0.1:${port}/state`, { headers });
   const jobDir1 = path.join(dir, 'job1'), jobDir2 = path.join(dir, 'job2');
   fs.mkdirSync(jobDir1); fs.mkdirSync(jobDir2);
@@ -1829,7 +1974,9 @@ test('chatgptBridge.web.run validates inputs, honors timeoutMs across browser st
   const secondOutcome = app2.ctx.chatgptBridge.web.run({
     id: 'w2', dir: jobDir2, provider: 'chatgpt', mode: 'chat', input: [{ type: 'text', text: 'second' }],
   }, { timeoutMs: 80 }).then(() => null, err => err);
-  await new Promise(resolve => setTimeout(resolve, 120));
+  const secondErr = await Promise.race([secondOutcome, new Promise(resolve => setTimeout(resolve, 500).unref())]);
+  assert.equal(secondErr?.code, 'reply_expired');
+  assert.equal(app2.ctx.chatgptBridge.web.hasPendingWork(), true);
   const pending = (await (await fetch(`http://127.0.0.1:${port}/state`, { headers })).json()).job;
   assert.equal(pending.id, 'w1');
   await fetch(`http://127.0.0.1:${port}/result`, {
@@ -1837,9 +1984,8 @@ test('chatgptBridge.web.run validates inputs, honors timeoutMs across browser st
     body: JSON.stringify({ id: 'w1', provider: 'chatgpt', threadId: THREAD, segments: [{ type: 'text', text: 'ok' }] }),
   });
   assert.deepEqual(await first, [{ type: 'text', text: 'ok' }]);
-  const secondErr = await secondOutcome;
+  assert.equal(app2.ctx.chatgptBridge.web.hasPendingWork(), false);
   assert.match(secondErr?.message || '', /超时/);
-  assert.equal(secondErr?.code, 'reply_expired');
 
   // Closed bridge rejects immediately.
   for (const dispose of app2.disposes) dispose();
@@ -1854,15 +2000,17 @@ test('chatgptBridge.web.run enriches image segments with resolved asset paths an
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const app = apply({ autoLaunchBrowser: false, allowedUsers: ['alice'] });
   const { port, token } = await bridgeOf(app.root);
-  const headers = { 'x-bridge-token': token };
+  const headers = chatHeaders(token);
   await fetch(`http://127.0.0.1:${port}/state`, { headers });
 
   const jobDir = path.join(dir, 'img-job');
   fs.mkdirSync(jobDir);
   const running = app.ctx.chatgptBridge.web.run({
-    id: 'w-img', dir: jobDir, provider: 'chatgpt', mode: 'chat', input: [{ type: 'text', text: 'draw' }],
+    id: 'w-img', dir: jobDir, provider: 'chatgpt', mode: 'chat', threadId: THREAD, input: [{ type: 'text', text: 'draw' }],
   }, { timeoutMs: 5000 });
   await wait();
+  const state = await (await fetch(`http://127.0.0.1:${port}/state`, { headers })).json();
+  assert.equal(state.job.threadId, THREAD);
   const up = await fetch(`http://127.0.0.1:${port}/result-asset?id=w-img&i=0`, {
     method: 'POST', headers: { ...headers, 'x-bridge-provider': 'chatgpt' }, body: visionPng(),
   });

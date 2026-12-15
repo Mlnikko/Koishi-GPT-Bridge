@@ -2,6 +2,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {el,img,createDocument}=require('./helpers/dom.cjs');
 const {animatedGif}=require('./helpers/media.cjs');
+const { LIMITS, validateSegments, replyText, toMessages } = require('../src/lib/reply.cjs');
 
 const WORKER=fs.readFileSync(path.join(__dirname,'../browser-extension/background.js'),'utf8');
 const THREAD='11111111-2222-3333-4444-555555555555';
@@ -20,6 +21,11 @@ function stubChrome(){
   scripting:{executeScript:async()=>[{result:{}}]},
  };
 }
+function chatGPTDocument(document){
+ if(!document.querySelector('button[aria-label^="切换模式"], button[aria-label^="Switch mode"]'))
+  document.body.appendChild(el('button',{'aria-label':'切换模式，当前模式：ChatGPT','aria-expanded':'false'}));
+ return document;
+}
 // 扩展的页面脚本只能注入，没法 require；这里在沙箱里跑整个 service worker，
 // pageStep 与 tick 都是顶层函数，可以直接调用 —— 不再需要按函数名切源码。
 function sandboxOf({document=createDocument(),location={href:'https://chatgpt.com/',pathname:'/'},chrome,fetch:fetchImpl,userAgent='',
@@ -36,7 +42,7 @@ function sandboxOf({document=createDocument(),location={href:'https://chatgpt.co
   InputEvent:class{constructor(type,options){this.type=type;Object.assign(this,options);}},
   Event:class{constructor(type){this.type=type;}},
   fetch:fetchImpl||(async()=>({ok:true,json:async()=>({job:null})})),
-  chrome:chrome||stubChrome(),location,document,navigator:{userAgent}};
+  chrome:chrome||stubChrome(),location,document:chatGPTDocument(document),navigator:{userAgent}};
  vm.createContext(sandbox);
  vm.runInContext(WORKER,sandbox);
  sandbox.pageStep=sandbox.chatgptPageStep;
@@ -54,13 +60,17 @@ function worker({state=null,results={},storageSeed={}}={}){
     set:async values=>Object.assign(storage,plain(values)),
    }},
    tabs:{create:async()=>({id:1}),reload:async id=>{calls.push({route:'tabs.reload',tabId:id});},get:async()=>({url:'https://chatgpt.com/c/'+THREAD}),remove:async()=>{calls.push({route:'tabs.remove'});}},
-   scripting:{executeScript:async({args:[op,job]})=>{calls.push({op,job:plain(job)});return [{result:op==='prepare'?(results.prepare||{prepared:true}):typeof results==='function'?results(op,job):results[op]}];}},
+   scripting:{executeScript:async({args:[op,job]})=>{
+    calls.push({op,job:plain(job)});
+    const result=op==='prepare'?(results.prepare||{prepared:true}):typeof results==='function'?results(op,job):results[op];
+    return [{result:op==='inspect'&&result?{product:'chatgpt',...result}:result}];
+   }},
   },
   fetch:async(url,options)=>{
    const route=new URL(url).pathname;
    const body=options?.body;
    calls.push({route,body:body&&typeof body==='string'?JSON.parse(body):null,bytes:body&&typeof body!=='string'?body.length:0});
-   return String(url).endsWith('/state')?{ok:true,json:async()=>({job:state})}:{ok:true,json:async()=>({})};
+   return String(url).endsWith('/state')?{ok:true,json:async()=>({job:state})}:{ok:true,json:async()=>({ok:true,cancelled:false})};
   },
  });
  return {sandbox,storage,calls};
@@ -121,63 +131,298 @@ test('ChatGPT resumes a submitted job after a transient storage read failure', a
  assert.equal(storage.current.phase, 'waiting');
 });
 
-test('native Work tier proof survives worker suspension and is included in submission evidence',async()=>{
- const state={id:'work-tier-proof',mode:'work',reasoningEffort:'tier-4',text:'原文',images:[]};
- const selection={kind:'work-tier',tier:4,total:6,label:'轻度',model:'GPT Astra 轻度'};
- const first=worker({state,results:{inspect:{editor:true,assistants:0,users:0,workMode:true},
+test('one ChatGPT composer verifies the model, then a native skill, before sending once across suspension',async()=>{
+ const state={id:'unified-skill',mode:'chat',skill:{name:'demo-skill'},webModel:'GPT Astra',reasoningEffort:'light',text:'原文',images:[]};
+ const selection={kind:'chat-model',model:'GPT Astra',label:'GPT Astra',effort:'light',display:'GPT Astra 轻度'};
+ const first=worker({state,results:{inspect:{editor:true,assistants:0,users:0},
   reasoning:{pending:true,verify:true,selection}}});
  await wait();await first.sandbox.tick();
  assert.deepEqual(first.storage.current.reasoningSelection,selection);
- assert.equal(opsOf(first.calls,'submit').length,0);
+ assert.equal(opsOf(first.calls,'skill').length,0);
  let sent=false;
- const resumed=worker({state,storageSeed:{current:first.storage.current},results:op=>{
-  if(op==='reasoning')return {applied:true,level:'tier-4',selection:{model:selection.model,total:6,tier:4,label:'轻度',kind:'work-tier'}};
-  if(op==='inspect')return {editor:true,assistants:0,users:sent?1:0,workMode:true,
+ const skill={id:'installed-id',name:'demo skill'};
+ const resumed=worker({state,storageSeed:first.storage,results:op=>{
+  if(op==='reasoning')return {applied:true,level:'light',selection};
+  if(op==='skill')return {applied:true,...skill};
+  if(op==='inspect')return {editor:true,assistants:0,users:sent?1:0,
    submitted:sent,threadId:sent?THREAD:'',stopping:sent,replyLength:0,images:0};
   if(op==='submit')return {filled:true};if(op==='send'){sent=true;return {clicked:true};}
  }});
  await wait();for(let i=0;i<5;i++)await resumed.sandbox.tick();
- assert.equal(opsOf(resumed.calls,'send').length,1);
- assert.deepEqual(routeOf(resumed.calls,'/progress').find(call=>call.body.evidence)?.body.evidence.reasoningSelection,selection);
+ assert.deepEqual(resumed.calls.map(c=>c.op).filter(op=>op&&op!=='inspect'),['reasoning','skill','prepare','submit','reasoning','send']);
+ const evidence=routeOf(resumed.calls,'/progress').find(call=>call.body.evidence).body.evidence;
+ assert.equal(evidence.observedMode,'chatgpt');
+ assert.deepEqual(evidence.skillApplied,skill);
+ assert.deepEqual(evidence.reasoningSelection,selection);
 });
 
-test('a changed Work tier proof blocks submission after worker suspension',async()=>{
- const selection={kind:'work-tier',tier:4,total:6,label:'轻度',model:'GPT Astra 轻度'};
- const state={id:'work-tier-changed',mode:'work',reasoningEffort:'tier-4',text:'原文',images:[]};
- const current={...state,tabId:1,phase:'reasoning',openedAt:Date.now(),reasoningVerify:true,reasoningSelection:selection};
- const {calls}=worker({state,storageSeed:{current},results:{reasoning:{applied:true,level:'tier-4',selection:{...selection,model:'different model'}}}});
+for(const setting of ['model','effort'])test('ChatGPT refuses stale '+setting+' proof after filling and worker suspension',async()=>{
+ const model=setting==='model';
+ const state={id:'verify-before-send',mode:'chat',text:'hello',...(model?{webModel:'GPT Astra'}:{reasoningEffort:'high'})};
+ const selection={kind:'chat-model',model:'GPT Astra',label:'GPT Astra',effort:'high',display:'GPT Astra 高'};
+ const current={...state,tabId:1,phase:'filled',sentText:state.text,reasoningVerify:true,reasoningApplied:state.reasoningEffort,
+  webModelApplied:state.webModel,reasoningSelection:model?selection:undefined};
+ const first=worker({state,storageSeed:{current},results:{inspect:{editor:true},reasoning:{pending:true},send:{clicked:true}}});
  await wait();
- assert.equal(opsOf(calls,'submit').length,0);assert.equal(opsOf(calls,'send').length,0);
- assert.match(routeOf(calls,'/failure')[0].body.message,/强度档位确认信息无效/);
+ assert.equal(opsOf(first.calls,'send').length,0);
+ assert.equal(opsOf(first.calls,'reasoning')[0].job.reasoningVerify,true);
+ const changed=model?{applied:true,selection:{...selection,model:'auto'}}:{applied:true,level:'medium'};
+ const resumed=worker({state,storageSeed:first.storage,results:{reasoning:changed,probe:{},send:{clicked:true}}});
+ await wait();
+ assert.equal(opsOf(resumed.calls,'inspect').length,0);
+ assert.equal(opsOf(resumed.calls,'send').length,0);
+ assert.match(routeOf(resumed.calls,'/failure')[0].body.message,/模型|推理程度/);
 });
 
-test('explicit Work mode switches the page before filling even when no skill is selected',async()=>{
- const state={id:'plain-work',mode:'work',text:'普通工作任务',images:[]};let workMode=false;
- const {sandbox,storage,calls}=worker({state,results:(op)=>{
-  if(op==='inspect')return {editor:true,assistants:0,users:0,needsWork:!workMode,workMode};
-  if(op==='work'){workMode=true;return {};}
-  if(op==='submit')return {filled:true};if(op==='send')return {clicked:true};
+test('ChatGPT pins the send to the document that verified the model and never persists the final read',async()=>{
+ const state={id:'reload-before-send',mode:'chat',text:'hello',webModel:'GPT Astra'};
+ const selection={kind:'chat-model',model:'GPT Astra',label:'GPT Astra',effort:'high',display:'GPT Astra 高'};
+ const current={...state,tabId:1,phase:'filled',sentText:state.text,reasoningVerify:true,
+  webModelApplied:state.webModel,reasoningSelection:selection};
+ const {sandbox,storage,calls}=worker({state,storageSeed:{current},results:{
+  inspect:{editor:true},reasoning:{applied:true,selection},send:{clicked:true},
  }});
- await wait();for(let i=0;i<5;i++)await sandbox.tick();
- assert.equal(storage.current.mode,'work');assert.equal(opsOf(calls,'work').length,1);
- assert.equal(opsOf(calls,'skill').length,0);assert.equal(opsOf(calls,'chat').length,0);
- assert.equal(opsOf(calls,'send').length,1);assert.equal(opsOf(calls,'submit')[0].job.mode,'work');
- assert.ok(calls.findIndex(c=>c.op==='work')<calls.findIndex(c=>c.op==='submit'));
+ const execute=sandbox.chrome.scripting.executeScript;
+ let pinned,intent;
+ sandbox.chrome.scripting.executeScript=async options=>{
+  if(options.args[0]==='send'){
+   pinned=options.target.documentIds;
+   intent=storage.current;
+   if(pinned)throw Error('No document with this id');
+  }
+  const [result]=await execute(options);
+  return [{...result,documentId:'verified-document'}];
+ };
+ await wait();
+ assert.deepEqual(plain(pinned||[]),['verified-document']);
+ assert.equal(intent.phase,'sending');
+ assert.equal(intent.sendCheck,undefined);
+ assert.equal(opsOf(calls,'send').length,0);
+ assert.equal(storage.current,null);
+ assert.match(routeOf(calls,'/failure')[0].body.message,/No document/);
 });
 
-test('a restored Work thread waits for history before using mode controls and resumes after its shell mounts',async()=>{
- const state={id:'work-loading',mode:'work',text:'正文',threadId:THREAD,images:[]};
- const current={...state,tabId:1,phase:'opening',openedAt:Date.now()-16000};let workMode=false;
- const {sandbox,storage,calls}=worker({state,storageSeed:{current},results:op=>{
-  if(op==='inspect')return {editor:true,threadId:THREAD,assistants:1,users:1,needsWork:!workMode,workMode};
-  if(op==='work')return {pending:true,waitingFor:'work-mode-control'};
-  if(op==='submit')return {filled:true};if(op==='send')return {clicked:true};
+for(const phase of ['opening','reasoning','filled'])
+test('a legacy numbered setting cannot be reinterpreted in the unified picker: '+phase,async()=>{
+ const state={id:'legacy-tier',mode:'work',reasoningEffort:'tier-4',text:'原文',images:[]};
+ const current={...state,tabId:1,phase,openedAt:Date.now(),reasoningVerify:true,reasoningApplied:'tier-4',
+  reasoningSelection:{kind:'work-tier',tier:4,total:6,label:'轻度',model:'GPT Astra 轻度'}};
+ const {calls}=worker({state,storageSeed:{current},results:{inspect:{editor:true},probe:{}}});
+ await wait();
+ assert.match(routeOf(calls,'/failure')[0].body.message,/数字档位.*admin reasoning/);
+ assert.equal(calls.some(c=>c.op&&c.op!=='probe'),false);
+});
+
+test('a legacy task already submitted before the upgrade only collects its reply',async()=>{
+ const state={id:'legacy-sent',mode:'work',reasoningEffort:'tier-4',text:'原文',threadId:THREAD};
+ const current={...state,tabId:1,phase:'sending',sentAt:Date.now()-10000,baseline:0,stableAt:Date.now()-5000,lastSignature:'stable'};
+ const {calls}=worker({state,storageSeed:{current},results:{
+  inspect:{threadId:THREAD,submitted:true,assistants:1,users:1,replyLength:3,replySignature:'stable'},
+  read:{threadId:THREAD,segments:[{type:'text',text:'已完成'}],imageCount:0},
  }});
- await wait();assert.equal(opsOf(calls,'work').length,0,'a first empty shell observation cannot select the mode');
- await sandbox.tick();assert.equal(storage.current.phase,'opening');assert.ok(storage.current.modeWaitAt);
- assert.equal(opsOf(calls,'submit').length,0);assert.equal(routeOf(calls,'/failure').length,0);
- workMode=true;await sandbox.tick();await sandbox.tick();
- assert.equal(storage.current.modeWaitAt,undefined);assert.equal(opsOf(calls,'send').length,1);
+ await wait();
+ assert.deepEqual(calls.map(c=>c.op).filter(Boolean),['inspect','read']);
+ assert.equal(routeOf(calls,'/result').length,1);
+});
+
+test('a resumed task with a changed conversation mode cannot deliver a previous reply',async()=>{
+ const state={id:'changed-mode',mode:'chat',text:'原文',threadId:THREAD};
+ const current={...state,mode:'work',tabId:1,phase:'waiting',sentAt:Date.now()-10000,baseline:0,stableAt:Date.now()-5000,lastSignature:'stable'};
+ const {calls}=worker({state,storageSeed:{current},results:{
+  inspect:{threadId:THREAD,submitted:true,assistants:1,users:1,replyLength:3,replySignature:'stable'},
+  read:{threadId:THREAD,segments:[{type:'text',text:'旧工作记录'}],imageCount:0},
+ }});
+ await wait();
+ assert.equal(routeOf(calls,'/result').length,0);
+ assert.match(routeOf(calls,'/failure')[0].body.message,/任务模式/);
+ assert.equal(opsOf(calls,'send').length,0);
+});
+
+test('an unsent pre-upgrade work task cannot click send even if the body was already filled',async()=>{
+ const state={id:'legacy-filled',mode:'work',text:'正文',threadId:THREAD,images:[]};
+ const current={...state,tabId:1,phase:'filled',openedAt:Date.now()};
+ const {calls}=worker({state,storageSeed:{current},results:{inspect:{editor:true,threadId:THREAD},send:{clicked:true},probe:{}}});
+ await wait();
+ assert.equal(opsOf(calls,'send').length,0);
+ assert.match(routeOf(calls,'/failure')[0].body.message,/旧工作/);
+});
+
+test('a migrated thread waits for stable history and never requests a mode toggle',async()=>{
+ const state={id:'migrated-loading',mode:'chat',text:'正文',threadId:THREAD,images:[]};
+ const current={...state,tabId:1,phase:'opening',openedAt:Date.now()-16000};
+ const {sandbox,storage,calls}=worker({state,storageSeed:{current},results:{
+  inspect:{editor:true,threadId:THREAD,assistants:1,users:1},
+  submit:{filled:true},send:{clicked:true}
+ }});
+ await wait();assert.equal(opsOf(calls,'submit').length,0);
+ await sandbox.tick();await sandbox.tick();
+ assert.equal(storage.current.phase,'waiting');
+ assert.deepEqual(calls.map(c=>c.op).filter(op=>op&&op!=='inspect'),['prepare','submit','send']);
+});
+
+function productWorker({threadId,active=false,storageSeed={},first='open'}={}){
+ const state={id:'switch-product',mode:'chat',text:'原文',threadId};
+ const info={product:'codex',productAction:first};
+ const tab={id:1,url:'https://chatgpt.com/',active};
+ const result=worker({state,storageSeed,results:op=>{
+  if(op==='inspect')return info;
+  if(op==='switchProduct')return {acted:true};
+  if(op==='submit')return {filled:true};
+  if(op==='send')return {clicked:true};
+ }});
+ result.sandbox.chrome.tabs.get=async()=>tab;
+ result.sandbox.chrome.tabs.update=async(id,change)=>{
+  assert.equal(id,tab.id);
+  result.calls.push({route:'tabs.update',url:change.url});
+  tab.url=change.url;
+ };
+ return {...result,info,tab,state};
+}
+
+test('a new background tab switches Codex to ChatGPT once, even across worker restarts',async()=>{
+ const first=productWorker();await wait();await first.sandbox.tick();
+ assert.deepEqual(opsOf(first.calls,'switchProduct').map(c=>c.job.productAction),['open']);
+ await first.sandbox.tick();
+ assert.equal(opsOf(first.calls,'switchProduct').length,1);
+ const menu=productWorker({storageSeed:first.storage,first:'select'});await wait();
+ assert.deepEqual(opsOf(menu.calls,'switchProduct').map(c=>c.job.productAction),['select']);
+ const resumed=productWorker({storageSeed:menu.storage,first:'select'});await wait();
+ await resumed.sandbox.tick();
+ assert.equal(opsOf(resumed.calls,'switchProduct').length,0);
+ assert.equal(opsOf(resumed.calls,'submit').length,0);
+ assert.equal(routeOf(resumed.calls,'/failure').length,0);
+ Object.assign(resumed.info,{product:'chatgpt',editor:true,threadId:'',users:0,assistants:0,recoverySafe:true});
+ for(let i=0;i<4;i++)await resumed.sandbox.tick();
+ assert.equal(opsOf(resumed.calls,'send').length,1);
+ assert.equal(routeOf(resumed.calls,'tabs.update').length,0);
+});
+
+async function switchedTopic(){
+ const f=productWorker({threadId:THREAD});await wait();await f.sandbox.tick();
+ f.info.productAction='select';await f.sandbox.tick();
+ Object.assign(f.info,{product:'chatgpt',editor:true,threadId:'',users:0,assistants:0,recoverySafe:true});
+ await f.sandbox.tick();
+ return f;
+}
+
+test('a switch landing on the homepage reopens only the requested ChatGPT thread and waits for its history',async()=>{
+ const {sandbox,info,calls,storage}=await switchedTopic();
+ assert.deepEqual(routeOf(calls,'tabs.update').map(c=>c.url),['https://chatgpt.com/c/'+THREAD]);
+ assert.equal(opsOf(calls,'submit').length,0);
+ Object.assign(info,{threadId:THREAD,users:2,assistants:2});
+ storage.current.openedAt=Date.now()-10000;
+ await sandbox.tick();assert.equal(opsOf(calls,'submit').length,0);
+ await sandbox.tick();await sandbox.tick();
+ assert.equal(opsOf(calls,'send').length,1);
+ assert.equal(opsOf(calls,'send')[0].job.userBaseline,2);
+});
+
+test('a failed return from Codex never signals thread_gone or resends on the homepage',async()=>{
+ const {sandbox,calls,storage}=await switchedTopic();
+ assert.ok(storage.current);
+ storage.current.openedAt=Date.now()-20000;
+ await sandbox.tick();
+ const message=routeOf(calls,'/failure')[0].body.message;
+ assert.equal(require('../src/adapters/transports/web-protocol.cjs').webFailure(message).code,'thread_mismatch');
+ assert.match(message,/会话不匹配/);
+ assert.doesNotMatch(message,/会话已不存在|会话无法打开/);
+ assert.equal(routeOf(calls,'tabs.update').length,1);
+ assert.equal(opsOf(calls,'submit').length,0);
+});
+
+for(const [scenario,landing] of [
+ ['unexpected history',{users:1,assistants:1}],['wrong conversation',{threadId:THREAD}],
+ ['restored draft',{unknownDrafts:true}],['restored attachment',{attachments:1}],
+])test('an unsafe ChatGPT landing cannot receive a new task: '+scenario,async()=>{
+ const {sandbox,calls,info}=productWorker();await wait();await sandbox.tick();
+ info.productAction='select';await sandbox.tick();
+ Object.assign(info,{product:'chatgpt',editor:true,threadId:'',users:0,assistants:0,...landing});
+ await sandbox.tick();
+ assert.equal(opsOf(calls,'prepare').length,0);
+ assert.equal(routeOf(calls,'tabs.update').length,0);
+ assert.equal(routeOf(calls,'/failure').length,1);
+});
+
+test('cancellation between opening the product menu and selection prevents the click',async()=>{
+ const {sandbox,calls,info,state}=productWorker();await wait();await sandbox.tick();
+ info.productAction='select';state.cancelled=true;await sandbox.tick();
+ assert.deepEqual(opsOf(calls,'switchProduct').map(c=>c.job.productAction),['open']);
+ assert.equal(opsOf(calls,'submit').length,0);
+ assert.match(routeOf(calls,'/failure')[0].body.message,/取消/);
+});
+
+for(const [scenario,params] of [['user took focus',{active:true}],['menu opened by someone else',{first:'select'}]])
+test('a product switch stops without interacting when '+scenario,async()=>{
+ const {sandbox,calls}=productWorker(params);await wait();await sandbox.tick();
+ assert.equal(opsOf(calls,'switchProduct').length,0);
+ assert.equal(routeOf(calls,'/failure').length,1);
+});
+
+test('Codex never takes over after an initial ChatGPT check or a timed-out switch',async()=>{
+ for(const initial of ['chatgpt','codex']){
+  const {sandbox,calls,info,storage}=productWorker();await wait();
+  if(initial==='chatgpt')Object.assign(info,{product:'chatgpt',editor:false});
+  await sandbox.tick();
+  const count=opsOf(calls,'switchProduct').length;
+  if(initial==='codex'){
+   assert.equal(count,1);
+   storage.current.productWaitAt=Date.now()-16000;
+  }
+  Object.assign(info,{product:'codex',productAction:'select'});
+  await sandbox.tick();
+  assert.equal(opsOf(calls,'switchProduct').length,count);
+  assert.equal(routeOf(calls,'/failure').length,1);
+ }
+});
+
+for(const phase of ['opening','attaching','filling','filled','sending','waiting'])
+test('a Codex tab blocks all interaction and reply extraction for previously opened tasks: '+phase,async()=>{
+ const state={id:'wrong-product',mode:'chat',text:'原文'};
+ const current={...state,tabId:1,phase,openedAt:Date.now()};
+ if(phase==='waiting'||phase==='sending')current.sentAt=Date.now();
+ const {calls}=worker({state,storageSeed:{current},results:{inspect:{editor:true,product:'codex',submitted:true}}});
+ await wait();
+ assert.match(routeOf(calls,'/failure')[0].body.message,/Codex/);
+ assert.deepEqual(calls.map(c=>c.op).filter(Boolean),['inspect']);
+});
+
+test('a missing product signal waits briefly and resumes only after ChatGPT is confirmed',async()=>{
+ const state={id:'loading-product',mode:'chat',text:'原文'};
+ const info={editor:true,product:'unknown',users:0,assistants:0};
+ const {sandbox,storage,calls}=worker({state,results:{inspect:info,submit:{filled:true},send:{clicked:true}}});
+ await wait();await sandbox.tick();
+ assert.equal(storage.current.phase,'opening');
+ assert.equal(opsOf(calls,'submit').length,0);
+ info.product='chatgpt';await sandbox.tick();await sandbox.tick();
+ assert.equal(opsOf(calls,'send').length,1);
+});
+
+test('a missing product signal cannot allow a recovered send or cause a retry in another tab',async()=>{
+ const state={id:'unknown-product',mode:'chat',text:'原文'};
+ const current={...state,tabId:1,phase:'filled',openedAt:Date.now()-20000,productWaitAt:Date.now()-16000};
+ const {calls}=worker({state,storageSeed:{current},results:{inspect:{editor:true,product:undefined}}});
+ await wait();
+ assert.match(routeOf(calls,'/failure')[0].body.message,/确认.*ChatGPT/);
+ assert.deepEqual(calls.map(c=>c.op).filter(Boolean),['inspect']);
+});
+
+test('a resumed skill must match the queued skill before selecting or sending',async()=>{
+ const state={id:'changed-skill',mode:'chat',text:'原文',skill:{name:'new-skill'}};
+ const current={...state,skill:{name:'old-skill'},tabId:1,phase:'skill',openedAt:Date.now()};
+ const {calls}=worker({state,storageSeed:{current},results:{probe:{}}});
+ await wait();
+ assert.match(routeOf(calls,'/failure')[0].body.message,/技能.*不一致/);
+ assert.equal(opsOf(calls,'skill').length,0);
+});
+
+for(const phase of ['attaching','filling','filled'])
+test('a resumed skill without token confirmation cannot upload, fill or send: '+phase,async()=>{
+ const state={id:'missing-skill-proof',mode:'chat',text:'原文',skill:{name:'demo'}};
+ const current={...state,tabId:1,phase,openedAt:Date.now()};
+ const {calls}=worker({state,storageSeed:{current},results:{inspect:{editor:true},probe:{}}});
+ await wait();
+ assert.match(routeOf(calls,'/failure')[0].body.message,/技能未经确认/);
+ assert.equal(calls.some(c=>['prepare','attach','submit','send'].includes(c.op)),false);
 });
 
 test('native skill selection completes before filling and its evidence survives worker suspension',async()=>{
@@ -842,6 +1087,60 @@ test('a reply is serialized into ordered segments that keep its structure', asyn
   {type:'text',text:'---'},
  ]);
  assert.equal(result.imageCount,0);
+});
+
+test('long page replies can resume result upload with Markdown and media order intact', async () => {
+ const task = { id: 'long-review', threadId: THREAD, text: '评审' };
+ const { sandbox, storage, calls } = worker({ state: task });
+ await wait();
+ const { document, markdown } = replyDocument();
+ for (let i = 1; i <= 165; i++) markdown.appendChild(el('p', {}, ['第 ' + i + ' 段']));
+ const url = 'https://example.com/reference.jpg';
+ markdown.appendChild(img(url, { width: 600, height: 400 }));
+ markdown.appendChild(el('ul', {}, Array.from({ length: 88 }, (_, i) => el('li', {}, ['项目 ' + i]))));
+ markdown.appendChild(el('div', { 'data-testid': 'generated-image-gallery' }, [img('blob:https://chatgpt.com/result')]));
+ markdown.appendChild(el('p', {}, ['结论']));
+ sandbox.document = chatGPTDocument(document);
+ sandbox.location = { href: 'https://chatgpt.com/c/' + THREAD, pathname: '/c/' + THREAD };
+ const reply = plain(await sandbox.pageStep('read', {}));
+ assert.ok(reply.segments.length > LIMITS.maxSegments);
+ assert.equal(reply.imageCount, 1);
+ storage.current = { ...task, tabId: 1, phase: 'returning', uploaded: 1, reply };
+ await sandbox.tick();
+ const [result] = routeOf(calls, '/result');
+ const wire = result.body.segments;
+ const validated = validateSegments(wire, { uploaded: 1 });
+ assert.deepEqual(wire.map(s => s.webImageUrl ? 'reference' : s.type),
+  ['text', 'code', 'text', 'reference', 'text', 'image', 'text']);
+ assert.equal(wire[3].webImageUrl, url);
+ assert.equal(replyText(validated), replyText(reply.segments));
+ assert.deepEqual(toMessages(validated), toMessages(reply.segments));
+ assert.equal(opsOf(calls, 'submit').length, 0);
+ assert.equal(routeOf(calls, '/result-asset').length, 0);
+});
+
+test('result packing respects bridge segment count and UTF-16 size limits', async () => {
+ const { sandbox, calls } = worker();
+ const send = async segments => {
+  await sandbox.api('/result', { id: 'boundaries', segments });
+  return routeOf(calls, '/result').at(-1).body.segments;
+ };
+ const text = value => ({ type: 'text', text: value });
+ const paragraphs = Array.from({ length: LIMITS.maxSegments }, () => text('段'));
+ assert.deepEqual(await send(paragraphs), paragraphs);
+ const overCount = [...paragraphs, text('结尾')];
+ assert.deepEqual(validateSegments(await send(overCount)), [text(replyText(overCount))]);
+ const prefix = '甲'.repeat(LIMITS.maxSegmentChars - 4);
+ const packed = await send([text(prefix), text('😀'), ...paragraphs]);
+ assert.deepEqual(validateSegments(packed), [text(prefix + '\n\n😀'), text(paragraphs.map(s => s.text).join('\n\n'))]);
+
+ const tooLong = await send([text('甲'.repeat(LIMITS.maxSegmentChars + 1)), ...paragraphs]);
+ assert.throws(() => validateSegments(tooLong), /单个片段过大/);
+ const tooMuch = await send([...Array.from({ length: 4 }, () => text('甲'.repeat(LIMITS.maxSegmentChars))), ...paragraphs]);
+ assert.throws(() => validateSegments(tooMuch), /回复内容过大/);
+ const blocks = Array.from({ length: LIMITS.maxSegments + 1 }, () => ({ type: 'code', language: 'js', text: 'x' }));
+ const packedBlocks = await send(blocks);
+ assert.throws(() => validateSegments(packedBlocks), /结构过于复杂/);
 });
 
 test('math has one representation inside prose, headings and table cells',async()=>{
@@ -1561,7 +1860,7 @@ test('the prompt is forwarded verbatim, with no connector marker in it', async()
  document.body.appendChild(el('main'));
  const sandbox=sandboxOf({document});
  sandbox.document.querySelector=selector=>selector.includes('textbox')?editor:null;
- sandbox.document.querySelectorAll=selector=>selector==='[contenteditable="true"]'?[editor]:[];
+ sandbox.document.querySelectorAll=selector=>selector==='[contenteditable="true"]'?[editor]:document.body.querySelectorAll(selector);
  sandbox.document.execCommand=(command,_ui,value)=>{if(command==='insertText')editor.innerText=value;return true;};
  const message='帮我写一个快排，用 Python';
  const result=await sandbox.pageStep('submit',{id:'abcdef123456',message,threadId:''});
@@ -1577,7 +1876,7 @@ test('a stale connector draft is cleared, but the user\'s own text is never over
  document.body.appendChild(el('main'));
  const sandbox=sandboxOf({document});
  sandbox.document.querySelector=selector=>selector.includes('textbox')?editor:null;
- sandbox.document.querySelectorAll=selector=>selector==='[contenteditable="true"]'?[editor]:[];
+ sandbox.document.querySelectorAll=selector=>selector==='[contenteditable="true"]'?[editor]:document.body.querySelectorAll(selector);
  sandbox.document.execCommand=(command,_ui,value)=>{
   commands.push(command);
   if(command==='delete')editor.innerText='';
@@ -1707,7 +2006,7 @@ test('reference images are attached once, before any submit', async()=>{
  const sandbox=sandboxOf({document});
  sandbox.document.querySelector=selector=>selector==='input[type="file"]'?input:(selector.includes('textbox')?editor:null);
  input.getAttribute=()=>null;
- sandbox.document.querySelectorAll=selector=>selector==='input[type="file"]'?[input]:selector==='[contenteditable="true"]'?[editor]:[];
+ sandbox.document.querySelectorAll=selector=>selector==='input[type="file"]'?[input]:selector==='[contenteditable="true"]'?[editor]:document.body.querySelectorAll(selector);
  sandbox.File=class{constructor(parts,name,options){this.parts=parts;this.name=name;this.type=options.type;}};
  sandbox.DataTransfer=class{constructor(){this.files=[];this.items={add:file=>this.files.push(file)};}};
  sandbox.Event=class{constructor(type){this.type=type;}};
@@ -2087,6 +2386,125 @@ function openingWorker(info){
  return worker({state:{id:'session-management',threadId:THREAD,text:'hello'},
   results:op=>op==='inspect'?info:op==='submit'?{filled:true}:op==='probe'?{phase:'opening'}:{}});
 }
+
+const autoInstant={kind:'chat-model',model:'auto',label:'默认',effort:'instant',display:'即时'};
+for(const [settings,applied] of [
+ [{webModel:'GPT Astra'},undefined],
+ [{webModel:'GPT Astra',reasoningEffort:'light'},'light'],
+ [{reasoningEffort:'instant'},'instant'],
+ [{webModel:'auto',reasoningEffort:'instant'},'instant'],
+ [{webModel:'GPT Astra',reasoningEffort:'pro'},'max'],
+ [{webModel:'GPT Astra',reasoningEffort:'pro'},'light'],
+])test('ChatGPT model and effort survive the closed-menu readback and a restart: '+JSON.stringify(settings)+' -> '+applied,async()=>{
+ const state={id:'chat-model',mode:'chat',text:'你好',...settings};
+ const model=state.webModel||'auto',label=model==='auto'?'默认':model;
+ const selection={kind:'chat-model',model,label,effort:applied||'',display:label+' '+(applied||'')};
+ const fallback=state.reasoningEffort==='pro'?{requested:'pro',level:applied,reason:'pro-unavailable'}:undefined;
+ const info={editor:true,assistants:0,users:0};
+ const first=worker({state,results:{inspect:info,reasoning:{pending:true,verify:true,selection,fallback}}});
+ await wait();await first.sandbox.tick();
+ assert.deepEqual(first.storage.current.reasoningSelection,selection);
+ assert.equal(first.storage.current.webModelApplied,undefined);
+ assert.equal(opsOf(first.calls,'submit').length,0);
+ const next=worker({state,storageSeed:first.storage,results:{
+  reasoning:{applied:true,level:applied,selection:{effort:selection.effort,display:selection.display,label,model,kind:selection.kind},fallback},
+  inspect:info,submit:{filled:true},send:{clicked:true},
+ }});
+ await wait();
+ assert.equal(opsOf(next.calls,'reasoning')[0].job.reasoningVerify,true);
+ assert.equal(next.storage.current.webModelApplied,model);
+ assert.equal(next.storage.current.reasoningApplied,applied);
+ assert.doesNotMatch(next.storage.status,/undefined|工作强度/);
+ await next.sandbox.tick();await next.sandbox.tick();
+ assert.equal(opsOf(next.calls,'send').length,1);
+ const sent=opsOf(next.calls,'send')[0].job;
+ assert.deepEqual(sent.reasoningSelection,selection);
+ assert.equal(sent.reasoningApplied,applied);
+ Object.assign(info,{threadId:THREAD,users:1,submitted:true,stopping:true});
+ await next.sandbox.tick();
+ const evidence=routeOf(next.calls,'/progress').find(call=>call.body.phase==='submitted').body.evidence;
+ assert.equal(evidence.webModel,settings.webModel);assert.equal(evidence.webModelApplied,model);
+ assert.deepEqual(evidence.reasoningSelection,selection);assert.deepEqual(evidence.reasoningFallback,fallback);
+});
+
+for(const changed of [undefined,{model:'GPT Astra'},{label:'other'},{effort:'light'},{display:'轻度'},{kind:'work-tier'}])
+test('ChatGPT rejects missing or changed model readback after suspension: '+JSON.stringify(changed),async()=>{
+ const state={id:'chat-model-drift',mode:'chat',text:'hello',webModel:'auto'};
+ const current={...state,tabId:1,phase:'reasoning',reasoningVerify:true,reasoningSelection:autoInstant};
+ const selection=changed&&{...autoInstant,...changed};
+ const {calls}=worker({state,storageSeed:{current},results:{reasoning:{applied:true,selection},probe:{}}});
+ await wait();
+ assert.match(routeOf(calls,'/failure')[0].body.message,/模型或推理程度确认信息无效/);
+ assert.equal(opsOf(calls,'submit').length,0);assert.equal(opsOf(calls,'send').length,0);
+});
+
+for(const result of [
+ {applied:true,level:'instant',selection:autoInstant},
+ {verify:true,pending:true},
+ {verify:true,pending:true,selection:{...autoInstant,label:'  '}},
+ {verify:true,pending:true,selection:{...autoInstant,effort:'light'}},
+ {verify:true,pending:true,selection:{...autoInstant,model:'GPT Astra'}},
+])test('Chat instant requires a verified default model and actual instant level: '+JSON.stringify(result),async()=>{
+ const state={id:'chat-instant',mode:'chat',reasoningEffort:'instant'};
+ const current={...state,tabId:1,phase:'reasoning'};
+ const {calls}=worker({state,storageSeed:{current},results:{reasoning:result,probe:{}}});
+ await wait();
+ assert.match(routeOf(calls,'/failure')[0].body.message,/模型或推理程度确认信息无效/);
+ assert.equal(opsOf(calls,'send').length,0);
+});
+
+for(const [settings,restored] of [
+ [{reasoningEffort:'instant'},{reasoningApplied:'instant',reasoningVerify:true}],
+ [{webModel:'auto'},{phase:'filling',reasoningVerify:true,reasoningSelection:autoInstant}],
+ [{webModel:'auto'},{phase:'attaching',webModelApplied:'auto',reasoningVerify:true}],
+ [{webModel:'auto'},{webModel:undefined}],
+ [{reasoningEffort:'instant'},{reasoningEffort:undefined}],
+ [{webModel:'GPT Astra',reasoningEffort:'instant'},{}],
+ [{mode:'work',webModel:'auto'},{webModel:undefined}],
+])test('a restored task cannot bypass model validation: '+JSON.stringify([settings,restored]),async()=>{
+ const state={id:'chat-restored',mode:'chat',text:'hello',...settings};
+ const current={...state,tabId:1,phase:'filled',...restored};
+ const {calls}=worker({state,storageSeed:{current},results:{inspect:{editor:true},probe:{}}});
+ await wait();
+ assert.match(routeOf(calls,'/failure')[0].body.message,/模型|推理程度/);
+ assert.equal(calls.some(c=>['submit','send','attach'].includes(c.op)),false);
+});
+
+for(const cause of ['reload','legacy instant'])
+test('ChatGPT confirms the model again after '+cause,async()=>{
+ const state={id:'recheck-chat-model',mode:'chat',reasoningEffort:'instant',text:'hello'};
+ const current={...state,tabId:1,phase:'opening',openedAt:Date.now(),composerWaitAt:Date.now()-16000,
+  reasoningAttempts:8,reasoningScanRight:true,reasoningApplied:'instant',reasoningVerify:true};
+ if(cause!=='legacy instant')Object.assign(current,{webModelApplied:'auto',reasoningSelection:autoInstant});
+ const info={editor:cause!=='reload',recoverySafe:true,assistants:0,users:0};
+ const {calls,storage,sandbox}=worker({state,storageSeed:{current},results:{inspect:info,reasoning:{pending:true}}});
+ await wait();
+ if(cause==='reload'){
+  assert.equal(routeOf(calls,'tabs.reload').length,1);
+  assert.equal(storage.current.reasoningSelection,undefined);
+  info.editor=true;await sandbox.tick();
+ }
+ const retry=opsOf(calls,'reasoning')[0].job;
+ assert.equal(retry.reasoningAttempts,1);
+ for(const key of ['reasoningApplied','reasoningVerify','reasoningSelection','webModelApplied','reasoningScanRight'])
+  assert.equal(retry[key],undefined,key);
+ assert.equal(opsOf(calls,'submit').length,0);
+});
+
+test('ChatGPT persists slider scan direction across restarts and bounds both passes',async()=>{
+ const state={id:'chat-scan',mode:'chat',reasoningEffort:'medium'};
+ const current={...state,tabId:1,phase:'reasoning',reasoningAttempts:11};
+ const first=worker({state,storageSeed:{current},results:{reasoning:{pending:true,scanRight:false}}});
+ await wait();assert.equal(first.storage.current.reasoningScanRight,false);
+ const next=worker({state,storageSeed:first.storage,results:{reasoning:{pending:true,scanRight:true}}});
+ await wait();assert.equal(opsOf(next.calls,'reasoning')[0].job.reasoningScanRight,false);
+ const last=worker({state,storageSeed:next.storage,results:{reasoning:{pending:true},probe:{}}});
+ await wait();assert.equal(opsOf(last.calls,'reasoning')[0].job.reasoningScanRight,true);
+ last.storage.current.reasoningAttempts=24;await last.sandbox.tick();
+ assert.match(routeOf(last.calls,'/failure')[0].body.message,/切换超时/);
+ assert.equal(opsOf(last.calls,'send').length,0);
+});
+
 for(const hasImages of [false,true])test('reasoning is confirmed before upload or fill and survives a worker restart; images='+hasImages,async()=>{
  const task={id:'session-management',threadId:THREAD,text:'hello',reasoningEffort:'high'};
  const info={editor:true,threadId:THREAD,assistants:1,users:1};
@@ -2308,8 +2726,8 @@ test('new conversation ID is persisted after submission and guards subsequent na
  assert.equal(routeOf(calls,'/failure').length,1);assert.equal(routeOf(calls,'/result').length,0);
 });
 
-test('opening has a global deadline even while Chat mode never settles',async()=>{
- const {sandbox,storage,calls}=openingWorker({editor:true,needsChat:true,threadId:THREAD});await wait();
+test('opening has a global deadline even while the product is unknown',async()=>{
+ const {sandbox,storage,calls}=openingWorker({editor:true,product:'unknown',threadId:THREAD});await wait();
  storage.current=openingJob({openedAt:Date.now()-91000});await sandbox.tick();
  assert.equal(routeOf(calls,'/failure').length,1);assert.equal(opsOf(calls,'chat').length,0);
 });
@@ -2581,7 +2999,7 @@ for(const withGenerated of [false,true])test('52a9b9e2fa1a: external previews pr
   canvasExports++;throw new DOMException('Tainted canvases may not be exported.','SecurityError');
  }});
  const {sandbox,storage,calls}=worker({state:task});await wait();
- sandbox.document=document;sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
+ sandbox.document=chatGPTDocument(document);sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
  sandbox.chrome.scripting.executeScript=async({args:[op,job]})=>[{result:await sandbox.pageStep(op,job)}];
  const fetch=sandbox.fetch;
  sandbox.fetch=async(url,options)=>url===generated?new Response(animatedGif()):fetch(url,options);
@@ -2684,7 +3102,7 @@ test('a responsive ChatGPT SVG diagram is returned as a readable PNG between its
 test('real page extraction feeds the worker image upload without waiting for count growth',async()=>{
  const fixture=splitReplyFixture(),task={id:'dom-pipeline',threadId:THREAD,text:'new prompt'};
  const {sandbox,storage,calls}=worker({state:task});await wait();
- sandbox.document=fixture.document;sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
+ sandbox.document=chatGPTDocument(fixture.document);sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
  sandbox.chrome.scripting.executeScript=async({args:[op,job]})=>{
   calls.push({op});
   if(op==='image')return [{result:{base64:Buffer.from('fake-png').toString('base64')}}];
@@ -2787,7 +3205,7 @@ test('inactive collection originals can hydrate after one focus and restore the 
  const fixture=imageCollectionFixture({pending:true});
  const task={id:'collection-hydration',threadId:THREAD,text:'three shapes'};
  const {sandbox,storage,calls}=worker({state:task});await wait();
- sandbox.document=fixture.document;sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
+ sandbox.document=chatGPTDocument(fixture.document);sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
  sandbox.chrome.scripting.executeScript=async({args:[op,job]})=>[{result:await sandbox.pageStep(op,job)}];
  let active=42;const selections=[];
  sandbox.chrome.tabs.get=async id=>({id,url:'https://chatgpt.com/c/'+THREAD,windowId:7,active:id===active});
@@ -2825,7 +3243,7 @@ test('real collection DOM passes three distinct originals through worker uploads
   if(new URL(url).pathname==='/result-asset')uploads.push(Buffer.from(options.body));
   return fetchBridge(url,options);
  };
- sandbox.document=fixture.document;sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
+ sandbox.document=chatGPTDocument(fixture.document);sandbox.location={href:'https://chatgpt.com/c/'+THREAD,pathname:'/c/'+THREAD};
  sandbox.chrome.scripting.executeScript=async({args:[op,job]})=>{calls.push({op});return [{result:await sandbox.pageStep(op,job)}];};
  storage.current={...task,tabId:1,phase:'waiting',sentText:'three shapes',sentAt:Date.now()-10000,
   baseline:0,userBaseline:0,submittedConfirmed:true,submittedUserId:'collection-user'};
@@ -2886,8 +3304,9 @@ for(const previous of ['chatgpt','gemini','deepseek'])for(const next of ['chatgp
   for(let i=0;i<30&&!calls.some(c=>c.route==='/progress'||c.route==='/failure');i++)await wait();
   assert.equal(routeOf(calls,'/failure').length,0);
   assert.deepEqual(calls.filter(c=>c.op).map(c=>[c.op,c.provider,c.tabId]),[['stop',previous==='chatgpt'?'chatgptPageStep':previous==='gemini'?'geminiPageStep':'deepseekPageStep',1]]);
-  assert.equal(calls.filter(c=>c.created).length,1);assert.equal(storage.current.id,'new-task');assert.equal(storage.current.provider,next);
-  assert.equal(storage.current.phase,'opening');assert.ok(calls.find(c=>c.created).created.url.startsWith(new URL(urls[next]).origin+'/'));
+  const current=storage[next==='chatgpt'?'current':'current:'+next];
+  assert.equal(calls.filter(c=>c.created).length,1);assert.equal(current.id,'new-task');assert.equal(current.provider,next);
+  assert.equal(current.phase,'opening');assert.ok(calls.find(c=>c.created).created.url.startsWith(new URL(urls[next]).origin+'/'));
  });
 }
 
@@ -2897,11 +3316,207 @@ test('the actual extension entry routes Gemini to its own URL and advertises its
   tabs:{create:async options=>{calls.push({created:options});return {id:9};},get:async()=>({active:false,windowId:1}),query:async()=>[{id:7}],update:async id=>{calls.push({activated:id});}}},
   fetch:async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>String(url).endsWith('/state')?{job:task}:{ok:true}};}});
  for(let i=0;i<20&&!calls.some(c=>c.url?.endsWith('/progress'));i++)await wait();
- assert.ok(calls.find(c=>c.url?.endsWith('/state')).options.headers['x-bridge-capabilities'].includes('provider-gemini-v1'));
+ const capabilities=calls.find(c=>c.url?.endsWith('/state')).options.headers['x-bridge-capabilities'].split(',');
+ assert.ok(capabilities.includes('provider-gemini-v1'));
+ assert.ok(capabilities.includes('provider-chatgpt-unified-v1'));
+ assert.equal(capabilities.includes('web-modes'),false);
+ assert.ok(capabilities.includes('chatgpt-model-picker-v1'));
  assert.deepEqual(plain(calls.find(c=>c.created).created),{url:'https://gemini.google.com/app/0123456789abcdef',active:false});
- assert.equal(storage.current.provider,'gemini');assert.equal(storage.current.phase,'opening');
- assert.equal(storage.current.previousResourceTab,7);assert.equal(calls.find(c=>c.activated).activated,9);
+ assert.equal(storage['current:gemini'].provider,'gemini');assert.equal(storage['current:gemini'].phase,'opening');
+ assert.equal(storage['current:gemini'].previousResourceTab,7);assert.equal(calls.find(c=>c.activated).activated,9);
  assert.equal(JSON.parse(calls.find(c=>c.url?.endsWith('/progress')).options.body).provider,'gemini');
+});
+
+for(const condition of ['expired','cancelled','gone','replaced','submitted'])test('slow ChatGPT reply cannot cause a late Gemini send: '+condition,async()=>{
+ const first={provider:'chatgpt',mode:'chat',id:'chat'};
+ const second={provider:'gemini',mode:'chat',id:'gemini',deadlineAt:condition==='expired'?1000:60000,text:'hello'};
+ const stored={current:{...first,tabId:1,phase:'returning',reply:{threadId:THREAD,imageCount:1,segments:[{type:'image',asset:0}]}},
+  'current:gemini':{...second,tabId:2,phase:'filled'}};
+ let now=0;
+ const calls=[];
+ const sandbox=sandboxOf({
+  chrome:{...stubChrome(),storage:{local:{
+   get:async()=>structuredClone(stored),set:async data=>Object.assign(stored,plain(data)),
+  }},tabs:{
+   get:async id=>({id,url:id===1?'https://chatgpt.com/':'https://gemini.google.com/app'}),remove:async()=>{},
+  },scripting:{executeScript:async({args:[op]})=>{
+   calls.push(op);return [{result:op==='image'?{base64:'AQID'}:{editor:true,visibility:'visible'}}];
+  }}},
+  fetch:async(url,options)=>{
+   const route=new URL(url).pathname;
+   calls.push(route);
+   if(route==='/state')return {ok:true,json:async()=>({jobs:[first,second]})};
+   if(route==='/result-asset')now+=20000;
+   if(route==='/progress'){
+    const {id,provider,phase}=JSON.parse(options.body);
+    if(phase!=='before-send')throw Error('expected a before-send check');
+    calls.push([id,provider,now]);
+    if(condition==='gone')return {ok:false,status:409};
+   }
+   return {ok:true,json:async()=>({ok:true,cancelled:condition==='cancelled'&&now>0,
+    deadlineAt:condition==='replaced'?90000:second.deadlineAt,submitted:condition==='submitted'})};
+  },
+ });
+ sandbox.Date={now:()=>now};
+ await wait();
+ assert.ok(calls.includes('/result'));
+ assert.ok(!calls.includes('send'));
+ assert.ok(!calls.includes('/failure'));
+ assert.equal(stored['current:gemini'].phase,condition==='submitted'?'sending':'filled');
+ if(condition!=='expired')assert.deepEqual(calls.find(Array.isArray),['gemini','gemini',20000]);
+});
+
+test('a replacement attempt cannot inherit a filled draft from the same provider and request ID',async()=>{
+ const state={id:'replaced',provider:'chatgpt',mode:'chat',text:'a new request',deadlineAt:Date.now()+60000};
+ const current={...state,tabId:1,phase:'filled',sentText:'an old request',deadlineAt:state.deadlineAt-30000};
+ const {calls}=worker({state,storageSeed:{current},results:{inspect:{editor:true},send:{clicked:true}}});
+ await wait();
+ assert.equal(opsOf(calls,'send').length,0);
+ assert.equal(routeOf(calls,'/failure').length,0);
+});
+
+for(const provider of ['chatgpt','gemini','deepseek'])test(provider+' requires a fresh bridge check before persisting send intent',async()=>{
+ const task={provider,id:'bridge-check',mode:'chat',text:'hello',images:[],deadlineAt:Date.now()+60000};
+ const key=provider==='chatgpt'?'current':'current:'+provider;
+ const stored={[key]:{...task,phase:'filled',tabId:1,openedAt:Date.now(),sentText:'hello'}};
+ const domains={chatgpt:'chatgpt.com',gemini:'gemini.google.com',deepseek:'chat.deepseek.com'};
+ const calls=[];
+ let status='offline';
+ const sandbox=sandboxOf({
+  chrome:{...stubChrome(),storage:{local:{
+   get:async()=>structuredClone(stored),set:async data=>Object.assign(stored,plain(data)),
+  }},tabs:{get:async()=>({url:'https://'+domains[provider]+'/'})},
+  scripting:{executeScript:async({args:[op]})=>{
+   if(op==='send')calls.push(['send',stored[key].phase]);
+   return [{result:{product:provider,editor:true,clicked:true}}];
+  }}},
+  fetch:async(url,options)=>{
+   const route=new URL(url).pathname;
+   if(route==='/state')return {ok:true,json:async()=>({jobs:[task]})};
+   if(route==='/progress'){
+    const {id,provider}=JSON.parse(options.body);
+    calls.push([id,provider,status]);
+    if(status==='offline')throw Error('temporary network error');
+   }
+   // Older connectors support /progress but only report cancellation.
+   return {ok:true,json:async()=>({ok:true,cancelled:false})};
+  },
+ });
+ await wait();
+ assert.equal(stored[key]?.phase,'filled');
+ assert.equal(stored[key].sentAt,undefined);
+ status='connected';await sandbox.tick();
+ assert.deepEqual(calls,[[task.id,provider,'offline'],[task.id,provider,'connected'],['send','sending']]);
+});
+
+test('parallel extension polling resumes three persisted tabs and cancels only the requested provider',async()=>{
+ const tasks=['chatgpt','gemini','deepseek'].map(provider=>({id:'same-id',provider,mode:'chat',text:'question',images:[]}));
+ const threads=[THREAD,'0123456789abcdef','ca37877b-db66-4a69-a97a-337f3d15387d'];
+ const urls=['https://chatgpt.com/c/','https://gemini.google.com/app/','https://chat.deepseek.com/a/chat/s/'];
+ const keys=['current','current:gemini','current:deepseek'];
+ const storage=Object.fromEntries(tasks.map((task,i)=>[keys[i],{
+  ...task,tabId:i+1,phase:'waiting',threadId:threads[i],sentAt:Date.now(),userBaseline:0,submittedConfirmed:true,
+ }]));
+ const calls=[];
+ const sandbox=sandboxOf({
+  chrome:{...stubChrome(),storage:{local:{
+   get:async key=>Object.fromEntries((Array.isArray(key)?key:[key]).map(name=>[name,storage[name]])),
+   set:async value=>Object.assign(storage,plain(value)),
+  }},tabs:{
+   get:async id=>({id,url:urls[id-1]+threads[id-1]}),
+   create:async()=>assert.fail('resumed tabs must not reopen'),
+   remove:async id=>calls.push({removed:id}),
+  },scripting:{executeScript:async({target,args:[op]})=>{
+   const tab=target.tabId;
+   calls.push({tab,op});
+   return [{result:{product:tasks[tab-1].provider,threadId:threads[tab-1],submitted:true,stopping:true,owns:true,busy:true,turnId:'u1'}}];
+  }}},
+  fetch:async(url,options)=>{
+   const route=new URL(url).pathname;
+   if(route==='/state')assert.match(options.headers['x-bridge-capabilities'],/parallel-providers-v1/);
+   if(options?.body)calls.push({route,body:JSON.parse(options.body)});
+   return {ok:true,json:async()=>route==='/state'?{jobs:tasks.map(task=>({...task}))}:{}};
+  },
+ });
+ await wait();
+ assert.deepEqual(calls.filter(c=>c.op==='inspect').map(c=>c.tab).sort(),[1,2,3]);
+ tasks[2].cancelled=true;
+ await sandbox.tick();
+ assert.deepEqual(calls.filter(c=>c.op==='stop').map(c=>c.tab),[3]);
+ assert.deepEqual(calls.filter(c=>c.route==='/failure').map(c=>c.body.provider),['deepseek']);
+ assert.deepEqual(calls.filter(c=>c.removed).map(c=>c.removed),[3]);
+ assert.equal(storage['current:deepseek'],null);
+ assert.equal(storage.current.phase,'waiting');
+ assert.equal(storage['current:gemini'].phase,'waiting');
+ assert.equal(calls.some(c=>c.op==='send'),false);
+});
+
+test('parallel polling migrates an in-flight legacy Gemini record without resubmitting it',async()=>{
+ const task={id:'legacy-gemini',provider:'gemini',mode:'chat',text:'question',images:[]};
+ const threadId='0123456789abcdef',calls=[];
+ const storage={current:{...task,tabId:7,threadId,phase:'waiting',sentAt:Date.now()}};
+ sandboxOf({
+  chrome:{...stubChrome(),storage:{local:{
+   get:async()=>({...storage}),set:async values=>Object.assign(storage,plain(values)),
+  }},tabs:{
+   get:async()=>({url:'https://gemini.google.com/app/'+threadId}),
+   create:async()=>assert.fail('the durable task must be resumed'),
+  },scripting:{executeScript:async({target,args:[op]})=>{
+   calls.push([target.tabId,op]);
+   return [{result:{owns:true,busy:true,turnId:'u1',threadId}}];
+  }}},
+  fetch:async url=>({ok:true,json:async()=>String(url).endsWith('/state')?{jobs:[task]}:{}}),
+ });
+ await wait();
+ assert.equal(storage.current,null);
+ assert.equal(storage['current:gemini'].phase,'waiting');
+ assert.deepEqual(calls,[[7,'inspect']]);
+});
+
+test('parallel polling yields to ChatGPT native skill selection until it releases focus',async()=>{
+ const chatgpt={id:'skill-task',provider:'chatgpt',mode:'chat',skill:{name:'summarize'},text:'question',images:[]};
+ const gemini={id:'gemini-peer',provider:'gemini',mode:'chat',text:'another question',images:[]};
+ const storage={current:{...chatgpt,tabId:7,phase:'skill',skillFocusStarted:true,openedAt:Date.now()}};
+ const calls=[];
+ let chosen=false;
+ const sandbox=sandboxOf({
+  chrome:{...stubChrome(),storage:{local:{
+   get:async()=>({...storage}),set:async values=>Object.assign(storage,plain(values)),
+  }},tabs:{
+   get:async id=>({url:id===7?'https://chatgpt.com/':'https://gemini.google.com/app',active:true}),
+   create:async options=>{calls.push(options.url);return {id:8};},
+  },scripting:{executeScript:async({args:[op]})=>{
+   assert.equal(op,'skill');
+   return [{result:chosen?{applied:true,id:'skill-id',name:'summarize'}:{pending:true}}];
+  }}},
+  fetch:async url=>({ok:true,json:async()=>String(url).endsWith('/state')?{jobs:[chatgpt,gemini]}:{}}),
+ });
+ await wait();
+ assert.equal(storage.current.phase,'skill');
+ assert.deepEqual(calls,[]);
+ chosen=true;
+ await sandbox.tick();
+ assert.equal(storage.current.skillApplied.name,'summarize');
+ assert.deepEqual(calls,['https://gemini.google.com/app']);
+});
+
+test('reference-image caches with the same request ID belong to their own provider',async()=>{
+ const requests=[];
+ const sandbox=sandboxOf({fetch:async url=>{
+  const parsed=new URL(url);
+  const provider=parsed.searchParams.get('provider');
+  if(provider)requests.push(provider);
+  return {ok:true,json:async()=>({job:null}),
+   arrayBuffer:async()=>new Uint8Array([provider==='gemini'?2:1]).buffer};
+ }});
+ await wait();
+ const task={id:'shared-id',images:[{index:0}]};
+ const chat={...task,provider:'chatgpt'},gemini={...task,provider:'gemini'};
+ assert.equal((await sandbox.loadInputs(chat))[0].base64,'AQ==');
+ assert.equal((await sandbox.loadInputs(gemini))[0].base64,'Ag==');
+ sandbox.clearInputs('chatgpt');
+ assert.equal((await sandbox.loadInputs(gemini))[0].base64,'Ag==');
+ assert.deepEqual(requests,['chatgpt','gemini']);
 });
 
 test('streaming inspect reports light progress without full reply serialization until stop disappears',async()=>{

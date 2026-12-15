@@ -16,11 +16,14 @@ function interactionEventOf(session) {
 
 function createQQPlatform(config) {
   const users = new Set(config.allowedUsers);
+  const canAccess = session => session.platform === 'qq' && (session.isDirect
+    ? users.has('*') || users.has(session.userId)
+    : session.isDirect === false && config.groupChat === true);
   return {
     id: 'qq', label: 'QQ', maxPassiveReplies: 5, read: sessionSegments,
-    accepts: session => session.platform === 'qq' && (session.isDirect
-      ? users.has('*') || users.has(session.userId)
-      : config.groupChat === true && !!session.stripped?.appel),
+    canAccess,
+    accepts: session => canAccess(session) && (session.isDirect || session.stripped?.atSelf === true
+      || (session.stripped?.appel === true && !!interactionEventOf(session))),
     // Keep legacy owner keys; adding another platform must namespace its owners.
     owner: session => session.userId,
     generationDeadline: session => session ? session.timestamp + 270000 : Infinity,

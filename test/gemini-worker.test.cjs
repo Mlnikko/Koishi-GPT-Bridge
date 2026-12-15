@@ -4,12 +4,13 @@ const source=['worker-state.js','provider-settings.js','providers/gemini/setting
 const task={id:'gemini-task',provider:'gemini',mode:'chat',text:'prompt',images:[]};
 const plain=v=>JSON.parse(JSON.stringify(v));
 function worker(current,result,tabs={},windows){
- const storage={current},calls=[];const sandbox={Date,inputs:new Map(),loadInputs:async()=>[],geminiPageStep(){},geminiOriginalImage(){},
-  api:async(route,body)=>{calls.push({route,body});return {};},uploadAsset:async(...args)=>{calls.push({upload:args});},
-  chrome:{windows,storage:{local:{get:async()=>storage,set:async data=>Object.assign(storage,plain(data))}},
+ const values={'current:gemini':current},calls=[];
+ const storage={get current(){return values['current:gemini'];},set current(value){values['current:gemini']=value;}};const sandbox={Date,clearInputs(){},loadInputs:async()=>[],geminiPageStep(){},geminiOriginalImage(){},
+  api:async(route,body)=>{calls.push({route,body});return {ok:true,cancelled:false};},uploadAsset:async(...args)=>{calls.push({upload:args});},
+  chrome:{windows,storage:{local:{get:async()=>values,set:async data=>Object.assign(values,plain(data))}},
    tabs:{get:async()=>({url:'https://gemini.google.com/app/0123456789abcdef'}),create:async()=>({id:4}),remove:async()=>{},...tabs},
    scripting:{executeScript:async options=>{const [op,job]=options.args;calls.push({op,job});return [{result:await result(op,job)}];}}}};
- vm.createContext(sandbox);vm.runInContext(source,sandbox);return {storage,calls,step:job=>vm.runInContext('geminiWorker',sandbox).step({job:job||task})};
+ vm.createContext(sandbox);vm.runInContext(source,sandbox);return {storage,calls,step:(job,options)=>vm.runInContext('geminiWorker',sandbox).step({job:job||task,...options})};
 }
 const current=extra=>({...task,tabId:4,threadId:'0123456789abcdef',baseline:['old'],openedAt:Date.now()-15000,...extra});
 test('a resumed Gemini worker never repeats an uncertain send',async()=>{
@@ -32,6 +33,24 @@ test('Gemini return phase resumes uploaded images and tags the final receipt',as
 test('Gemini waits for complete and stable replies rather than returning a partial image',async()=>{
  const w=worker(current({phase:'waiting',sentAt:Date.now(),turnId:'new'}),()=>({owns:true,turnId:'new',threadId:'0123456789abcdef',busy:false,completed:true,loading:true,images:1,signature:'preview'}));
  await w.step();assert.equal(w.storage.current.phase,'waiting');assert.equal(w.calls.some(c=>c.route==='/result'),false);
+});
+
+test('parallel Gemini revisits a reply hidden by a peer task while respecting a manually selected tab',async()=>{
+ for(const activeTab of [7,9]){
+  let active=activeTab;
+  const changes=[];
+  const w=worker(current({phase:'waiting',sentAt:Date.now(),turnId:'new'}),()=>({
+   owns:true,turnId:'new',threadId:'0123456789abcdef',busy:true,visibility:active===4?'visible':'hidden',
+  }),{
+   get:async id=>({url:'https://gemini.google.com/app/0123456789abcdef',windowId:1,active:active===id}),
+   query:async()=>[{id:active}],
+   update:async id=>{active=id;changes.push(id);},
+  });
+  await w.step(task,{parallel:true,taskTabs:new Set([4,7])});
+  assert.deepEqual(changes,activeTab===7?[4]:[]);
+  assert.equal(w.calls.filter(call=>call.op==='inspect').length,activeTab===7?2:1);
+  assert.equal(w.storage.current.phase,'waiting');
+ }
 });
 
 test('Gemini image generation may exceed the navigation timeout without failing',async()=>{

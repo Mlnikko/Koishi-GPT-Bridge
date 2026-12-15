@@ -2,11 +2,12 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { Delivery } = require('./delivery.cjs');
+const { Delivery, defaultRetryCommand } = require('./delivery.cjs');
 const { JobQueue } = require('../core/queue.cjs');
+const { FORMAT_VERSION } = require('../core/conversations.cjs');
 const { submissionText, imagesOf } = require('../core/message.cjs');
-const { modeOf, modeLabel, normalizeMode } = require('../core/modes.cjs');
-const { providerOf, providerContextOf } = require('../core/providers.cjs');
+const { modeOf } = require('../core/modes.cjs');
+const { providerOf, providerLabel, providerSettingsOf } = require('../core/providers.cjs');
 const { reasoningLabel } = require('../core/web-providers.cjs');
 const { textMessage, safeReason } = require('../lib/feedback.cjs');
 const { downloadImage } = require('../lib/image.cjs');
@@ -17,24 +18,29 @@ const { createImageJobs } = require('./image-jobs.cjs');
 
 const STATUS_LABELS = { queued: '排队中', running: '处理中', ready: '回复已取回', failed: '处理失败', cancelled: '已取消', interrupted: '服务重启，状态待确认' };
 
-function formatJobStatus(j, { providers }) {
+function formatJobStatus(j, { providers, retryCommand }) {
   let label = '模型';
   try { label = providers.forRecord(j).label; } catch {}
   const provider = providerOf(j);
   const inputImages = imagesOf(j.input).length;
-  return `任务 ${j.id}：${j.status === 'running' ? label + '处理中（' + modeLabel(j) + '）' : STATUS_LABELS[j.status] || j.status}，已等待 ${Math.floor((Date.now() - j.createdAt) / 1000)} 秒。`
+  const delivery = j.delivery === 'sent' ? '成功'
+    : j.deliveryErrorCode === 'delivery_uncertain' ? '送达待确认'
+    : j.deliveryErrorCode === 'reply_limit' ? '待继续'
+    : j.delivery === 'failed' ? '失败' : '待发送';
+  return `任务 ${j.id}：${j.status === 'running' ? label + '处理中' : STATUS_LABELS[j.status] || j.status}，已等待 ${Math.floor((Date.now() - j.createdAt) / 1000)} 秒。`
     + (j.progress && j.status === 'running' ? `\n${j.progress}` : '')
     + (j.sessionId ? `\n会话：${j.sessionId}` : '\n独立任务（不绑定网页会话）')
     + (j.skill ? `\n网页技能：@${j.skill.name}` : '')
     + (j.reasoningEffort ? `\n推理程度：${reasoningLabel(j.reasoningEffort, modeOf(j), provider)}` : '')
     + (j.webModel ? `\n网页模型：${j.webModel}` : '')
     + (inputImages ? `\n参考图片：${inputImages} 张` : '')
-    + (j.status === 'ready' ? `\n回复发送：${j.delivery === 'sent' ? '成功' : j.deliveryErrorCode === 'delivery_uncertain' ? '送达待确认' : j.delivery === 'failed' ? '失败' : '待发送'}（已确认 ${j.deliveryCursor || 0} 段）。可发送「/task retry ${j.id}」。` : '')
+    + (j.status === 'ready' ? `\n回复发送：${delivery}（已确认 ${j.deliveryCursor || 0} 段）。可发送「${retryCommand(j.id)}」。` : '')
     + (j.deliveryError ? `\n发送详情：${textMessage(j.deliveryError)}` : '')
     + (j.error ? `\n${textMessage(j.error)}` : '');
 }
 
-function createBot(config, { chats, skills, providers, platforms, logger, onGeneratedImages, permissions = new CommandPermissions(config, { platforms }), imageLoader = downloadImage }) {
+function createBot(config, { chats, skills, providers, platforms, logger, onGeneratedImages, retryCommand = defaultRetryCommand,
+  permissions = new CommandPermissions(config, { platforms }), imageLoader = downloadImage }) {
   const { dataDir: root, maxTextChars, maxReplyChars, maxInputImages, maxInputBytes,
     sendTimeoutMs, mediaSendTimeoutMs, replyTimeoutMs } = config;
   const sessions = new Map();
@@ -66,15 +72,15 @@ function createBot(config, { chats, skills, providers, platforms, logger, onGene
       }
       q.save(j);
     }
-  }, { maxImages: maxInputImages, maxChars: maxTextChars });
+  }, { maxImages: maxInputImages, maxChars: maxTextChars, migrateJobTopic: chats.migrateJobTopic?.bind(chats) });
 
   const fresh = s => platforms.forSession(s).isFresh(s);
   const userOwner = s => platforms.forSession(s).owner(s);
   const owner = s => conversationOwner(s, userOwner(s), config);
   const imageJobs = createImageJobs({ queue: q, providers, sessions, userOwner, conversation });
   const send = (...args) => delivery.send(...args);
-  const status = j => formatJobStatus(j, { providers });
-  const delivery = new Delivery({ platforms, save: job => q.save(job), status, maxChars: maxTextChars,
+  const status = j => formatJobStatus(j, { providers, retryCommand });
+  const delivery = new Delivery({ platforms, save: job => q.save(job), status, retryCommand, maxChars: maxTextChars,
     maxTotal: maxReplyChars, sendTimeoutMs, mediaSendTimeoutMs });
   const deliver = (job, session) => delivery.deliver(job, session, {
     beforeSend: acknowledgements.get(job.id),
@@ -93,7 +99,7 @@ function createBot(config, { chats, skills, providers, platforms, logger, onGene
     let chat;
     try { chat = chats.ensure(owner(session), conversation(session), defaultChatName(session, config)); }
     catch (err) { return textMessage(safeReason(err.message)); }
-    const mode = modeOf(chat), settings = { ...providerContextOf(chat) };
+    const mode = modeOf(chat), settings = { ...providerSettingsOf(chat) };
     let provider;
     try { provider = providers.forRecord(chat); } catch (err) { return textMessage(safeReason(err.message)); }
     let duplicate;
@@ -106,7 +112,7 @@ function createBot(config, { chats, skills, providers, platforms, logger, onGene
     preparing.add(chat);
     let staging;
     try {
-      const skill = mode === 'work' && settings.skill ? skills.read(settings.skill) : undefined;
+      const skill = provider.id === 'chatgpt' && settings.skill ? skills.read(settings.skill) : undefined;
       if (sources.length) staging = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-input-'));
       const prepared = [];
       for (const segment of segments) {
@@ -118,11 +124,12 @@ function createBot(config, { chats, skills, providers, platforms, logger, onGene
       if (modeOf(chat) !== mode) throw Error('会话模式已变化，请重新发送消息');
       if (providers.forRecord(chat).id !== provider.id) throw Error('会话供应商已变化，请重新发送消息');
       providers.forTask({ mode, provider: provider.id, input: prepared, skill,
-        webModel: mode === 'chat' ? settings.webModel : undefined,
+        webModel: settings.webModel,
         reasoningEffort: settings.reasoningEffort });
       const { job, duplicate: again } = q.enqueue({ owner: owner(session), conversation: conversation(session),
-        messageId: session.messageId, sessionId: chat.id, mode, provider: provider.id, reasoningEffort: settings.reasoningEffort,
-        webModel: mode === 'chat' ? settings.webModel : undefined,
+        messageId: session.messageId, sessionId: chat.id, topicVersion: FORMAT_VERSION,
+        mode, provider: provider.id, reasoningEffort: settings.reasoningEffort,
+        webModel: settings.webModel,
         skill, segments: prepared });
       if (again) return config.notifyProgress ? status(job) : undefined;
       sessions.set(job.id, session);
@@ -153,23 +160,15 @@ function createBot(config, { chats, skills, providers, platforms, logger, onGene
     const personal = q.find(id, userOwner(session), channel);
     return imageJobs.isImageJob(personal) ? personal : undefined;
   };
-  async function switchMode(session, target) {
-    const mode = normalizeMode(target);
-    const chat = chats.ensure(owner(session), conversation(session), defaultChatName(session, config));
-    if (busy(chat)) throw Error('当前会话正在处理任务，请等待完成或用 /task stop 停止后再切换模式');
-    chats.setMode(chat, mode);
-    return '已切换到' + modeLabel(chat) + '。直接发消息即可。'
-      + '\n聊天与工作模式的上下文分别保留；/chat new 开启新话题。';
-  }
   async function connectionStatus(session, id) {
     const job = currentJob(session, id);
     if (id) return job ? status(job) : '未找到你的任务';
-    const chat = previewChat(session), mode = modeOf(chat), settings = providerContextOf(chat);
+    const chat = previewChat(session), settings = providerSettingsOf(chat);
     let connection;
     try { connection = await providers.forRecord(chat).status(settings); }
     catch (err) { connection = safeReason(err.message); }
-    return textMessage('当前模式：' + modeLabel(chat) + '\n' + connection
-      + (mode === 'work' ? '\n当前技能：' + (settings.skill || '未启用') : ''))
+    return textMessage('当前后台：' + providerLabel(chat) + '\n' + connection
+      + (providerOf(chat) === 'chatgpt' ? '\n当前技能：' + (settings.skill || '未启用') : ''))
       + '\n' + (job ? status(job) : '当前会话暂无任务');
   }
   function taskStatus(session, id) {
@@ -177,17 +176,21 @@ function createBot(config, { chats, skills, providers, platforms, logger, onGene
     return job ? status(job) : id ? '未找到你的任务' : '当前会话暂无任务';
   }
   async function notifyProgress() {
-    const j = q.active?.job, s = j && sessions.get(j.id);
-    if (!j || imageJobs.isImageJob(j) || j.status !== 'running' || !s || j.progressNotified || !config.notifyProgress
-      || Date.now() - j.startedAt < 60000 || !fresh(s)) return;
-    j.progressNotified = true;
-    await send(s, `任务 ${j.id} 仍在处理。`).catch(() => {});
+    const notifications = [];
+    for (const { job } of q.active.values()) {
+      const session = sessions.get(job.id);
+      if (imageJobs.isImageJob(job) || job.status !== 'running' || !session || job.progressNotified
+        || Date.now() - job.startedAt < 60000 || !fresh(session)) continue;
+      job.progressNotified = true;
+      notifications.push(send(session, `任务 ${job.id} 仍在处理。`).catch(() => {}));
+    }
+    await Promise.all(notifications);
   }
   return {
     forward,
     findImageJob: imageJobs.findImageJob,
     submitImage: imageJobs.submitImage,
-    busy, owner, userOwner, currentChat, previewChat, ensureChat, currentJob, connectionStatus, taskStatus, switchMode, notifyProgress,
+    busy, owner, userOwner, currentChat, previewChat, ensureChat, currentJob, connectionStatus, taskStatus, notifyProgress,
     stop(session, id) {
       const job = currentJob(session, id);
       if (!job) return '未找到你的任务';

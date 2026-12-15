@@ -11,20 +11,43 @@ const fullJob = (queue, index = 0) => {
   return queue.find(entry.id, entry.owner, entry.conversation);
 };
 
+test('同一真实目录只能有一个活动队列，初始化失败后可以重试', t => {
+  const dir = root(), alias = path.join(dir, 'alias');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.symlinkSync(dir, alias, 'junction');
+  const open = () => new JobQueue(alias, () => assert.fail('must not submit'));
+  const first = new JobQueue(dir, () => assert.fail('must not submit'));
+  const job = first.enqueue(input('one')).job;
+  assert.throws(open, /任务目录正在使用/);
+  assert.equal(first.find(job.id, job.owner, job.conversation).status, 'queued');
+  first.close();
+  const read = t.mock.method(fs, 'readdirSync', () => { throw Error('read failed'); });
+  assert.throws(open, /read failed/);
+  read.mock.restore();
+  const reloaded = open();
+  assert.equal(reloaded.jobs[0].status, 'interrupted');
+  reloaded.close();
+});
+
 test('web skill snapshots survive edits, deduplication and restart without touching user input', () => {
   const { parseSkill } = require('../../src/core/skills.cjs');
   const dir = root(), q = new JobQueue(dir, () => assert.fail('must not submit'));
   const skill = parseSkill('---\nname: summarize\ndescription: 整理\n---\n原始技能指令', 'summarize');
   assert.throws(() => q.enqueue({ ...input('bad'), skill: { ...skill, instructions: 'tampered' } }), /快照/);
-  const first = q.enqueue({ ...input('web'), skill }).job;
+  assert.throws(() => q.enqueue({ ...input('gemini'), skill, provider: 'gemini' }), /不支持.*技能/);
+  const first = q.enqueue({ ...input('web'), skill, mode: 'chat', reasoningEffort: 'high', webModel: 'auto' }).job;
+  assert.equal(first.mode, 'chat');
+  assert.equal(first.webModel, 'auto');
+  assert.equal(first.reasoningEffort, 'high');
   skill.instructions = 'changed';
   assert.equal(first.skill.instructions, '原始技能指令');
   assert.equal(q.enqueue({ ...input('web'), skill }).job, first);
   assert.equal(first.input[0].text, 'a cat');
+  q.close();
   const restored = new JobQueue(dir, () => assert.fail('must not submit'));
   assert.equal(restored.jobs.length, 1);
   assert.ok(restored.jobs.every((entry, index) => fullJob(restored, index).skill.instructions === '原始技能指令' && entry.status === 'interrupted'));
-  q.close(); restored.close();
+  restored.close();
 });
 for (const [ext, bytes] of [
   ['png', require('../../scripts/vision-fixture.cjs').visionPng({ width: 32, height: 32 })],
@@ -36,6 +59,7 @@ for (const [ext, bytes] of [
   const j=q.enqueue(input('media-receipt')).job;j.status='running';q.save(j);
   fs.writeFileSync(path.join(j.dir,'result-0.'+ext),bytes);
   fs.writeFileSync(path.join(j.dir,'result.json'),JSON.stringify({id:j.id,segments:[{type:'image',asset:0}]}));
+  q.close();
   const recovered=new JobQueue(dir,()=>assert.fail('must not resubmit'));
   assert.equal(recovered.jobs[0].status,'ready');
   assert.equal(fullJob(recovered).output[0].mime,{'png':'image/png','gif':'image/gif','jpg':'image/jpeg','webp':'image/webp'}[ext]);
@@ -58,6 +82,7 @@ test('an incomplete or ambiguous media receipt remains interrupted: ' + fault, (
     fs.symlinkSync(path.join(dir,'outside.gif'),path.join(j.dir,'result-0.gif'));
   }
   fs.writeFileSync(path.join(j.dir,'result.json'),JSON.stringify({id:j.id,segments:[{type:'image',asset:0}]}));
+  q.close();
   const recovered=new JobQueue(dir,()=>assert.fail('must not resubmit'));
   assert.equal(recovered.jobs[0].status,'interrupted');
 });
@@ -69,6 +94,7 @@ test('queued reasoning is validated and retained across restarts and duplicate m
   assert.equal(first.reasoningEffort, 'high');
   const duplicate = q.enqueue({ ...input('m1'), reasoningEffort: 'pro' });
   assert.equal(duplicate.job.reasoningEffort, 'high'); assert.equal(duplicate.duplicate, true);
+  q.close();
   const recovered = new JobQueue(dir, () => assert.fail('must not resubmit'));
   assert.equal(fullJob(recovered).reasoningEffort, 'high');
 });
@@ -79,6 +105,7 @@ test('restart recovers an acknowledged structured result without resubmitting', 
   j.status = 'running'; q.save(j);
   const segments = [{ type: 'text', text: 'already generated' }];
   fs.writeFileSync(path.join(j.dir, 'result.json'), JSON.stringify({ id: j.id, segments }));
+  q.close();
   const recovered = new JobQueue(dir, () => assert.fail('must not resubmit'));
   assert.equal(recovered.jobs[0].status, 'ready');
   assert.deepEqual(fullJob(recovered).output, segments);
@@ -119,6 +146,7 @@ test('a recovery write failure keeps the collected reply visible and deduplicate
   blocked = false;
   assert.equal(queue.find(job.id, job.owner, job.conversation), duplicate);
   assert.equal(JSON.parse(fs.readFileSync(file)).status, 'ready');
+  queue.close();
   const restarted = open();
   assert.deepEqual(restarted.duplicate(job.owner, job.conversation, job.messageId).output, segments);
   restarted.close();
@@ -229,7 +257,7 @@ test('a failing notification does not prevent submission or block the next task'
   const q = new JobQueue(root(), async () => { runs++; return [{ type: 'text', text: 'ok' }]; }, async () => { throw Error('notification failed'); });
   q.enqueue(input('a')); q.enqueue(input('b'));
   await q.pump(); await new Promise(setImmediate); await new Promise(setImmediate);
-  assert.equal(runs, 2); assert.equal(q.active, null); q.close();
+  assert.equal(runs, 2); assert.equal(q.active.size, 0); q.close();
 });
 
 test('slow final delivery releases the execution slot without allowing simultaneous generation',async()=>{
@@ -240,7 +268,7 @@ test('slow final delivery releases the execution slot without allowing simultane
  q.enqueue(input('first'));q.enqueue(input('second'));q.enqueue(input('third'));
  const first=q.pump();await new Promise(setImmediate);await new Promise(setImmediate);
  const whileDelivering=[...runs];finishDelivery();await first;await new Promise(setImmediate);
- const secondStillActive=q.active?.job.messageId;await q.pump();const beforeRelease=[...runs];
+ const secondStillActive=q.active.get('chatgpt')?.job.messageId;await q.pump();const beforeRelease=[...runs];
  finishSecond();await new Promise(setImmediate);await new Promise(setImmediate);q.close();
  assert.deepEqual(whileDelivering,['first','second']);
  assert.equal(secondStillActive,'second');assert.deepEqual(beforeRelease,['first','second']);
@@ -253,7 +281,7 @@ test('a save failure releases the active slot and does not submit untracked work
   const j = q.enqueue(input('a')).job;
   q.save = () => { throw Error('disk full'); };
   await q.pump(); q.close();
-  assert.equal(runs, 0); assert.equal(q.active, null);
+  assert.equal(runs, 0); assert.equal(q.active.size, 0);
   assert.equal(j.status, 'failed'); assert.match(j.persistenceError, /disk full/);
 });
 
@@ -266,7 +294,7 @@ test('a recovered ' + failedWrite + ' write notifies the committed final state o
     return [{ type: 'text', text: '答复' }];
   }, async job => {
     const committed = JSON.parse(fs.readFileSync(path.join(job.dir, 'job.json'), 'utf8'));
-    notifications.push([job.status, committed.status, q.active?.job === job]);
+    notifications.push([job.status, committed.status, q.active.get('chatgpt')?.job === job]);
   });
   t.after(() => { q.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const { job } = q.enqueue(input('transient-write'));
@@ -317,6 +345,7 @@ test('restart marks uncertain tasks interrupted and preserves completed replies'
   const dir = root(); const q = new JobQueue(dir, async () => {});
   const a = q.enqueue(input('m1')).job; a.status = 'running'; q.save(a);
   const b = q.enqueue(input('m2')).job; b.status = 'ready'; b.delivery = 'failed'; q.save(b);
+  q.close();
   const recovered = new JobQueue(dir, async () => { throw Error('must not run'); });
   assert.equal(recovered.find(a.id,'alice','qq:alice').status, 'interrupted');
   assert.equal(recovered.find(b.id,'alice','qq:alice').status, 'ready');
@@ -366,6 +395,7 @@ test('staged reference images move into the job directory and survive a restart'
   assert.equal(fs.existsSync(path.join(job.dir, 'input-0.png')), true);
   // The staging copy is consumed, so nothing is left behind to leak or duplicate.
   assert.equal(fs.existsSync(staged), false);
+  q.close();
   const recovered = new JobQueue(dir, async () => {});
   assert.deepEqual(recovered.find(job.id, 'alice', 'qq:alice').input, job.input);
 });
@@ -433,6 +463,7 @@ test('restart preserves terminal retention timestamps and chronological history'
     job.updatedAt = job.createdAt;
     fs.writeFileSync(path.join(job.dir, 'job.json'), JSON.stringify(job));
   }
+  q.close();
   const restored = new JobQueue(dir, async () => {});
   assert.deepEqual(restored.jobs.map(j => j.messageId), ['old-0', 'old-1', 'old-2', 'old-3']);
   assert.equal(restored.prune(7), 4);
@@ -473,8 +504,9 @@ for(const provider of [undefined,'chatgpt','gemini'])test('Gemini restart accept
  const dir=root(),queue=new JobQueue(dir,()=>assert.fail('must not run'));
  const job=queue.enqueue({...input('gemini-receipt'),provider:'gemini',mode:'chat'}).job;job.status='running';queue.save(job);
  fs.writeFileSync(path.join(job.dir,'result.json'),JSON.stringify({id:job.id,provider,threadId:'0123456789abcdef',segments:[{type:'text',text:'reply'}]}));
+ queue.close();
  const recovered=new JobQueue(dir,()=>assert.fail('must not resubmit'));
- assert.equal(recovered.jobs[0].status,provider==='gemini'?'ready':'interrupted');queue.close();recovered.close();fs.rmSync(dir,{recursive:true,force:true});
+ assert.equal(recovered.jobs[0].status,provider==='gemini'?'ready':'interrupted');recovered.close();fs.rmSync(dir,{recursive:true,force:true});
 });
 
 test('image job lookup stays indexed across restart and retention pruning',()=>{
@@ -485,9 +517,31 @@ test('image job lookup stays indexed across restart and retention pruning',()=>{
  assert.equal(queue.findByLookupKey('image-key'),image.id);
  image.status='ready';image.finishedAt=Date.now()-10*86400000;queue.save(image);
  plain.status='ready';plain.finishedAt=Date.now();queue.save(plain);
+ queue.close();
  const reloaded=new JobQueue(dir,async()=>[]);
  assert.equal(reloaded.findByLookupKey('image-key'),image.id);
  assert.equal(reloaded.prune(7),1);
  assert.equal(reloaded.findByLookupKey('image-key'),undefined);
- queue.close();reloaded.close();fs.rmSync(dir,{recursive:true,force:true});
+ reloaded.close();fs.rmSync(dir,{recursive:true,force:true});
+});
+
+test('legacy Work receipts remain retrievable without re-enqueuing or mapping old tiers', async t => {
+  const dir = root();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const original = new JobQueue(dir, () => assert.fail('must not submit'));
+  assert.throws(() => original.enqueue({ ...input('new-work'), mode: 'work' }), /不支持/);
+  const job = original.enqueue(input('legacy')).job;
+  Object.assign(job, { mode: 'work', status: 'running', reasoningEffort: 'tier-4' });
+  original.save(job);
+  const segments = [{ type: 'text', text: 'saved reply' }];
+  fs.writeFileSync(path.join(job.dir, 'result.json'), JSON.stringify({ id: job.id, segments }));
+  original.close();
+  const recovered = new JobQueue(dir, () => assert.fail('must not resubmit'));
+  t.after(() => recovered.close());
+  await recovered.pump();
+  const restored = recovered.find(job.id, job.owner, job.conversation);
+  assert.equal(restored.mode, 'work');
+  assert.equal(restored.status, 'ready');
+  assert.deepEqual(restored.output, segments);
+  assert.equal(recovered.find(job.id, 'other', job.conversation), undefined);
 });

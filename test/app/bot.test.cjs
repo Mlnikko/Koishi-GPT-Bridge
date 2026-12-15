@@ -28,6 +28,63 @@ function fixture(t, overrides = {}, web = { close() {}, run: async () => [{ type
   return { bot, root, session, chats };
 }
 
+for (const mode of ['chat', 'work']) test('v2 ' + mode + ' 分支迁移后按话题查找、续发和重载历史任务', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-topics-'));
+  const config = normalizeConfig({ allowedUsers: ['alice'] }, root);
+  const file = path.join(root, 'conversations.json');
+  const owner = 'alice', chat = 'qq:alice', id = 'abc12345';
+  const other = mode === 'chat' ? 'work' : 'chat';
+  const contexts = { chat: { reasoningEffort: 'instant' }, work: { reasoningEffort: 'default' } };
+  const raw = JSON.stringify({ version: 2, items: [{ id, owner, chat, name: '历史', mode, contexts }],
+    current: { [JSON.stringify([owner, chat])]: id } });
+  fs.writeFileSync(file, raw);
+  for (const [index, branch] of [mode, other].entries()) {
+    const jobId = String(index + 1).repeat(12), dir = path.join(root, 'jobs', jobId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify({
+      version: 2, id: jobId, sessionId: id, owner, conversation: chat, createdAt: 100 + index,
+      provider: 'chatgpt', mode: branch, input: [{ type: 'text', text: 'question' }],
+      status: 'ready', delivery: 'failed', output: [{ type: 'text', text: branch + ' result' }],
+      deliveryCursor: 1, deliveryPlan: [{ type: 'text', text: 'already delivered' }, { type: 'text', text: branch + ' result' }],
+    }));
+  }
+  const sent = [];
+  const session = { platform: 'qq', channelId: 'alice', isDirect: true, userId: 'alice', messageId: 'new',
+    timestamp: Date.now(), elements: [{ type: 'text', attrs: { content: '你好' } }],
+    async send(content) { sent.push(content); return ['ok']; } };
+  let bot, chats, runs = 0;
+  const web = { close() {}, async run() { runs++; return [{ type: 'text', text: 'new reply' }]; } };
+  function open() {
+    bot?.close();
+    chats = new Conversations(file);
+    bot = createBot(config, { chats, skills: {}, ...adapters({ chats, config, web }) });
+  }
+  t.after(() => { bot?.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  open();
+  const sibling = chats.list(owner, chat)[1].id;
+  assert.equal(bot.currentJob(session).mode, mode);
+  assert.equal(bot.currentJob(session, '222222222222').sessionId, sibling);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'jobs', '222222222222', 'job.json'))).sessionId, id);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  open();
+  await bot.retry(session);
+  chats.select(sibling, owner, chat);
+  open();
+  assert.equal(bot.currentJob(session).sessionId, sibling);
+  await bot.retry(session);
+  assert.deepEqual(sent, [mode + ' result', other + ' result']);
+  assert.equal(runs, 0);
+  chats.select(id, owner, chat);
+  await bot.forward(session);
+  await tick();
+  assert.equal(runs, 1);
+  open();
+  assert.equal(bot.currentJob(session).messageId, 'new');
+  assert.equal(bot.currentJob(session).topicVersion, 3);
+  chats.select(sibling, owner, chat);
+  assert.equal(bot.currentJob(session).id, '222222222222');
+});
+
 test('Coser enqueues one standalone image and keeps it scoped to its requester in a shared group', async t => {
   const calls = [];
   let release;
@@ -144,6 +201,45 @@ test('a failed acceptance notification does not prevent the final reply', async 
   for (let i = 0; i < 5 && sent.length < 2; i++) await tick();
   assert.equal(sent.at(-1), '网页回复');
   assert.equal(bot.currentJob(session).delivery, 'sent');
+});
+
+test('接收和进度各占一条 QQ 回复，长代码续取跨重启时只发送剩余五段', async t => {
+  const output = Array.from({ length: 7 }, (_, index) => ({
+    type: index % 2 ? 'code' : 'text', text: String(index).repeat(240),
+  }));
+  let finish;
+  const held = new Promise(resolve => { finish = resolve; });
+  const { bot, root, session } = fixture(t, {}, { close() {}, run: () => held });
+  const sent = [];
+  session.send = async text => { sent.push(text); return ['ok']; };
+  await bot.forward(session);
+  await tick();
+  const job = bot.currentJob(session);
+  job.startedAt -= 61000;
+  await bot.notifyProgress();
+  finish(output);
+  await tick();
+
+  assert.equal(sent.length, 5);
+  assert.match(sent[0], /已接收/);
+  assert.match(sent[1], /仍在处理/);
+  assert.ok(sent[4].includes('/task retry ' + job.id));
+  assert.equal(job.deliveryPlan.length, 7);
+  assert.deepEqual(sent.slice(2, 4), job.deliveryPlan.slice(0, 2).map(part => part.text));
+  assert.match(bot.taskStatus(session), /待继续/);
+  bot.close();
+
+  const config = normalizeConfig({ allowedUsers: ['alice'] }, root);
+  const chats = new Conversations(path.join(root, 'conversations.json'));
+  const web = { close() {}, run: () => assert.fail('续取不应再次生成') };
+  const next = createBot(config, { chats, skills: {}, ...adapters({ chats, config, web }) });
+  t.after(() => next.close());
+  const restored = next.currentJob(session, job.id);
+  assert.deepEqual([restored.status, restored.delivery, restored.deliveryErrorCode, restored.deliveryCursor],
+    ['ready', 'failed', 'reply_limit', 2]);
+  await next.retry({ ...session, messageId: 'retry' }, job.id);
+  assert.deepEqual(sent.slice(5), job.deliveryPlan.slice(2).map(part => part.text));
+  assert.deepEqual([restored.delivery, restored.deliveryCursor, restored.deliveryErrorCode], ['sent', 7, undefined]);
 });
 
 test('a later accepted job in the same channel cannot overtake a reply awaiting acceptance', async t => {

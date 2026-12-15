@@ -7,8 +7,53 @@ const {captionedDeliveryPolicy,deliveryPolicyFor,captionedImageCaption}=require(
 const platforms=new Platforms([createQQPlatform({allowedUsers:['alice']})]);
 
 const job=(id,conversation='qq:alice')=>({id,conversation,status:'ready',delivery:'pending',output:[{type:'text',text:id}]});
-const setup=()=>new Delivery({platforms,save:()=>{},status:()=>'',maxChars:16,maxTotal:1000,sendTimeoutMs:1000,mediaSendTimeoutMs:1000});
+const setup=options=>new Delivery({platforms,save:()=>{},status:()=>'',maxChars:16,maxTotal:1000,sendTimeoutMs:1000,mediaSendTimeoutMs:1000,...options});
 const wait=()=>new Promise(setImmediate);
+
+test('多次续取分别预留最后一条提示，提示不计入正文游标', async () => {
+  const delivery = setup({ retryCommand: id => '/bridge.task retry ' + id }), current = job('long');
+  const parts = Array.from({ length: 10 }, (_, index) => String(index).repeat(16));
+  current.output = [{ type: 'text', text: parts.join('') }];
+  for (const offset of [0, 4, 8]) {
+    const sent = [], confirmed = [];
+    const session = { platform: 'qq', timestamp: Date.now(), async send(text) { sent.push(text); return ['ok']; } };
+    await delivery.deliver(current, session, { onPart: (_, item) => confirmed.push(item.text) });
+    if (offset < 8) assert.match(sent.pop(), /\/bridge\.task retry long/);
+    assert.deepEqual(sent, parts.slice(offset, offset + 4));
+    assert.deepEqual(confirmed, sent);
+    assert.equal(current.deliveryCursor, offset + sent.length);
+  }
+  assert.equal(current.delivery, 'sent');
+  assert.deepEqual(current.deliveryPlan.map(part => part.text), parts);
+});
+
+test('最后一条 QQ 续取提示未确认时保留正文游标，不再尝试第六条反馈', async () => {
+  const delivery = setup(), current = job('notice');
+  current.output = [{ type: 'text', text: 'x'.repeat(96) }];
+  const sent = [];
+  const session = { platform: 'qq', timestamp: Date.now(), async send(text) {
+    sent.push(text);
+    return sent.length === 5 ? [] : ['ok'];
+  } };
+  assert.equal(await delivery.deliver(current, session), undefined);
+  assert.equal(sent.length, 5);
+  assert.match(sent[4], /\/task retry notice/);
+  assert.equal(current.deliveryCursor, 4);
+  assert.equal(current.delivery, 'failed');
+  await delivery.deliver(current, { ...session });
+  assert.equal(sent.length, 7);
+  assert.equal(current.delivery, 'sent');
+});
+
+test('无被动回复上限的平台一次发完所有正文', async () => {
+  const delivery = setup(), current = job('unlimited'), sent = [];
+  const adapter = { assertFresh() {}, render: part => part.text, send: (_, text) => sent.push(text) };
+  delivery.platforms = { forSession: () => adapter };
+  current.output = [{ type: 'text', text: 'x'.repeat(160) }];
+  await delivery.deliver(current, {});
+  assert.equal(sent.length, 10);
+  assert.equal(current.delivery, 'sent');
+});
 
 test('a rejected image yields one text fallback; an uncertain send keeps the image for explicit retry',async()=>{
  const delivery=setup(),current={...job('coser'),output:[{type:'image',asset:0}]};

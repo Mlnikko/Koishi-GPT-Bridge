@@ -35,7 +35,7 @@ const SetupPage = {
       let stage = desktop ? '保存扩展 ZIP' : '生成扩展 ZIP';
       try {
         if (desktop) {
-          const request = await send('chatgpt-bridge/save-extension', { choosePath: true });
+          const request = await send('chatgpt-bridge/save-extension');
           if (disposed) return;
           if (!request?.saveId) throw Error('控制台连接未就绪，请等待重新连接后重试。');
           let result;

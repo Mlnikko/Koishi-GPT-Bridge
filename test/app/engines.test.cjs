@@ -13,15 +13,16 @@ const NEW = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 const OTHER = '99999999-2222-3333-4444-555555555555';
 const gone = beforeSubmission => Object.assign(Error('网页会话已不存在'), { code: 'thread_gone', beforeSubmission });
 
-function setup(t, { mode = 'chat', run, replyTimeoutMs = 300000, timestamp = Date.now() } = {}) {
+function setup(t, { withSkill = false, run, replyTimeoutMs = 300000, timestamp = Date.now() } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'engines-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const chats = new Conversations(path.join(root, 'conversations.json'));
-  const chat = chats.create('alice', 'qq:alice', '话题', { mode });
-  chats.bindProvider(chat, 'chatgpt', OLD, mode);
-  chats.bindProvider(chat, 'chatgpt', OTHER, mode === 'chat' ? 'work' : 'chat');
+  const other = chats.create('alice', 'qq:alice', '另一个话题');
+  chats.bindProvider(other, 'chatgpt', OTHER);
+  const chat = chats.create('alice', 'qq:alice', '话题', { skill: withSkill ? 'summarize-text' : undefined });
+  chats.bindProvider(chat, 'chatgpt', OLD);
   const job = { id: 'abcdef123456', sessionId: chat.id, owner: chat.owner, conversation: chat.chat,
-    mode, reasoningEffort: 'high', ...(mode === 'work' ? { skill: { name: 'summarize-text' } } : {}),
+    mode: 'chat', reasoningEffort: 'high', ...(withSkill ? { skill: { name: 'summarize-text' } } : {}),
     input: [{ type: 'text', text: '继续处理这张图' }, { type: 'image', file: 'input-0.png' }] };
   const calls = [], bindings = [], progress = [];
   const controller = new AbortController();
@@ -32,13 +33,13 @@ function setup(t, { mode = 'chat', run, replyTimeoutMs = 300000, timestamp = Dat
       if (options.threadId) options.onThread(options.threadId);
       return run({ current, options, calls, controller });
     } } }) });
-  return { chats, chat, job, calls, bindings, progress, controller,
+  return { chats, chat, other, job, calls, bindings, progress, controller,
     run: () => runner(job, controller.signal, id => bindings.push(id)) };
 }
 
-for (const mode of ['chat', 'work']) test(mode + ' recovers the same job once on a fresh webpage thread', async t => {
+for (const withSkill of [false, true]) test('chat recovers the same job once on a fresh webpage thread, skill=' + withSkill, async t => {
   const output = [{ type: 'text', text: '已完成' }];
-  const f = setup(t, { mode, run: ({ options, calls }) => {
+  const f = setup(t, { withSkill, run: ({ options, calls }) => {
     if (calls.length === 1) throw gone(true);
     assert.equal(options.threadId, undefined);
     options.onThread(NEW);
@@ -49,8 +50,9 @@ for (const mode of ['chat', 'work']) test(mode + ' recovers the same job once on
   assert.ok(f.calls.every(call => call.job === f.job));
   assert.notEqual(f.calls[0].options.requestId, f.calls[1].options.requestId);
   assert.deepEqual(f.bindings, [OLD, undefined, NEW]);
-  assert.equal(f.chat.contexts[mode].webThreadId, NEW);
-  assert.equal(f.chat.contexts[mode === 'chat' ? 'work' : 'chat'].webThreadId, OTHER);
+  assert.equal(f.chat.contexts.chat.webThreadId, NEW);
+  assert.equal(f.chat.contexts.chat.skill, withSkill ? 'summarize-text' : undefined);
+  assert.equal(f.other.contexts.chat.webThreadId, OTHER);
   assert.ok(f.progress.some(phase => /自动重试本条消息/.test(phase)));
 });
 

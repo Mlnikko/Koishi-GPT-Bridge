@@ -3,19 +3,18 @@
 // Single source of truth for Bridge's command catalog, roles, shared-group
 // mutation guards, help layout, and native Koishi command registrations.
 const ROOT_COMMANDS = Object.freeze([
-  Object.freeze({ name: 'bridge.help', definition: 'bridge.help [topic:text]', aliases: Object.freeze(['/bridge.help']), description: '查看 Koishi AI Chat Bridge 帮助', canonical: '/help' }),
-  Object.freeze({ name: 'chat', definition: 'chat [rest:text]', aliases: Object.freeze(['/chat']), description: '查看、新建、切换或关闭网页话题', canonical: '/chat' }),
-  Object.freeze({ name: 'mode', definition: 'mode [rest:text]', aliases: Object.freeze(['/mode']), description: '切换聊天或工作模式', canonical: '/mode' }),
-  Object.freeze({ name: 'task', definition: 'task [rest:text]', aliases: Object.freeze(['/task']), description: '查询、停止或重发网页任务', canonical: '/task' }),
-  Object.freeze({ name: 'skill', definition: 'skill [rest:text]', aliases: Object.freeze(['/skill']), description: '管理工作模式原生 @技能', canonical: '/skill' }),
-  Object.freeze({ name: 'admin', definition: 'admin [rest:text]', aliases: Object.freeze(['/admin']), description: '管理网页后台、网页模型与推理程度', canonical: '/admin' }),
+  Object.freeze({ name: 'help', definition: 'help [topic:text]', description: '查看 Koishi AI Chat Bridge 帮助', canonical: '/help' }),
+  Object.freeze({ name: 'chat', definition: 'chat [rest:text]', description: '查看、新建、切换或关闭网页话题', canonical: '/chat' }),
+  Object.freeze({ name: 'task', definition: 'task [rest:text]', description: '查询、停止或重发网页任务', canonical: '/task' }),
+  Object.freeze({ name: 'skill', definition: 'skill [rest:text]', description: '管理 ChatGPT 原生 @技能', canonical: '/skill' }),
+  Object.freeze({ name: 'admin', definition: 'admin [rest:text]', description: '管理网页后台、网页模型与推理程度', canonical: '/admin' }),
 ]);
 
 // Space-free dot aliases for high-frequency subcommands (compatible with QQ
 // Bot Dashboard menu/command validation which disallows spaces).
 const SUBCOMMAND_SHORTCUTS = Object.freeze([
-  Object.freeze({ name: 'chat.new', definition: 'chat.new [name:text]', aliases: Object.freeze(['/chat.new']), description: '开启新的网页话题', canonical: '/chat new' }),
-  Object.freeze({ name: 'task.stop', definition: 'task.stop [id:string]', aliases: Object.freeze(['/task.stop']), description: '停止当前或指定任务', canonical: '/task stop' }),
+  Object.freeze({ name: 'chat.new', definition: 'chat.new [name:text]', description: '开启新的网页话题', canonical: '/chat new' }),
+  Object.freeze({ name: 'task.stop', definition: 'task.stop [id:string]', description: '停止当前或指定任务', canonical: '/task stop' }),
 ]);
 
 const KOISHI_COMMANDS = Object.freeze([...ROOT_COMMANDS, ...SUBCOMMAND_SHORTCUTS]);
@@ -31,7 +30,6 @@ const COMMAND_CATALOG = Object.freeze({
     routes: Object.freeze([Object.freeze({ path: '/chat.new', hidden: true })]),
   }),
   '/chat close': Object.freeze({ path: '/chat close', section: 'chat', role: 'user', groupMutation: true, summary: 'close 关闭' }),
-  '/mode': Object.freeze({ path: '/mode', section: 'chat', role: 'user' }),
   '/task': Object.freeze({ path: '/task', section: 'task', role: 'user' }),
   '/task stop': Object.freeze({
     path: '/task stop', section: 'task', role: 'user', groupMutation: true, summary: 'stop 停止',
@@ -61,10 +59,7 @@ const HELP_SECTIONS = Object.freeze([
 
 const ROOT_ORDER = Object.freeze(ROOT_COMMANDS.map(spec => spec.canonical));
 
-const DAILY_COMMANDS = Object.freeze({
-  chat: Object.freeze(['/help', '/chat', '/mode', '/task']),
-  work: Object.freeze(['/help', '/chat', '/mode', '/task', '/skill']),
-});
+const DAILY_COMMANDS = Object.freeze(['/help', '/chat', '/task', '/skill']);
 
 module.exports = {
   ROOT_COMMANDS,

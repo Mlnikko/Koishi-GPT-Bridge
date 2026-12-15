@@ -17,17 +17,15 @@
 
 ## ChatGPT · chatgpt · https://chatgpt.com/
 
-- 聊天与工作分开查看。新会话与 `/c/<UUID>` 续聊分别看。检查 `page.js` 的 `exclusion`、`scopeOf`、`isSend`、`isStop` 能否从多个可编辑区唯一定位主输入和对应按钮。
+- 新会话与 `/c/<UUID>` 续聊分别看。核对页头产品按钮的可访问名称和可见性，以及展开技能和模型菜单后的变化。`page.js` 的 `productOfPage` 必须能唯一确认 ChatGPT。用离线样本验证 Codex 和未知页面不会填写、上传或提交。检查 `exclusion`、`scopeOf`、`isSend`、`isStop` 能否从多个可编辑区唯一定位主输入和对应按钮。
 - 聊天核对 `page.js` 的 `reasoning` 操作与 `worker.js` 的 `applyReasoning`。检查触发按钮与菜单的关联、推理滑块的描述与档位、即时和跟随网页的区别、Pro 不可用时的处理以及关闭菜单后的确认。
 - 网页出现合并的模型菜单时，核对 `data-merged-picker`、简洁/高级视图、`menuitemradio` 与 `aria-checked`。先看基线中的 `chatWebModel`。若为 `unsupported`，把指定模型列为新能力候选。若为 `model`，验证全名匹配、锁定、重名及默认模型与即时的联动。
-- 工作核对模式按钮、实际档数与顺序、档位关联的模型、技能菜单分区和 `selectedSkill` 对原生提及的识别。只看到入口无法验证插入。不要把工作档位套用为聊天模型选项。
+- 核对原生技能的 `skills` 和 `exact-matches` 分区、候选名称与说明，以及 `selectedSkill` 读回的名称和 ID。只看到入口无法验证插入。离线检查同一话题用 `/skill 名称`、`/skill off` 前后是否保持原会话，上传和发送前是否拦截缺失、变化或多出的标记。旧工作数字档位须由管理员重新选择。
 - 查 `replyRoots`、`serializeReply`、`pendingMedia`、`pendingGallery`，关注分块回复、图片集和文件预览晚于首段文字出现。
 
 ```sh
-node --test test/page-reasoning.test.cjs test/page-skills.test.cjs test/browser-worker.test.cjs test/core/reasoning.test.cjs
+node --test test/chatgpt-product-switch.test.cjs test/chatgpt-model-picker.test.cjs test/page-reasoning.test.cjs test/page-skills.test.cjs test/browser-worker.test.cjs test/core/reasoning.test.cjs test/core/conversations.test.cjs test/index.test.cjs
 ```
-
-若当前版本包含 `test/chatgpt-model-picker.test.cjs`，检查模型菜单时另运行 `node --test test/chatgpt-model-picker.test.cjs`。
 
 ## Gemini · gemini · https://gemini.google.com/app
 

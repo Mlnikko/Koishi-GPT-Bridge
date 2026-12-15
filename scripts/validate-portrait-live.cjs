@@ -5,9 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const plugin = require('../src/index.cjs');
+const { startValidationBridge } = require('./validation-bridge.cjs');
 const { Skills } = require('../src/core/skills.cjs');
-const { inspect } = require('./doctor.cjs');
 const { replyAssetPath } = require('../src/lib/reply-assets.cjs');
 const { sniffImage, pngSize } = require('../src/lib/image.cjs');
 const { safeReason } = require('../src/lib/feedback.cjs');
@@ -26,7 +25,6 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
     fs.copyFileSync(path.join(productionData, 'web-bridge-token'), path.join(root, 'web-bridge-token'));
     fs.chmodSync(path.join(root, 'web-bridge-token'), 0o600);
   }
-  const stages = [], disposes = [];
   const evidence = resumeRoot ? JSON.parse(fs.readFileSync(path.join(root, 'validation.json'), 'utf8'))
     : { startedAt: new Date().toISOString(), root, backend: 'real-chatgpt-web',
       qqTransport: 'simulated', invocation: 'native-mention', skill: { name: skill.name, revision: skill.revision }, commands: [], turns: [], passed: false };
@@ -41,24 +39,11 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
   const commands = evidence.commands;
   const report = path.join(root, 'validation.json');
   const save = () => fs.writeFileSync(report, JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 });
-  const session = text => ({ platform: 'qq', userId: 'portrait-live-validation', channelId: 'portrait-live-validation',
-    isDirect: true, messageId: 'portrait-live-' + Date.now(), timestamp: Date.now(), sent: [],
-    elements: text ? [{ type: 'text', attrs: { content: text } }] : [],
-    send: async function (content) { this.sent.push(content); return ['simulated-qq-ack-' + this.sent.length]; } });
-  const dispatch = async (s, text) => {
-    s.stripped = { content: text };
-    const run = async index => {
-      if (index >= stages.length) return;
-      const stage = stages[index]; if (!stage.filter(s)) return run(index + 1);
-      return stage.fn(s, async fallback => {
-        const result = await run(index + 1);
-        return result === undefined && typeof fallback === 'function' ? fallback() : result;
-      });
-    };
-    return run(0);
-  };
+  const { session, dispatch, waitForBrowser, close } = await startValidationBridge({
+    root, port, owner: 'portrait-live-validation', skillsDir: library,
+  });
   const command = async (text, expected) => {
-    const reply = await dispatch(session(), text);
+    const reply = await dispatch(session(text));
     assert.match(reply, expected);
     commands.push({ command: text, reply }); save();
     console.log('命令通过：' + text);
@@ -67,7 +52,7 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
   const turn = async (name, prompt, wantsImage) => {
     const s = session(prompt), started = Date.now();
     const row = { name, prompt, wantsImage, startedAt: new Date().toISOString() }; evidence.turns.push(row); save();
-    const rejected = await dispatch(s, prompt);
+    const rejected = await dispatch(s);
     if (rejected) throw Error(rejected);
     console.log('已提交真实网页：' + name);
     let lastProgress;
@@ -80,9 +65,18 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
         if (['failed', 'cancelled', 'interrupted'].includes(job.status)) throw Error(job.error || job.status);
         if (job.status === 'ready' && job.delivery === 'failed') throw Error(job.deliveryError || '模拟 QQ 回传失败');
         if (job.status === 'ready' && job.delivery === 'sent') {
+          assert.equal(job.provider, 'chatgpt');
+          assert.equal(job.mode, 'chat');
           assert.equal(job.skill.revision, skill.revision);
           assert.equal(job.input[0].text, prompt);
           const submission = JSON.parse(fs.readFileSync(path.join(job.dir, 'submission.json'), 'utf8'));
+          assert.equal(submission.observedMode, 'chatgpt');
+          assert.equal(submission.requestedMode, 'chat');
+          if (!resumeRoot) {
+            assert.equal(job.reasoningEffort, 'instant');
+            assert.equal(submission.reasoningApplied, 'instant');
+            assert.equal(submission.webModelApplied, 'auto');
+          }
           assert.equal(submission.skillRequested, skill.name);
           assert.ok(submission.skillApplied?.id, '发送前须确认原生技能标记');
           assert.equal(submission.skillApplied.name.toLowerCase().replace(/[\s_-]+/g, '-'), skill.name);
@@ -116,20 +110,8 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
     }
   };
   try {
-    plugin.apply({ intersect: filter => ({ middleware: fn => stages.push({ filter, fn }) }),
-      setInterval: () => {}, on: (event, fn) => { if (event === 'dispose') disposes.push(fn); },
-      logger: () => ({ info: () => {}, warn: () => {} }),
-    }, { allowedUsers: ['portrait-live-validation'], adminUsers: ['portrait-live-validation'], dataDir: root, skillsDir: library,
-      webBridgePort: port, notifyProgress: false });
     console.log('验收记录：' + report); save();
-    const connectedAt = Date.now();
-    for (;;) {
-      let health;
-      try { health = await inspect({ dataDir: root }); } catch {}
-      if (health?.online) break;
-      if (Date.now() - connectedAt > 75000) throw Error('真实 Chrome 扩展未连接到验收桥接');
-      await pause(1000);
-    }
+    await waitForBrowser(75000);
     console.log('真实 Chrome 扩展已连接');
     if (resumeRoot) {
       await command('/skill', /当前技能：chatgpt-jp-portrait/);
@@ -145,13 +127,14 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
     }
     await command('/skill', /chatgpt-jp-portrait/);
     await command('/skill show chatgpt-jp-portrait', /chatgpt-jp-portrait/);
+    await command('/chat new 人像技能实际验收', /已开启/);
     await command('/skill chatgpt-jp-portrait', /已选择技能/);
-    await command('/new 人像技能实际验收', /沿用技能：chatgpt-jp-portrait/);
     await command('/skill', /当前技能：chatgpt-jp-portrait/);
     const promptOnly = await turn('prompt-only', 'P03 + C04，白色陶瓷杯、浅粉针织袖口，只要手部特写提示词，不要生成图片。', false);
     const generated = await turn('generate', 'J01，P02，F01，奶油色不透明针织衫，樱花街角。虚构的18岁成年女性，日系自然写实摄影，竖幅4:5，直接生成一张图片。', true);
     const edited = await turn('edit', '编辑上一张实际生成的图片：只把奶油色针织衫改成浅蓝色，保留同一人物的脸、发型、回头微笑姿势、腰部以上构图、樱花背景和光线，直接生成一张修改后的图片。', true);
     assert.equal(promptOnly.sessionId, generated.sessionId); assert.equal(generated.sessionId, edited.sessionId);
+    assert.equal(promptOnly.threadId, generated.threadId);
     assert.equal(generated.threadId, edited.threadId);
     assert.notEqual(generated.images[0].sha256, edited.images[0].sha256);
     evidence.passed = true;
@@ -159,7 +142,7 @@ async function validate({ port = 5141, productionData = path.resolve(__dirname, 
   } catch (err) {
     evidence.error = safeReason(err.message); throw err;
   } finally {
-    disposes.forEach(fn => fn()); evidence.finishedAt = new Date().toISOString(); save();
+    await close(); evidence.finishedAt = new Date().toISOString(); save();
     console.log('验证记录：' + report);
   }
   return evidence;

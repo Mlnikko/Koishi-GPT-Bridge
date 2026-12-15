@@ -1,116 +1,80 @@
 # 发行包准备与发布
 
-主桥入口为 `src/index.cjs`，当前版本为 0.8.0，插件市场标记为「开发中」。已拆出的线上独立插件 `koishi-plugin-lmstudio`、`koishi-plugin-danbooru` 与 `koishi-plugin-qq-button-menu` 分别在各自独立仓库维护与发布。
-遵循 [Koishi 发布规范](https://koishi.chat/zh-CN/guide/develop/publish) 和
-[npm 包文件规范](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#files)。
+主桥包名为 `koishi-plugin-chatgpt-bridge`，Koishi 配置键为 `chatgpt-bridge`。**推送稳定版标签会触发正式发布。** 只做本地验收或线上演练时无需推送标签。
+
+[本地验证](#本地验证) · [演练与失败恢复](#演练与失败恢复) · [正式发布](#github-actions-发布) · [首次配置](#一次性可信发布配置)
 
 ## 已配置的发布边界
 
-- 包名 `koishi-plugin-chatgpt-bridge`，市场名称及新安装配置键为 `chatgpt-bridge`。
-  旧版源码链接切换时改用新配置键，数据迁移见安装说明。
-- 对外名称为 `Koishi AI Chat Bridge`，扩展名为 `Koishi AI Chat Bridge 网页连接器`。仅更新展示文案；包名、插件内部名称、配置键、控制台路由/RPC、CLI 命令、ZIP 文件名及数据路径保持兼容。
-- Koishi peer 依赖 `^4.18.0`；开发验证依赖锁定于 4.18.11，Node 要求 20+。
-- MIT 许可证、作者、源码仓库元数据、npm 主页和搜索关键词。
-- 通过 `files` 白名单只分发运行代码、扩展静态文件、安装/诊断脚本、示例和用户文档。
-  运行数据、令牌、扩展本机 `config.js`、测试、开发探针和打包产物不进入发行包。
-- 使用 `Config`/Schema 提供参数配置表单；安装指引位于独立的「浏览器扩展安装与连接」页面。
-- 默认安装流程使用随包发布的 `client/index.js` 控制台向导，可选择 Chrome 或 Edge。页面仅提供 ZIP 安装：Desktop 保存到本机，独立浏览器下载，用户解压后加载；两种浏览器共用一份扩展。
-  无控制台的手动导出仍位于实例数据目录；旧版迁移见 [安装说明](installation.md)。
+- 主桥使用 MIT 许可证，面向 Koishi `^4.18.0` 和 Node.js 20.3+。插件市场标记为「开发中」。配套插件各自发布。
+- `package.json` 的 `files` 列出发行文件。浏览器扩展随包提供，文件应与 `src/lib/extension-files.cjs` 一致。实例导出 ZIP 时才写入端口和令牌。
+- **不要提交或发布配对 ZIP、`browser-extension/config.js`、运行数据、令牌或探针。** 历史档案、测试和构建产物也不进入 npm 包。
 
 ## 本地验证
 
-```bash
+1. 同步 `package.json`、`package-lock.json` 和 `browser-extension/manifest.json` 的版本，检查 README 固定版本链接及[安装命令](installation.md#安装插件)。
+2. 在[更新记录](release-notes.md)顶部写入 `## 版本号 · 标题`。发布脚本提取该节生成 GitHub Release，升级步骤请注明重新导出、覆盖并重载扩展。
+3. 用 `git status --short -uall` 检查新文件，特别是扩展图标、样式、资料空间页面和测试样例。确认它们都包含在待发布提交中。
+4. 在干净检出目录中运行以下检查。涉及工作区子插件时另跑 `npm run pack:plugins`。
+
+```sh
 npm ci --ignore-scripts
 npm run check
 npm test
+git diff --check
 npm run check:package
 ```
 
-`check:package` 实际生成 tarball，将它安装到含中文和空格路径的临时实例，启动真实 Koishi，
-验证 Schema、生命周期、实例数据位置、HTTP 健康检查、扩展 CLI 生成与令牌配对及 doctor。
-同时启动真实控制台，在自定义 UI 路径验证前端入口加载、安装向导 RPC、配对 ZIP、本机文件夹导出与管理员权限边界。
-安装和诊断命令通过真实 `npx --package` 调用；额外从无本地依赖的空目录执行发行包安装命令，验证
-`--instance-dir` 路径传递、令牌复用，以及默认目录不正确时不会创建配对数据。
-结束后关闭临时服务；不会向真实 ChatGPT 或 QQ 发消息。
+`check:package` 在含中文和空格路径的临时实例安装实际发行包，验证 TypeScript 调用样例、Koishi 加载与卸载、数据目录、HTTP、控制台权限、配对 ZIP、CLI 和诊断。通过 `KOISHI_VERSION` 可指定验收版本。系统保存对话框和浏览器由测试模拟，真实网页和 QQ 送达需[单独验收](extending.md#性能与真实链路)。
 
-通过后生成：
-
-- `dist/koishi-plugin-chatgpt-bridge-0.8.0.tgz`：已验收的发行包。
-- `dist/package-validation.json`：版本、Koishi/Node 版本、文件数、大小、SHA-256 和验证范围。
-
-可用 `KOISHI_VERSION` 环境变量指定打包验收所使用的 Koishi 版本。
-CI 配置为 macOS/Windows、Node 20/22/24；Node 22 额外执行发行包验收。
-本地成功不代表远端 CI 或真实浏览器、QQ 回传已通过。
+| 产物 | 用途 |
+| --- | --- |
+| `dist/koishi-plugin-chatgpt-bridge-0.8.1.tgz` | 已验证的安装包 |
+| `dist/package-validation.json` | 版本、环境、文件数、大小、SHA-256 与验证范围 |
 
 ## GitHub Actions 发布
 
-工作流为仓库的 `.github/workflows/release.yml`，在 GitHub 的 **Actions → Release** 查看运行记录。发布脚本不随 npm 包分发。
-
-常规发布流程：
-
-1. 同步 `package.json`、`package-lock.json`、扩展清单、安装命令和固定版本文档链接，补充 `docs/release-notes.md` 对应版本内容。
-2. 提交并合并到 `main`。对该提交创建稳定版标签（例如 `v0.8.0`）并推送；标签须与包版本一致。
-3. Actions 自动执行 Windows/macOS × Node 20/22/24 检查。通过后，在独立 Ubuntu 任务中生成并验收同一 tarball。
-4. 使用 npm OIDC 可信发布上传该 tarball；发布后从公开 registry 下载回验 SHA-256，再启动隔离 Koishi 验证安装、控制台向导与扩展配对。
-5. 验收通过后自动创建 GitHub Release，附上 tarball、安装验收报告和 `SHA256SUMS`。
+确认待发布提交已合并到 `main`，并核对本地 HEAD。工作流 `.github/workflows/release.yml` 仅接受与包版本一致的稳定版标签。以下以 0.8.1 为例。
 
 ```sh
 git switch main
 git pull --ff-only
-git tag -a v0.8.0 -m "Koishi AI Chat Bridge 0.8.0"
-git push origin refs/tags/v0.8.0
+git log -1 --oneline
+git tag -a v0.8.1 -m "Koishi AI Chat Bridge 0.8.1"
+git push origin refs/tags/v0.8.1
 ```
 
-标签是正式发布触发器，普通 `main` 提交、PR 和默认手动运行不会发布。当前只支持稳定版本 `x.y.z`，预发布标签会被拒绝。
+在 **Actions → Release** 跟踪进度。
+
+1. macOS 和 Windows 分别运行 Node 20、22、24 检查，Node 22 还验收子插件和主桥安装包。
+2. Ubuntu 使用 Node 24 打包并验收，通过 npm OIDC 上传同一份文件。
+3. 从公开 registry 下载，核对 SHA-256，再用隔离 Koishi 验收。成功后发布 GitHub Release，附上安装包、验收报告和 `SHA256SUMS`。
 
 ### 演练与失败恢复
 
-- 在 **Actions → Release → Run workflow** 中，保持 `publish` 为 `false` 可演练当前提交；也可填写一个包含发布工作流的已有标签。演练运行完整检查并上传 `release-package` 产物，跳过 npm、GitHub Release 和发布环境。
-- 修改发布工作流、发布脚本或发布文档的 PR 会自动演练。运行结果不代表 npm OIDC 已完成真实认证。
-- 发布失败时优先对原运行使用 **Re-run failed jobs**；也可从 `main` 手动运行，填写原标签并选中 `publish`。
-- 已发布且 SHA-256 完全一致的版本跳过再次上传，继续后续验收和 Release 收尾。同版本内容不同会报错；不要重打标签或覆盖已有 npm 版本。
-- 新版本必须大于当前 npm `latest`。重跑旧版本只补齐该版本的记录，不调整 npm 或 GitHub 的最新版本指向。
-- npm 接收上传后可能仍在处理。工作流最多等待 10 分钟；超时后可稍后重跑，不需要再增加版本号。
+| 情况 | 操作 |
+| --- | --- |
+| 只演练 | 在 **Actions → Release → Run workflow** 保留 `publish=false`，标签留空验证当前提交，也可指定已有标签。检查 `release-package` 产物。演练跳过正式认证和发布 |
+| 中途失败 | 优先选择 **Re-run failed jobs**。也可从 `main` 手动指定原标签并开启 `publish` |
+| npm 已接收但暂时查不到 | 工作流最多等待 10 分钟。超时后可重跑原任务 |
+| npm 已有相同版本 | SHA-256 相同则继续验收，内容不同则停止并排查。不要改写标签或覆盖已有版本 |
+| 发布新版本或补旧记录 | 新版须高于 npm `latest`。补旧记录不会更改最新版本指向 |
+
+普通 `main` 提交和 PR 不发布。涉及发布工作流、发布脚本、相关测试或发布文档的 PR 会自动演练。
 
 ### 一次性可信发布配置
 
-参考 [npm OIDC 文档](https://docs.npmjs.com/trusted-publishers/)。在 npm 包 `koishi-plugin-chatgpt-bridge` 的 Trusted Publisher 中绑定：
+在 npm 包的 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/) 中绑定 GitHub Actions，使用仓库 `Mlnikko/Koishi-GPT-Bridge`、工作流文件 `release.yml`、环境 `npm`，允许 `npm publish`。首次正式发布前检查认证和绑定有效期，演练不能激活绑定。
 
-| 字段 | 值 |
-| --- | --- |
-| Provider | GitHub Actions |
-| Organization or user | `Mlnikko` |
-| Repository | `Koishi-GPT-Bridge` |
-| Workflow filename | `release.yml` |
-| Environment | `npm` |
-| Allowed action | `npm publish` |
-
-GitHub 的 `npm` environment 仅允许 `main` 分支和 `v*` 标签；工作流进一步检查标签指向的提交属于 `main`。发布任务单独获得 `id-token: write`，安装验收任务没有该权限；GitHub Release 任务单独获得 `contents: write`。无需配置 `NPM_TOKEN`。
-
-工作流使用 GitHub 托管 runner、Node 24 和固定的 npm 11.21.2，通过 OIDC 完成 npm 发布。
-
-新建可信发布配置须在 48 小时内完成首次成功发布，否则会过期；演练不能激活它。首次发布前完成 npm 的安全密钥认证和上述绑定，随后由工作流完成真实发布。不要把配置成功或 `npm publish --dry-run` 当成 OIDC 实测通过。
+GitHub 的 `npm` 环境只允许 `main` 和 `v*` 标签。工作流检查标签提交属于 `main`。只有 npm 发布任务获得 `id-token: write`，只有 GitHub Release 任务获得 `contents: write`。使用 GitHub 托管运行器和工作流指定的 npm 版本，无需配置 `NPM_TOKEN`。
 
 ## 手动发布备用流程
 
-扩展和安装向导都随同一个 npm 包发布；无需维护额外的扩展 ZIP 下载地址。发布时同步 `package.json`、
-锁文件、扩展清单及文档链接的版本号，`check` 与发行包验收会检查版本一致性。
-ZIP 在用户下载时注入其当前运行实例的端口和令牌，不要将维护者本机生成的 ZIP 或 `config.js` 上传到 npm。
-Chrome / Edge 扩展通过开发者模式手动加载，升级说明必须包含重新下载、覆盖原目录和重新加载步骤。
+只在确定走手动发布时操作。确认目标版本尚未发布、当前账号有权发布，并完成[本地验证](#本地验证)。直接上传压缩包时不会依赖源码目录的 `prepublishOnly`，应核对验收报告中的 SHA-256，上传已验收的原文件。
 
-仅在决定公开发布时执行这些步骤；准备发行包不会自动执行发布：
+```sh
+npm publish "./dist/koishi-plugin-chatgpt-bridge-0.8.1.tgz" --access public --registry=https://registry.npmjs.org
+npm view koishi-plugin-chatgpt-bridge@0.8.1 version dist --registry=https://registry.npmjs.org
+```
 
-1. 在隔离测试实例完成 [安装后验收](installation.md#开发部署与安装验收)，复核 diff、MIT 及发行包清单。
-2. 发布当天重新确认 npm 包名未占用，并确认当前 npm 账号有权发布。使用 npm 官方登录流程，凭据不写入仓库。
-3. 检查 README、安装说明及插件/扩展版本与目标版本一致，再重新生成并验证发行包。
-4. 发布已验证的同一 tarball：
-
-   ```bash
-   npm publish "./dist/koishi-plugin-chatgpt-bridge-0.8.0.tgz" --access public --registry=https://registry.npmjs.org
-   ```
-
-5. 查询 npm 的版本与 dist 信息，待 Koishi 插件市场收录后，再从市场安装至全新实例复验。
-
-`prepublishOnly` 会在从源码目录执行 `npm publish` 时运行语法检查、测试和发行包验收；
-直接发布已有 tarball 时，须先手动完成上述检查，不能依赖源码生命周期钩子。
-README 的文档链接固定到对应版本的公开包文件视图，保证 npm 页面可直接阅读与版本一致的文档。源码提交与标签同步用于追溯；npm 凭据不进入仓库。
+待市场收录后，在全新实例复验[安装流程](installation.md)。参考 [Koishi 发布规范](https://koishi.chat/zh-CN/guide/develop/publish) 和 [npm 文件清单](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#files)。

@@ -8,7 +8,7 @@ const { modeOf } = require('./modes.cjs');
 // Pre-v2 image-generation jobs have different semantics and stay untouched.
 const JOB_VERSION = 2;
 const SUMMARY_VERSION = 1;
-const FIELDS = ['version', 'id', 'owner', 'conversation', 'messageId', 'sessionId', 'createdAt', 'updatedAt',
+const FIELDS = ['version', 'id', 'owner', 'conversation', 'messageId', 'sessionId', 'topicVersion', 'createdAt', 'updatedAt',
   'finishedAt', 'status', 'delivery', 'provider', 'imageCaption'];
 const fingerprint = stat => [stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino];
 const checksum = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -19,9 +19,10 @@ const validIdentity = (job, id) => job?.version === JOB_VERSION && job.id === id
 // retaining every historical prompt/reply at startup. Only active jobs and a
 // bounded LRU of requested terminal jobs keep their complete bodies in memory.
 class JobStore {
-  constructor(root, { cacheSize = 32 } = {}) {
+  constructor(root, { cacheSize = 32, migrateJobTopic } = {}) {
     if (!Number.isSafeInteger(cacheSize) || cacheSize < 1) throw Error('任务缓存容量必须为正整数');
     this.root = root; this.cacheSize = cacheSize; this.cache = new Map(); this.uncommitted = new Set(); this.pins = new Set();
+    this.migrateJobTopic = migrateJobTopic;
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   }
   metadata(job) {
@@ -65,12 +66,13 @@ class JobStore {
             metadata = { ...summary.job, dir: path.join(this.root, id) };
           }
         } catch {}
-        if (metadata) entries.push(metadata);
-        else {
+        if (!metadata) {
           const job = this.read(id);
           this.summary(job, stat);
-          entries.push(this.metadata(job));
+          metadata = this.metadata(job);
         }
+        this.migrateJobTopic?.(metadata);
+        entries.push(metadata);
       } catch { /* Preserve unreadable/legacy task directories without executing them. */ }
     }
     return entries.sort((a, b) => a.createdAt - b.createdAt);
@@ -79,6 +81,7 @@ class JobStore {
     let job = this.cache.get(metadata.id);
     if (!job) {
       job = this.read(metadata.id);
+      this.migrateJobTopic?.(job);
       if (job.owner !== metadata.owner || job.conversation !== metadata.conversation || job.sessionId !== metadata.sessionId
         || job.createdAt !== metadata.createdAt) throw Error('任务记录归属已变化，请检查数据后重启服务');
     }

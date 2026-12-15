@@ -1,6 +1,6 @@
 # 0.5.0 发布审查
 
-> 此页仅记录 0.5.0 发布候选的审查与验收范围，不代表当前源码的发布结论。当前版本变化见[更新记录](release-notes.md)，日常发布检查见[发布流程](publishing.md)。
+> 此页仅记录 0.5.0 发布候选的审查与验收范围，不代表当前源码的发布结论。当前版本变化见[更新记录](../release-notes.md)，日常发布检查见[发布流程](../publishing.md)。
 
 审查日期：2026-11-07。基线为已发布的 0.4.6（`fc6cf87`）；发布候选整合适配器架构、Gemini、DeepSeek 与 Koishi AI Chat Bridge 展示名称。npm 包名、内部插件名、数据路径、配置键和配对协议保持兼容。
 
@@ -22,7 +22,7 @@
 - 0.5.0 发布包已通过隔离 Koishi 安装、控制台入口、管理员权限、扩展导出与配对、CLI 和诊断检查。
 - `npm audit --omit=dev`：生产依赖已知漏洞为 0。
 - 跨平台 CI 覆盖 Windows/macOS × Node 20/22/24；候选提交的执行结果以关联 PR 检查为准。
-- Chrome 的真实 QQ 记录见 [Gemini](gemini.md) 和 [DeepSeek](deepseek.md)。
+- Chrome 的真实 QQ 记录见 [Gemini](../gemini.md) 和 [DeepSeek](../deepseek.md)。
 
 ## Edge 实测（2026-11-07）
 

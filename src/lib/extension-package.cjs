@@ -27,24 +27,18 @@ function extensionPackage(options) {
   return { filename: `chatgpt-bridge-${version}.zip`, bytes: Buffer.from(zipSync(files, { level: 6 })) };
 }
 
-function saveExtensionArchive({ outputDir, outputFile, ...options }) {
-  const archive = extensionPackage(options);
-  if (outputFile !== undefined) {
-    if (typeof outputFile !== 'string' || !path.isAbsolute(outputFile) || outputFile.includes('\0'))
-      throw Error('ZIP 保存路径必须是完整文件路径。');
-    if (!/\.zip$/i.test(outputFile)) throw Error('ZIP 文件名必须以 .zip 结尾。');
-    outputDir = path.dirname(outputFile);
-  } else {
-    fs.mkdirSync(outputDir, { recursive: true, mode: 0o700 });
-    outputFile = path.join(outputDir, archive.filename);
-  }
+function saveExtensionArchive({ outputFile, ...options }) {
+  if (typeof outputFile !== 'string' || !path.isAbsolute(outputFile) || outputFile.includes('\0'))
+    throw Error('ZIP 保存路径必须是完整文件路径。');
+  if (!/\.zip$/i.test(outputFile)) throw Error('ZIP 文件名必须以 .zip 结尾。');
+  const outputDir = path.dirname(outputFile);
   const directory = fs.lstatSync(outputDir);
   if (!directory.isDirectory() || directory.isSymbolicLink()) throw Error('ZIP 输出路径必须是普通目录。');
   try {
     const file = fs.lstatSync(outputFile);
     if (!file.isFile() || file.isSymbolicLink()) throw Error('ZIP 输出路径必须是普通文件。');
   } catch (err) { if (err.code !== 'ENOENT') throw err; }
-  writeAtomic(outputFile, archive.bytes);
+  writeAtomic(outputFile, extensionPackage(options).bytes);
   return { outputFile };
 }
 
@@ -64,8 +58,7 @@ function checkExportTarget(outputDir) {
   }
 }
 
-// Desktop WebViews may not save Blob URLs. Export on the Koishi machine so
-// The browser can load the folder directly, using the running bridge's identity.
+// The setup CLI generates a paired folder the browser can load directly.
 function exportExtension({ outputDir, ...options }) {
   const files = extensionFiles(options);
   const exists = checkExportTarget(outputDir);

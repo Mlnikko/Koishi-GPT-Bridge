@@ -47,6 +47,7 @@ test('setup status exposes the running port and connection without credentials',
   assert.equal(info.browserOnline, false);
   assert.ok(!JSON.stringify(info).includes(web.token));
   assert.ok(fs.existsSync(entries[0]));
+  assert.equal(listeners.has('chatgpt-bridge/export-extension'), false);
   for (const { access } of listeners.values()) assert.equal(access.authority, 4, 'installation actions require console administration');
 });
 
@@ -83,41 +84,22 @@ test('each instance produces only its own pairing configuration and rejects stal
   first.web.close();
   await assert.rejects(download(first), /插件已停用/);
   await assert.rejects(first.listeners.get('chatgpt-bridge/save-extension').callback(), /插件已停用/);
-  await assert.rejects(first.listeners.get('chatgpt-bridge/export-extension').callback(), /插件已停用/);
-});
-
-test('Desktop saves a complete paired ZIP in the running dataDir and ignores remote output paths', async t => {
-  const { web, root, listeners } = fixture(t);
-  const listener = listeners.get('chatgpt-bridge/save-extension');
-  assert.equal(listener.access.authority, 4);
-  const result = await listener.callback({ outputDir: path.join(root, 'ignored'), port: 123 });
-  const outputFile = path.join(web.root, 'downloads', `chatgpt-bridge-${version}.zip`);
-  assert.deepEqual(result, { outputFile });
-  const files = unzipSync(fs.readFileSync(outputFile));
-  assert.deepEqual(Object.keys(files).sort(), [...require('../../src/lib/extension-files.cjs').EXTENSION_FILES, 'config.js'].sort());
-  const config = JSON.parse(vm.runInNewContext(Buffer.from(files['config.js']).toString() + '\nJSON.stringify(BRIDGE)'));
-  assert.deepEqual(config, { url: `http://127.0.0.1:${web.port}`, token: web.token });
-  assert.equal(JSON.parse(Buffer.from(files['manifest.json'])).version, version);
-  assert.ok(!JSON.stringify(result).includes(web.token));
-  assert.equal(fs.existsSync(path.join(root, 'ignored')), false);
-  assert.equal(fs.existsSync(path.join(web.root, 'browser-extension')), false);
-  if (process.platform !== 'win32') assert.equal(fs.statSync(outputFile).mode & 0o777, 0o600);
-  assert.deepEqual(await listener.callback(), result, 'repeated saves keep the same discoverable path');
 });
 
 test('a failed ZIP save preserves the previous archive and removes temporary files', async t => {
-  const { web, listeners } = fixture(t);
-  const save = () => listeners.get('chatgpt-bridge/save-extension').callback();
-  const { outputFile } = await save();
+  const { root } = fixture(t);
+  const outputFile = path.join(root, 'extension.zip');
+  const save = () => saveExtensionArchive({ packageRoot, version, port: 5142, token: 'a'.repeat(64), outputFile });
+  save();
   const previous = fs.readFileSync(outputFile);
   const rename = fs.renameSync;
   t.mock.method(fs, 'renameSync', (from, to) => {
     if (to === outputFile) throw Object.assign(Error('simulated save failure'), { code: 'EPERM' });
     return rename(from, to);
   });
-  await assert.rejects(save(), /simulated save failure/);
+  assert.throws(save, /simulated save failure/);
   assert.deepEqual(fs.readFileSync(outputFile), previous);
-  assert.deepEqual(fs.readdirSync(path.join(web.root, 'downloads')), [path.basename(outputFile)]);
+  assert.deepEqual(fs.readdirSync(root).filter(name => name.startsWith(path.basename(outputFile))), [path.basename(outputFile)]);
 });
 
 test('Desktop saves only to the path selected in the native dialog and returns promptly while it is open', async t => {
@@ -134,18 +116,20 @@ test('Desktop saves only to the path selected in the native dialog and returns p
   const selectedFile = path.join(selectedDir, '浏览器扩展.zip');
   const save = listeners.get('chatgpt-bridge/save-extension').callback;
   const ignoredFile = path.join(root, 'remote.zip');
-  const { saveId } = await save({ choosePath: true, outputFile: ignoredFile, outputDir: root, port: 123 });
+  const { saveId } = await save({ outputFile: ignoredFile, outputDir: root, port: 123 });
   assert.equal(typeof saveId, 'string');
   assert.equal(calls, 1);
   assert.deepEqual(await listeners.get('chatgpt-bridge/extension-save-status').callback(saveId), { pending: true });
-  assert.deepEqual(await save({ choosePath: true }), { saveId }, 'retries reuse an open native dialog');
+  assert.deepEqual(await save(), { saveId }, 'retries reuse an open native dialog');
   assert.equal(calls, 1);
   assert.equal(fs.existsSync(selectedFile), false);
   select(selectedFile);
   assert.deepEqual(await savedResult(listeners, saveId), { outputFile: selectedFile });
   const files = unzipSync(fs.readFileSync(selectedFile));
+  assert.deepEqual(Object.keys(files).sort(), [...require('../../src/lib/extension-files.cjs').EXTENSION_FILES, 'config.js'].sort());
   const config = JSON.parse(vm.runInNewContext(Buffer.from(files['config.js']).toString() + '\nJSON.stringify(BRIDGE)'));
   assert.deepEqual(config, { url: `http://127.0.0.1:${web.port}`, token: web.token });
+  assert.equal(JSON.parse(Buffer.from(files['manifest.json'])).version, version);
   assert.equal(fs.existsSync(ignoredFile), false);
   assert.equal(fs.existsSync(path.join(web.root, 'downloads')), false);
   assert.equal(fs.existsSync(path.join(web.root, 'browser-extension')), false);
@@ -158,9 +142,9 @@ test('a new native save cannot invalidate the completed result of another client
   const { root, listeners } = fixture(t, { chooseFile: async () => ++calls === 1 ? firstFile : null });
   firstFile = path.join(root, 'first.zip');
   const save = listeners.get('chatgpt-bridge/save-extension').callback;
-  const first = await save({ choosePath: true });
+  const first = await save();
   assert.deepEqual(await savedResult(listeners, first.saveId), { outputFile: firstFile });
-  const second = await save({ choosePath: true });
+  const second = await save();
   assert.deepEqual(await savedResult(listeners, second.saveId), { cancelled: true });
   assert.deepEqual(await savedResult(listeners, first.saveId), { outputFile: firstFile });
   assert.equal(calls, 2);
@@ -171,7 +155,7 @@ test('native save result history stays bounded and preserves the most recent req
   const save = listeners.get('chatgpt-bridge/save-extension').callback;
   const ids = [];
   for (let i = 0; i < 17; i++) {
-    const { saveId } = await save({ choosePath: true });
+    const { saveId } = await save();
     ids.push(saveId);
     assert.deepEqual(await savedResult(listeners, saveId), { cancelled: true });
   }
@@ -182,17 +166,17 @@ test('native save result history stays bounded and preserves the most recent req
 test('cancelling a native save creates no ZIP or download directory and a new click can try again', async t => {
   const { web, listeners } = fixture(t, { chooseFile: async () => null });
   const save = listeners.get('chatgpt-bridge/save-extension').callback;
-  const first = await save({ choosePath: true });
+  const first = await save();
   assert.deepEqual(await savedResult(listeners, first.saveId), { cancelled: true });
   assert.equal(fs.existsSync(path.join(web.root, 'downloads')), false);
-  const next = await save({ choosePath: true });
+  const next = await save();
   assert.notEqual(next.saveId, first.saveId);
   assert.deepEqual(await savedResult(listeners, next.saveId), { cancelled: true });
 });
 
 test('native dialog failures reach the client without silently saving to a default directory', async t => {
   const { web, listeners } = fixture(t, { chooseFile: async () => { throw Error('native dialog unavailable'); } });
-  const { saveId } = await listeners.get('chatgpt-bridge/save-extension').callback({ choosePath: true });
+  const { saveId } = await listeners.get('chatgpt-bridge/save-extension').callback();
   await assert.rejects(savedResult(listeners, saveId), /native dialog unavailable/);
   assert.equal(fs.existsSync(path.join(web.root, 'downloads')), false);
 });
@@ -201,7 +185,7 @@ test('disposing the plugin aborts a native dialog and prevents a late selection 
   let select, signal;
   const choice = new Promise(resolve => { select = resolve; });
   const { root, listeners, dispose } = fixture(t, { chooseFile: async options => { signal = options.signal; return choice; } });
-  const { saveId } = await listeners.get('chatgpt-bridge/save-extension').callback({ choosePath: true });
+  const { saveId } = await listeners.get('chatgpt-bridge/save-extension').callback();
   dispose();
   assert.equal(signal.aborted, true);
   const outputFile = path.join(root, 'late.zip');
@@ -224,76 +208,15 @@ test('chosen ZIP targets reject invalid paths and symbolic links without overwri
   assert.equal(fs.readFileSync(keep, 'utf8'), 'keep');
 });
 
-test('ZIP saving rejects symlinked output directories and archive targets', async t => {
-  const { web, root, listeners } = fixture(t);
-  await web.ready;
-  const save = () => listeners.get('chatgpt-bridge/save-extension').callback();
-  const downloads = path.join(web.root, 'downloads');
-  const other = path.join(root, 'other');
+test('ZIP saving rejects symlinked output directories', t => {
+  const { root } = fixture(t);
+  const other = path.join(root, 'other'), link = path.join(root, 'link');
   fs.mkdirSync(other);
-  fs.symlinkSync(other, downloads, process.platform === 'win32' ? 'junction' : 'dir');
-  await assert.rejects(save(), /普通目录/);
+  fs.symlinkSync(other, link, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => saveExtensionArchive({
+    packageRoot, version, port: 5142, token: 'a'.repeat(64), outputFile: path.join(link, 'extension.zip'),
+  }), /普通目录/);
   assert.deepEqual(fs.readdirSync(other), []);
-  fs.unlinkSync(downloads);
-  fs.mkdirSync(downloads);
-  const original = path.join(other, 'keep.zip');
-  fs.writeFileSync(original, 'keep');
-  fs.symlinkSync(original, path.join(downloads, `chatgpt-bridge-${version}.zip`));
-  await assert.rejects(save(), /普通文件/);
-  assert.equal(fs.readFileSync(original, 'utf8'), 'keep');
-});
-
-test('Desktop export produces a paired folder in the running dataDir without a browser download', async t => {
-  const { web, root, listeners } = fixture(t);
-  const tokenFile = path.join(web.root, 'web-bridge-token');
-  const original = fs.readFileSync(tokenFile);
-  const listener = listeners.get('chatgpt-bridge/export-extension');
-  assert.equal(listener.access.authority, 4);
-  const result = await listener.callback({ outputDir: path.join(root, 'ignored'), port: 123 });
-  assert.deepEqual(result, { outputDir: path.join(web.root, 'browser-extension') });
-  const config = JSON.parse(vm.runInNewContext(fs.readFileSync(path.join(result.outputDir, 'config.js'), 'utf8') + '\nJSON.stringify(BRIDGE)'));
-  assert.deepEqual(config, { url: `http://127.0.0.1:${web.port}`, token: web.token });
-  assert.ok(!JSON.stringify(result).includes(web.token));
-  const archive = await listeners.get('chatgpt-bridge/download-extension').callback();
-  for (const [name, bytes] of Object.entries(unzipSync(Buffer.from(archive.base64, 'base64'))))
-    assert.deepEqual(fs.readFileSync(path.join(result.outputDir, name)), Buffer.from(bytes));
-  assert.deepEqual(await listener.callback(), result, 'the managed directory can be regenerated');
-  assert.deepEqual(fs.readFileSync(tokenFile), original);
-  assert.equal(fs.existsSync(path.join(root, 'ignored')), false, 'RPC parameters cannot select another directory');
-});
-
-test('Desktop export leaves unrelated directories and symlink targets untouched', async t => {
-  const { web, root, listeners } = fixture(t);
-  const output = path.join(web.root, 'browser-extension');
-  const exportFolder = () => listeners.get('chatgpt-bridge/export-extension').callback();
-  fs.mkdirSync(output);
-  fs.writeFileSync(path.join(output, 'keep.txt'), 'keep');
-  await assert.rejects(exportFolder(), /已有其他文件/);
-  assert.equal(fs.readFileSync(path.join(output, 'keep.txt'), 'utf8'), 'keep');
-  fs.rmSync(output, { recursive: true });
-  const other = path.join(root, 'other');
-  fs.mkdirSync(other);
-  fs.writeFileSync(path.join(other, 'keep.txt'), 'keep');
-  fs.symlinkSync(other, output, process.platform === 'win32' ? 'junction' : 'dir');
-  await assert.rejects(exportFolder(), /普通目录/);
-  assert.deepEqual(fs.readdirSync(other), ['keep.txt']);
-});
-
-test('a failed Desktop export restores the previous extension and keeps pairing intact', async t => {
-  const { web, listeners } = fixture(t);
-  const exportFolder = () => listeners.get('chatgpt-bridge/export-extension').callback();
-  const { outputDir } = await exportFolder();
-  const before = fs.readFileSync(path.join(outputDir, 'config.js'));
-  const rename = fs.renameSync;
-  t.mock.method(fs, 'renameSync', (from, to) => {
-    if (path.basename(from).startsWith('.bridge-extension-') && to === outputDir)
-      throw Object.assign(Error('simulated Windows file lock'), { code: 'EPERM' });
-    return rename(from, to);
-  });
-  await assert.rejects(exportFolder(), /simulated Windows file lock/);
-  assert.deepEqual(fs.readFileSync(path.join(outputDir, 'config.js')), before);
-  assert.equal(fs.readFileSync(path.join(web.root, 'web-bridge-token'), 'utf8').trim(), web.token);
-  assert.deepEqual(fs.readdirSync(web.root).filter(name => name.startsWith('.bridge-extension-') || name.includes('.previous-')), []);
 });
 
 test('extension download ignores a developer config.js and other files in the package', t => {

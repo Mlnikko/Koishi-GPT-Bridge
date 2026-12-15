@@ -89,7 +89,7 @@ test('Bridge yields slash commands registered by sibling Koishi plugins across D
   const bridgeHelpCmd = app.$commander.get('bridge.help');
   assert.ok(!('/help' in (bridgeHelpCmd?._aliases || {})), 'bridge.help should not register a conflicting /help alias');
   const helpReply = await send('/bridge.help');
-  assert.match(helpReply.join('\n'), /当前模式：/);
+  assert.match(helpReply.join('\n'), /^当前后台：ChatGPT/);
   assert.match(helpReply.join('\n'), /^\/bridge\.help\b/m);
 
   // Blocked user invoking a sibling plugin's command is neither intercepted nor forwarded to Bridge chat.
@@ -103,15 +103,20 @@ test('Bridge yields slash commands registered by sibling Koishi plugins across D
   const jobsDir = path.join(dataDir, 'jobs');
   assert.equal(fs.existsSync(jobsDir) ? fs.readdirSync(jobsDir).length : 0, 0);
 
-  // Bare word without leading '/' yields to Bridge web chat instead of hijacking Koishi commands.
-  assert.deepEqual(await send('chat'), []);
-  assert.equal(fs.readdirSync(jobsDir).length, 1);
-
   // Space-free dot aliases route cleanly through Koishi Commander (QQ menu compatible) while bare words still yield.
   assert.match((await send('/chat.new 快捷话题')).join('\n'), /已开启：快捷话题/);
   assert.match((await send('/task.stop')).join('\n'), /未找到你的任务|已取消|已请求停止/);
   assert.match((await send('/task retry')).join('\n'), /未找到你的任务|排队中|处理中/);
   assert.match((await send('/chat new 空格话题')).join('\n'), /已开启：空格话题/);
+  // The offline connector can report failure before or after middleware ends.
+  // The queue record unambiguously distinguishes conversation from a command.
+  assert.equal(fs.readdirSync(jobsDir).length, 0);
+  const replies = await send('chat');
+  assert.ok(replies.every(reply => /网页连接器未在线/.test(reply)));
+  const jobs = fs.readdirSync(jobsDir);
+  assert.equal(jobs.length, 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(jobsDir, jobs[0], 'job.json'))).input,
+    [{ type: 'text', text: 'chat' }]);
 });
 
 test('Bridge resolves /bridge.help under Koishi default prefix in both DM and groups', async t => {

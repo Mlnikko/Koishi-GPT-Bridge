@@ -1,125 +1,62 @@
 # 项目架构
 
-主桥由 `src/index.cjs` 装配 QQ 消息、模型和任务队列。QQ 消息按钮菜单由独立插件 `koishi-plugin-qq-button-menu` 提供，主桥通过 Koishi 服务向菜单注册帮助分类。Danbooru 插画（`koishi-plugin-danbooru`）与本机 LM Studio（`koishi-plugin-lmstudio`）等独立插件通过标准 Koishi 命令与服务机制协同。按改动查找源码和测试见[扩展开发](extending.md)。
+`src/index.cjs` 将 Koishi、QQ 适配器、任务队列和网页供应商组装成主桥。查找实现与测试见[开发指南](extending.md#按改动找代码和测试)，追踪一条任务见[运行机制](runtime.md)。
 
 ## 运行关系
 
 ```mermaid
 flowchart TD
-  QQ["QQ 消息或按钮"] --> A["平台适配器、命令与 bot.cjs"]
-  QQ -->|只 @ 机器人或点按钮| M["独立 QQ 消息按钮菜单"]
-  A -->|无参帮助委托| M
-  A -->|生成请求| Q["JobQueue：任务落盘与串行执行"]
-  M -->|菜单按钮触发外部命令| EXT["独立 Koishi 插件（Danbooru / LM Studio 等）"]
-  EXT -->|可选 chatgptBridge.submitImage| Q
-  EXT -->|可选 chatgptBridge.web.run| W
-  Q --> R["执行器与供应商注册表"]
-  R -->|网页任务| W["WebBridge：串行执行网页任务"]
-  W <--> B["浏览器扩展：ChatGPT / Gemini / DeepSeek"]
-  Q -->|结果就绪| F["bot.cjs 完成回调"]
-  F --> D["Delivery：按聊天发送到 QQ"]
+  QQ["QQ 消息"] --> K["Koishi 与平台过滤器"]
+  K -->|主桥命令| C["命令处理与权限检查"]
+  K -->|普通对话| A["bot.cjs"]
+  K -->|其他插件的命令| P["外部插件"]
+  C -->|无参帮助| M["可选的 QQ 按钮菜单"]
+  A --> Q["JobQueue"]
+  P -->|images.submit| Q
+  P -->|web.run| W["WebBridge"]
+  Q -->|执行任务| R["执行器与网页供应商"]
+  R --> W
+  W <-->|本机 HTTP| X["浏览器扩展"]
+  Q -->|结果就绪| D["Delivery"]
+  D -->|逐段确认| S["QQ 回复"]
 ```
 
-QQ 的 `JobQueue` 串行生成。结果落盘后先释放生成位置，再由完成回调安排发送，因此一条慢速 QQ 图片回复可以与下一条任务的生成同时进行。
-
-| 概念 | 当前取值 | 职责 |
-| --- | --- | --- |
-| mode | `chat` / `work` | 用户的操作方式及独立上下文 |
-| provider | `chatgpt` / `gemini` / `deepseek` | 网页任务执行、能力声明、远端上下文 |
-| platform | `qq` | 授权、用户身份、消息转换、发送与回复期限 |
-
-`chat` 默认使用 `chatgpt`，可用 `/admin provider gemini`、`/admin provider deepseek` 或 `defaultWebProvider` 选择其他网页；`work` 固定使用 `chatgpt`。
-注册表按明确的 provider ID 路由；缺少字段的旧记录才推断默认值。未知 ID 或不支持的模式直接失败。
-能力声明控制图片输入、推理设置、网页模型与原生技能；本机模型推理完全交由独立插件 `koishi-plugin-lmstudio`（`/lm`）承担。
+有两处排队。普通对话和 `images.submit` 先进入 `JobQueue`，由主桥保存任务、处理恢复和 QQ 投递。`web.run` 直接进入 `WebBridge`，调用方负责历史、文件与投递。两条路径在同一网页后台依次执行。支持并行的扩展可让不同后台同时生成，QQ 回复按聊天串行发送。
 
 ## 目录与依赖
 
-```text
-src/
-  index.cjs                    Koishi 装配入口（纯组装根）
-  commands/                    命令路由、参数校验与业务命令组
-  app/                         用例编排、对外服务门面、生图策略、浏览器启动、安装向导与共享回传
-  core/                        会话、队列/策略、命令目录单一真相、权限、供应商策略声明与注册表
-  adapters/
-    providers/                 网页共用恢复与状态
-    platforms/                 平台策略：当前为 QQ
-    koishi/                    Koishi 元素/引用解析与原生命令注册
-    transports/                网页桥接 HTTP（web-bridge）、协议与错误归类（web-protocol）、产物落盘（web-artifacts）
-  lib/                         回复工具、媒体、原子文件、系统保存窗口、扩展打包
-browser-extension/
-  background.js                配置、定时轮询、供应商分发
-  providers.js                 明确注册已安装的网页工作流与能力声明
-  bridge-client.js             本机协议、动态能力头、参考图读取、结果上传
-  worker-state.js              共用状态保存、临时焦点与恢复
-  provider-settings.js         站点无关的网页模型/思考开关通用状态机驱动器
-  providers/chatgpt/           ChatGPT 状态机、会话/草稿/提交保护与 DOM 操作
-  providers/gemini/            Gemini 工作流、DOM、专属设置（settings.js）与完整尺寸图片读取
-  providers/deepseek/          DeepSeek 工作流、DOM、专属设置（settings.js）与附件解析
-  popup.*                      状态显示
-client/                        Koishi 控制台安装向导（ZIP）
-scripts/                       安装、打包、诊断与发布脚本
-test/                          契约、行为回归、跨模块集成
-```
+| `src/` 下的模块 | 主要职责 | 可导入的项目内模块 |
+| --- | --- | --- |
+| `index.cjs` | 创建资源、注入依赖、注册服务与清理回调 | 全部 |
+| `commands/` | 参数解析、权限检查、命令与帮助 | 本层、app、core、lib |
+| `app/` | 对话、任务执行、投递、插件服务、浏览器启动与安装向导 | 本层、core、lib |
+| `adapters/` | Koishi 消息与命令、机器人平台、网页供应商、HTTP 传输 | 本层、core、lib |
+| `core/` | 配置、话题、技能、队列、权限与能力声明 | 本层、lib |
+| `lib/` | 文件、媒体、回复片段、扩展打包和系统操作 | 本层 |
 
-| 模块 | 允许依赖项目内的模块 |
-| --- | --- |
-| lib | lib |
-| core | core、lib |
-| adapters | adapters、core、lib；供应商和机器人平台之间禁止互相依赖 |
-| app | app、core、lib；使用注入的适配器，不能导入具体实现 |
-| commands | commands、app、core、lib |
-| index | 全部，负责创建并注入实际实现 |
+`app/` 通过参数使用适配器。平台和供应商适配器互不导入。`test/architecture.test.cjs` 检查依赖方向、循环、入口可达性与浏览器脚本分工。
 
-应用与适配器通过参数连接，而不是互相导入。`test/architecture.test.cjs` 检查依赖方向、循环、
-入口可达性以及浏览器入口不包含站点 DOM/工作流；变更目录时同步维护约束。
+**浏览器端**位于 `browser-extension/`。`background.js` 轮询与分发，`providers.js` 注册站点，`bridge-client.js` 负责 HTTP。`providers/<id>/` 管理站点流程与 DOM，共用 `worker-state.js` 和 `provider-settings.js`。`popup.*` 显示连接状态并打开 `library/` 图片导出页。Koishi 控制台的配对向导在仓库根目录的 `client/`。
 
 ## 关键接口与所有权
 
-| 接口/模块 | 输入与职责 |
+| 边界 | 谁负责 |
 | --- | --- |
-| `core/providers.cjs` | `forRecord(record)` 选供应商，`forTask(job)` 额外检查能力；不执行 IO |
-| 供应商适配器 | `id / label / modes / capabilities / run / status`，可选 `close` |
-| `core/platforms.cjs` | 按 `session.platform` 查询平台；未注册的平台不通过授权过滤 |
-| 平台适配器 | `accepts / owner / read / generationDeadline / expiredMessage / isFresh / assertFresh / render / send` |
-| `adapters/koishi/register-commands.cjs` | 将主桥根命令原生注册到 Koishi Commander，无前导 `/` 的普通文本经 `argv.next()` 放行给对话 |
-| `app/engines.cjs` | 执行前校验话题和任务已保存的 mode/provider，将剩余超时预算和取消信号交给供应商 |
-| `app/delivery.cjs` | 按聊天串行回传、持久化游标、关闭后停止、显式重发；平台负责媒体编码和确认 |
-| `app/browser-launcher.cjs` | 可选的首选/后备启动及新心跳等待，合并并发请求、分配等待预算；等待者全部取消后停止顺延，通过注入函数选择和启动浏览器，不退出用户浏览器 |
-| `core/web-providers.cjs` | 网页供应商 ID、模式、能力、上下文槽位、推理/模型策略与会话编号校验的单一真相 |
-| `core/command-catalog.cjs` | 主桥命令目录、权限角色、群共享变更保护、帮助分类与 Koishi 原生根命令的单一真相 |
-| `core/job-policy.cjs` | 可注入队列任务策略，将带文案生图的长度上限、查重键、输出裁剪与恢复语义与通用队列解耦 |
-| `app/bridge-service.cjs` | `ctx.chatgptBridge` 冻结服务门面（`web` / `help` / `images` / `tasks` 及顶层兼容别名），自动补充结果图片绝对路径与 `kind` |
-| `app/image-jobs.cjs` | 外部带文案生图任务的提交编排与双段图文 `Delivery` 策略 |
-| `adapters/providers/web.cjs` | 根据注册信息创建网页适配器，隔离各站点会话。确认原会话已失效且任务尚未提交时，可在新会话尝试一次 |
-| `adapters/platforms/qq.cjs` | 原有白名单/@门槛、270 秒提交窗口、298 秒发送窗口和 QQ 确认规则 |
-
-供应商的 `run()` 收到 `signal`、`remaining()`、`onProgress()`、`onThread()` 和当前话题，返回有序的文字、代码或图片片段。媒体保留本地资产引用，平台负责转成 QQ 消息。`core/job-store.cjs` 保存任务，`app/delivery.cjs` 在平台确认每一段后推进发送游标。收据和重发规则见[运行机制](runtime.md)。
-
-网页传输由入口创建，并通过 `Providers` 的 `onClose` 回调统一关闭。浏览器扩展按站点维护工作流和 DOM 操作，`worker-state.js` 共用状态保存及焦点恢复。
+| 机器人平台 | `Platforms` 按 `session.platform` 选择适配器。QQ 负责触发条件、用户身份、消息转换、回执与回复期限。未知平台拒绝访问。 |
+| 网页供应商 | `core/web-providers.cjs` 声明站点能力、模型选项与上下文存储。`Providers.forRecord()` 选择后台，`forTask()` 另查任务所需能力。 |
+| 生成 | `app/engines.cjs` 校验话题和入队快照，将剩余时间、取消信号与回调交给供应商。`adapters/providers/web.cjs` 负责续聊与失效恢复，`adapters/transports/` 负责协议、传输和收据。 |
+| 投递 | `core/job-store.cjs` 保存任务。`app/delivery.cjs` 根据有序回复生成发送计划，平台逐段确认后才推进游标。 |
+| 生命周期 | 入口负责回收初始化失败时已创建的资源。运行后由 bot 关闭队列和投递，`Providers.onClose` 释放浏览器启动器及 HTTP 服务，保留用户的浏览器进程。 |
 
 ### 会话归属与权限
 
-- **普通对话**由 `Conversations` 按用户和聊天索引。打开 `groupChatShared` 后，`app/session-scope.cjs` 用平台、机器人账号和群构造共享 owner，供话题、队列和供应商历史共用。
-- **命令权限**由 `core/command-permissions.cjs` 定义。注册表在执行命令前检查角色及参数，并据此生成可见帮助。共享群会话的变更检查管理权限，详见[命令权限](command-permissions.md)。
+`app/session-scope.cjs` 计算话题和任务的归属。`core/command-catalog.cjs` 声明命令角色与帮助分类，`core/command-permissions.cjs` 同时约束执行和帮助可见性。共享群使用独立历史，变更权限见[权限表](command-permissions.md)。
 
 ## QQ 消息按钮菜单与外部插件桥接服务
 
-| 变更点 | 当前实现 |
-| --- | --- |
-| QQ 消息按钮菜单 | 独立插件 `koishi-plugin-qq-button-menu` 负责指令发现、按钮排布和控制台 `/qq-button-menu` 页面。主桥通过可选服务 `ctx.qqButtonMenu` 注册帮助分类，并委托无参 `/bridge.help` 发送菜单。 |
-| 外部命令回调 | 菜单插件的 `lib/qq.cjs` 对 `INTERACTION_CREATE` 重投去重，并通过 `<passive eventId seq>` 包装 QQ 被动回复。 |
-| 桥接生图与网页服务 | 外部插件通过可选服务 `ctx.chatgptBridge` 接入：`images`（`findJob` / `submit` / `send`）、`tasks`（`current` / `retry`）、`web`（`health` / `hasPendingWork` / `run`，图片片段自动携带解析后的 `file` 路径与 `kind`）和 `help`（`sections` / `describe` / `status`），并保留原有顶层兼容别名，类型定义见 `index.d.ts`。 |
-| 选图与恢复 | `core/job-policy.cjs` 通过可注入策略钩子在带文案生图任务完成或重启恢复时取第一张图，`JobQueue` 的通用 `byLookupKey` 索引保证 `findImageJob(key)` 为 O(1) 查询。纯文字结果按生图失败处理。 |
-| 发送与重取 | `app/delivery.cjs` 与 QQ 适配器先发送原生图片，再发送图文出处。两段分别记录回执，`/task retry` 从未确认的片段继续发。 |
+- 独立的 `qq-button-menu` 插件负责布局和回调。主桥通过 `ctx.qqButtonMenu` 注册帮助分类并委托无参 `/bridge.help`。LM Studio 和 Danbooru 各自注册 Koishi 命令。
+- 外部插件通过 `ctx.chatgptBridge` 调用网页、提交生图、查询任务与帮助，或监听生成图片事件。[接口与示例](extending.md#复用-ctxchatgptbridge-服务)说明调用方的授权和清理责任。
 
 ## 兼容边界
 
-- 配置键 `chatgpt-bridge` 对应 npm 包 `koishi-plugin-chatgpt-bridge`，插件导出名与默认数据目录统一为 `chatgpt-bridge`。网页扩展和服务端使用桥接协议 v2。
-- 新入队任务保存 `provider`，防止排队期间切换供应商后执行到另一个后台。
-- `conversations.json` 使用严格的 v2 网页结构（仅 `chat` / `work`），不识别的版本或模式会拒绝加载且不改写磁盘；`jobs/` 中无法识别的历史任务目录会自动跳过并保留在磁盘；`koishi.yml` 中的废弃配置键会在归一化时按白名单自动剥离。
-- Gemini / DeepSeek 会话号保存在 `contexts.chat.providers.<provider>.threadId`；ChatGPT 的 `webThreadId` 原位保留。`providerContextOf()` 隔离设置，`/chat new` 清除各后台远端编号但继承选择与设置。
-- 网页回调与图片上传必须显式携带匹配的 `provider`；未知或不匹配的供应商直接拒绝。
-- ZIP、控制台导出、CLI 安装共用 `lib/extension-files.cjs` 白名单，包含嵌套供应商脚本，不包含开发机器配置。
-- 重构后的扩展需要重新导出并重载，不能只复制根目录的几个脚本。
-
-新增供应商和平台的步骤见 [扩展开发](extending.md)。已有轮次识别、多图提取、收据、重发及异常恢复规则见 [运行机制](runtime.md)。
+主桥配置键为 `chatgpt-bridge`。新任务只用 `mode: 'chat'`，由 `provider` 指定网站。旧任务可保留 `work`。会话文件 v3、任务文件 v2 和网页协议 v2 分别演进，详见[迁移与恢复](runtime.md#状态落盘)。升级主桥后请[重新导出并加载扩展](installation.md#更新插件与扩展)。

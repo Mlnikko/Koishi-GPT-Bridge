@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { writeJson } = require('../lib/state.cjs');
 const { providerOf, mutableProviderContext, providerThreadOf } = require('./providers.cjs');
 const { skillName } = require('./skills.cjs');
-const { MODES, normalizeMode, modeOf } = require('./modes.cjs');
+const { normalizeMode, modeOf } = require('./modes.cjs');
 const {
   WEB_PROVIDERS,
   webProvider,
@@ -15,39 +15,69 @@ const {
 } = require('./web-providers.cjs');
 
 const DEFAULT_NAME = '默认会话';
-const FORMAT_VERSION = 2;
+const FORMAT_VERSION = 3;
 
-function validateConversation(source, { clone = true } = {}) {
+function validateConversation(source, { clone = true, version = FORMAT_VERSION } = {}) {
   if (!source || typeof source !== 'object' || Array.isArray(source)
     || !source.contexts || typeof source.contexts !== 'object' || Array.isArray(source.contexts))
     throw Error('会话上下文格式无效');
-  if (source.mode !== undefined && !Object.hasOwn(MODES, source.mode)) {
-    throw Error(`conversations.json 中存在未知的会话模式「${String(source.mode)}」（0.8.0 起仅支持 chat / work，请移除旧版 local 条目或重建该文件）`);
-  }
+  const mode = source.mode === undefined ? (version === 2 && source.skill ? 'work' : 'chat') : source.mode;
+  if (mode !== 'chat' && !(version === 2 && mode === 'work'))
+    throw Error(`conversations.json 中存在未知的会话模式「${String(mode)}」，请检查数据文件`);
+  if (version === FORMAT_VERSION && Object.hasOwn(source.contexts, 'work')) throw Error('会话上下文格式无效');
   const s = clone ? structuredClone(source) : source;
-  s.mode = modeOf(source);
-  for (const mode of Object.keys(MODES)) {
-    if (s.contexts[mode] != null && (typeof s.contexts[mode] !== 'object' || Array.isArray(s.contexts[mode])))
+  s.mode = mode;
+  for (const key of version === 2 ? ['chat', 'work'] : ['chat']) {
+    if (s.contexts[key] != null && (typeof s.contexts[key] !== 'object' || Array.isArray(s.contexts[key])))
       throw Error('会话上下文格式无效');
-    s.contexts[mode] ||= {};
+    s.contexts[key] ??= {};
   }
   return s;
 }
+
+// v2 stored two independent histories under one topic. Keep the selected
+// history on its original ID and expose a populated sibling as another topic.
+// Do not write on startup. Stable sibling IDs survive a reload before the next
+// successful save, including collisions with other owners' and closed IDs.
+function splitLegacyTopics(items) {
+  const used = new Set(items.map(item => item.id));
+  return items.flatMap(item => {
+    const { chat, work, ...extra } = item.contexts;
+    const activeWork = item.mode === 'work';
+    const sibling = activeWork ? chat : work;
+    const hasSibling = Object.keys(sibling).length > 0;
+    // Work followed the webpage when unset. An absent ChatGPT setting now
+    // means Instant. Keep explicit values (including unmapped tiers) intact.
+    work.reasoningEffort ??= 'default';
+    const active = { ...item, mode: 'chat', contexts: { ...extra, chat: activeWork ? work : chat } };
+    if (!hasSibling) return [active];
+    let id, attempt = 0;
+    do {
+      const key = JSON.stringify([item.owner, item.chat, item.id, item.mode, attempt++]);
+      id = crypto.createHash('sha256').update(key).digest('hex').slice(0, 8);
+    } while (used.has(id));
+    used.add(id);
+    const suffix = activeWork ? '（旧聊天）' : '（旧工作）';
+    const name = (item.name || DEFAULT_NAME).slice(0, 40 - suffix.length).replace(/[\uD800-\uDBFF]$/, '') + suffix;
+    const legacyTopic = { id: item.id, mode: activeWork ? 'chat' : 'work' };
+    return [active, { ...item, id, name, legacyTopic, mode: 'chat', contexts: { chat: sibling } }];
+  });
+}
+
 function inheritedSettings(source) {
-  const contexts = {};
-  const flatThreadKeys = Object.values(WEB_PROVIDERS)
-    .filter(site => site.storage.flatContext)
-    .map(site => site.storage.threadKey);
-  for (const mode of Object.keys(MODES)) {
-    const context = structuredClone(source?.contexts?.[mode] || {});
-    for (const key of flatThreadKeys) delete context[key];
-    for (const [id, settings] of Object.entries(context.providers || {})) {
-      const threadKey = Object.hasOwn(WEB_PROVIDERS, id) ? WEB_PROVIDERS[id].storage.threadKey : 'threadId';
-      delete settings[threadKey];
-    }
-    contexts[mode] = context;
+  const chat = structuredClone(source?.contexts?.chat || {});
+  for (const site of Object.values(WEB_PROVIDERS)) {
+    if (site.storage.flatContext) delete chat[site.storage.threadKey];
   }
-  return { mode: source ? modeOf(source) : 'chat', contexts };
+  for (const [id, settings] of Object.entries(chat.providers || {})) {
+    const threadKey = Object.hasOwn(WEB_PROVIDERS, id) ? WEB_PROVIDERS[id].storage.threadKey : 'threadId';
+    delete settings[threadKey];
+  }
+  return { mode: 'chat', contexts: { chat } };
+}
+
+function requireSkillProvider(record) {
+  if (providerOf(record) !== 'chatgpt') throw Error('原生技能仅适用于 ChatGPT，请先切换后台');
 }
 
 class Conversations {
@@ -57,24 +87,37 @@ class Conversations {
     const original = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
     const data = original === undefined ? { version: FORMAT_VERSION, items: [], current: {} } : JSON.parse(original);
     if (!data || typeof data !== 'object') throw Error('会话数据格式无效');
-    if (data.version !== FORMAT_VERSION) {
+    if (data.version !== FORMAT_VERSION && data.version !== 2) {
       throw Error(data.version > FORMAT_VERSION ? '会话数据来自更新版本，未修改原文件' : '会话数据版本不受支持，请检查数据文件');
     }
     if (!Array.isArray(data.items) || !data.current || typeof data.current !== 'object' || Array.isArray(data.current)) throw Error('会话数据格式无效');
-    this.data = { ...data, version: FORMAT_VERSION, items: data.items.map(item => validateConversation(item, { clone: false })) };
+    const items = data.items.map(item => validateConversation(item, { clone: false, version: data.version }));
+    this.data = { ...data, version: FORMAT_VERSION, items: data.version === 2 ? splitLegacyTopics(items) : items };
     this.index();
   }
   key(owner, chat) { return JSON.stringify([owner, chat]); }
   index() {
     this.openByScope = new Map();
+    this.legacyTopics = new Map();
     this.usedIds = new Set();
     for (const item of this.data.items) {
       if (item.id) this.usedIds.add(item.id);
+      const legacy = item.legacyTopic;
+      if (legacy?.id && (legacy.mode === 'chat' || legacy.mode === 'work')) {
+        this.legacyTopics.set(JSON.stringify([item.owner, item.chat, legacy.id, legacy.mode]), item.id);
+      }
       if (item.closed) continue;
       const key = this.key(item.owner, item.chat);
       if (!this.openByScope.has(key)) this.openByScope.set(key, new Map());
       this.openByScope.get(key).set(item.id, item);
     }
+  }
+  migrateJobTopic(job) {
+    // New chat jobs can reuse the old Work ID. Only unversioned records
+    // predate the split. Resolve them identically on summary and body reads.
+    if (!job.sessionId || job.topicVersion != null || !this.legacyTopics.size) return;
+    const id = this.legacyTopics.get(JSON.stringify([job.owner, job.conversation, job.sessionId, modeOf(job)]));
+    if (id) { job.sessionId = id; job.topicVersion = FORMAT_VERSION; }
   }
   updateIndex(item) {
     const key = this.key(item.owner, item.chat);
@@ -128,13 +171,14 @@ class Conversations {
   }
   create(owner, chat, name, options = {}) {
     if (this.list(owner, chat).length >= 20) throw Error('最多保留 20 个打开的会话，请先用「/chat close 编号」关闭不需要的会话');
-    const settings = options.from ? inheritedSettings(options.from) : {
-      mode: options.mode ? normalizeMode(options.mode) : modeOf(options), contexts: {},
-    };
-    const contexts = settings.contexts;
-    for (const mode of Object.keys(MODES)) contexts[mode] ||= {};
+    if (options.mode !== undefined) normalizeMode(options.mode);
+    const settings = inheritedSettings(options.from);
+    const { contexts } = settings;
     if (!options.from && this.defaultWebProvider !== 'chatgpt') contexts.chat.provider = this.defaultWebProvider;
-    if (options.skill !== undefined) contexts.work.skill = skillName(options.skill);
+    if (options.skill !== undefined) {
+      requireSkillProvider(settings);
+      contexts.chat.skill = skillName(options.skill);
+    }
     let id;
     do { id = crypto.randomUUID().slice(0, 8); } while (this.usedIds.has(id));
     const s = { id, owner, chat, name: this.name(name),
@@ -150,14 +194,9 @@ class Conversations {
     name = this.name(name);
     return this.commit(item, draft => { draft.name = name; });
   }
-  setMode(s, mode) {
-    mode = normalizeMode(mode);
-    const open = this.get(s.id, s.owner, s.chat);
-    if (!open) throw Error('会话已关闭或不存在');
-    return this.commit(open, item => { item.mode = mode; });
-  }
   updateContext(id, owner, chat, mode, update) {
-    return this.commit(this.requireOpen(id, owner, chat), item => update(item.contexts[mode], item));
+    if (mode !== 'chat') throw Error('不支持当前会话模式');
+    return this.commit(this.requireOpen(id, owner, chat), item => update(item.contexts.chat, item));
   }
   setReasoning(id, owner, chat, value, { normalized = false } = {}) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
@@ -165,14 +204,19 @@ class Conversations {
     const level = normalized ? (value ?? 'default') : normalizeReasoning(value, mode, provider);
     return this.updateContext(id, owner, chat, mode, context => {
       const target = mutableProviderContext(context, provider);
-      if (level === 'default') delete target.reasoningEffort;
+      // For ChatGPT chat an absent value means Instant. Persist an explicit
+      // opt-out so it survives reloads and /chat new.
+      if (provider === 'chatgpt') {
+        target.reasoningEffort = level;
+        if (level === 'instant') delete target.webModel;
+      } else if (level === 'default') delete target.reasoningEffort;
       else target.reasoningEffort = level;
     });
   }
   setWebModel(id, owner, chat, value, { normalized = false } = {}) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
     const provider = providerOf(s), site = webProvider(provider);
-    if (site.webModel.kind === 'unsupported' || modeOf(s) !== 'chat') {
+    if (site.webModel.kind === 'unsupported') {
       const labels = providersSupportingWebModelCommand().map(item => item.label).join(' 和 ');
       throw Error(`网页模型选择适用于 ${labels} 聊天模式`);
     }
@@ -185,10 +229,11 @@ class Conversations {
   }
   setSkill(id, owner, chat, value) {
     const s = this.get(id, owner, chat); if (!s) throw Error('未找到你的会话');
+    requireSkillProvider(s);
     if (value !== undefined) value = skillName(value);
-    return this.updateContext(id, owner, chat, 'work', (context, item) => {
+    return this.updateContext(id, owner, chat, 'chat', context => {
       if (value === undefined) delete context.skill;
-      else { context.skill = value; item.mode = 'work'; }
+      else context.skill = value;
     });
   }
   close(id, owner, chat) {
@@ -200,21 +245,12 @@ class Conversations {
   }
   setProvider(s, value) {
     const id = normalizeWebProvider(value);
-    return this.updateContext(s.id, s.owner, s.chat, 'chat', (context, item) => {
-      context.provider = id; item.mode = 'chat';
-    });
+    return this.updateContext(s.id, s.owner, s.chat, 'chat', context => { context.provider = id; });
   }
   bindProvider(s, id, threadId, mode = modeOf(s)) {
     const definition = webProvider(id);
     if (!definition.modes.includes(mode) || !definition.validThread(threadId)) throw Error('无效的 ' + definition.label + ' 会话编号');
-    const { threadKey, exclusiveAcrossModes } = definition.storage;
-    if (exclusiveAcrossModes) {
-      for (const otherMode of definition.modes) {
-        if (otherMode !== mode && providerThreadOf(s, otherMode, id) === threadId) {
-          throw Error('聊天与工作不能绑定同一个网页会话');
-        }
-      }
-    }
+    const { threadKey } = definition.storage;
     const current = providerThreadOf(s, mode, id);
     if (current && current !== threadId) throw Error(definition.label + ' 会话编号发生变化');
     if (current === threadId) return s;
@@ -225,6 +261,7 @@ class Conversations {
   unbindProvider(s, id, mode = modeOf(s)) {
     const definition = webProvider(id);
     const { threadKey } = definition.storage;
+    if (mode !== 'chat') throw Error('不支持当前会话模式');
     if (!providerThreadOf(s, mode, id)) return s;
     return this.updateContext(s.id, s.owner, s.chat, mode, context => {
       delete mutableProviderContext(context, id)[threadKey];

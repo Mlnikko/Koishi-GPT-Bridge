@@ -5,6 +5,7 @@ const { CONFIG_LIMITS } = require('./config.cjs');
 
 const integer = key => Schema.number().min(CONFIG_LIMITS[key].min).max(CONFIG_LIMITS[key].max).step(1);
 const integerWithDefault = key => integer(key).default(CONFIG_LIMITS[key].default);
+const directory = () => Schema.string().pattern(/^(?=.*\S)[^\x00]+$/);
 const browserChoice = () => Schema.union([
   Schema.const('chrome').description('Google Chrome'),
   Schema.const('edge').description('Microsoft Edge'),
@@ -27,8 +28,8 @@ const Config = Schema.intersect([
       .description('开发/管理账号的 QQ openid，不支持 *。空数组不授予全局管理权限；私聊仍须符合 allowedUsers。群聊与私聊的 openid 可能不同，需分别配置。'),
   }).description('命令权限'),
   Schema.object({
-    dataDir: Schema.string().description('数据目录，可留空。默认使用 Koishi 实例的 data/chatgpt-bridge；相对路径从实例目录解析。'),
-    skillsDir: Schema.string().description('外部技能库，可留空。指定时目录须已存在，仅读取 SKILL.md；相对路径从实例目录解析。'),
+    dataDir: directory().description('省略此项时使用 Koishi 实例的 data/chatgpt-bridge。相对路径从实例目录解析。'),
+    skillsDir: directory().description('省略此项时使用数据目录下的 skills。指定目录须已存在，相对路径从实例目录解析。授权用户可查看技能正文。'),
     retentionDays: integerWithDefault('retentionDays').description('已结束任务保留天数；0 表示永久保留。会话历史另行保存。'),
   }).description('本机数据'),
   Schema.object({

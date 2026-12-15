@@ -9,18 +9,18 @@ test('skills are owned per conversation, inherited explicitly and published only
   const c = new Conversations(path.join(temp(), 'sessions.json'));
   const s = c.ensure('alice', 'qq:a');
   c.setSkill(s.id, 'alice', 'qq:a', 'summarize-text');
-  assert.equal(c.ensure('bob', 'qq:a').contexts.work.skill, undefined);
-  assert.equal(c.ensure('alice', 'qq:b').contexts.work.skill, undefined);
+  assert.equal(c.ensure('bob', 'qq:a').contexts.chat.skill, undefined);
+  assert.equal(c.ensure('alice', 'qq:b').contexts.chat.skill, undefined);
   assert.throws(() => c.setSkill(s.id, 'bob', 'qq:a', 'other'), /未找到/);
   assert.throws(() => c.setSkill(s.id, 'alice', 'qq:b', 'other'), /未找到/);
-  assert.equal(new Conversations(c.file).get(s.id, 'alice', 'qq:a').contexts.work.skill, 'summarize-text');
-  const next = c.create('alice', 'qq:a', 'new', { skill: s.contexts.work.skill });
-  assert.equal(next.contexts.work.skill, 'summarize-text');
+  assert.equal(new Conversations(c.file).get(s.id, 'alice', 'qq:a').contexts.chat.skill, 'summarize-text');
+  const next = c.create('alice', 'qq:a', 'new', { skill: s.contexts.chat.skill });
+  assert.equal(next.contexts.chat.skill, 'summarize-text');
   const save = c.save.bind(c); c.save = () => { throw Error('disk full'); };
   assert.throws(() => c.setSkill(s.id, 'alice', 'qq:a', undefined), /disk full/);
-  assert.equal(s.contexts.work.skill, 'summarize-text'); c.save = save;
+  assert.equal(s.contexts.chat.skill, 'summarize-text'); c.save = save;
   c.setSkill(s.id, 'alice', 'qq:a', undefined);
-  assert.equal(s.contexts.work.skill, undefined); assert.equal(next.contexts.work.skill, 'summarize-text');
+  assert.equal(s.contexts.chat.skill, undefined); assert.equal(next.contexts.chat.skill, 'summarize-text');
 });
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'drawing-conversations-'));
 const THREAD = '11111111-2222-3333-4444-555555555555';
@@ -183,7 +183,7 @@ test('reasoning settings persist per owned conversation and failed writes do not
   assert.equal(first.contexts.chat.reasoningEffort, 'xhigh');
   c.save = save;
   c.setReasoning(first.id, 'alice', 'qq:a', 'default');
-  assert.equal(new Conversations(c.file).current('alice', 'qq:a').contexts.chat.reasoningEffort, undefined);
+  assert.equal(new Conversations(c.file).current('alice', 'qq:a').contexts.chat.reasoningEffort, 'default');
 });
 
 test('unsupported or legacy conversation schema versions are rejected without overwriting disk', () => {
@@ -191,7 +191,7 @@ test('unsupported or legacy conversation schema versions are rejected without ov
   for (const unsupported of [
     { items: [], current: {} },
     { version: 1, items: [], current: {} },
-    { version: 3, items: [], current: {} },
+    { version: 4, items: [], current: {} },
   ]) {
     const raw = JSON.stringify(unsupported);
     fs.writeFileSync(file, raw);
@@ -200,24 +200,130 @@ test('unsupported or legacy conversation schema versions are rejected without ov
   }
 });
 
-test('mode switches preserve independent settings and threads; new conversations inherit settings with empty histories', () => {
-  const c = new Conversations(path.join(temp(), 'sessions.json')), s = c.ensure('alice', 'qq:a');
+test('enabling a skill preserves the current ChatGPT thread and model, a new topic inherits settings alone', t => {
+  const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const c = new Conversations(path.join(root, 'sessions.json')), s = c.ensure('alice', 'qq:a');
   c.setReasoning(s.id, s.owner, s.chat, 'high'); c.bindProvider(s, 'chatgpt', THREAD);
-  c.setMode(s, 'work'); c.setReasoning(s.id, s.owner, s.chat, 'medium');
-  const workThread = '99999999-2222-3333-4444-555555555555';
-  assert.throws(() => c.bindProvider(s, 'chatgpt', THREAD), /不能绑定同一个/);
-  c.bindProvider(s, 'chatgpt', workThread); c.setSkill(s.id, s.owner, s.chat, 'summarize-text');
-  c.setMode(s, 'chat');
-  assert.equal(s.contexts.chat.webThreadId, THREAD); assert.equal(s.contexts.chat.reasoningEffort, 'high');
-  assert.equal(s.contexts.chat.skill, undefined);
-  assert.deepEqual(s.contexts.work, { webThreadId: workThread, reasoningEffort: 'medium', skill: 'summarize-text' });
+  c.setWebModel(s.id, s.owner, s.chat, 'Example model');
+  c.setSkill(s.id, s.owner, s.chat, 'summarize-text');
+  assert.deepEqual(s.contexts, { chat: {
+    webThreadId: THREAD, reasoningEffort: 'high', webModel: 'Example model', skill: 'summarize-text',
+  } });
   const next = c.create('alice', 'qq:a', 'new', { from: s });
-  assert.equal(next.mode, 'chat'); assert.equal(next.contexts.chat.webThreadId, undefined);
-  assert.equal(next.contexts.work.webThreadId, undefined);
-  assert.equal(next.contexts.work.skill, 'summarize-text');
+  assert.equal(next.mode, 'chat');
+  assert.deepEqual(next.contexts, { chat: { reasoningEffort: 'high', webModel: 'Example model', skill: 'summarize-text' } });
   assert.notEqual(next.id, s.id);
-  c.unbindProvider(s, 'chatgpt', 'work'); assert.equal(s.contexts.chat.webThreadId, THREAD);
-  assert.equal(new Conversations(c.file).get(s.id, s.owner, s.chat).contexts.work.webThreadId, undefined);
+  c.setSkill(s.id, s.owner, s.chat, undefined);
+  const reloaded = new Conversations(c.file);
+  assert.equal(reloaded.get(s.id, s.owner, s.chat).contexts.chat.webThreadId, THREAD);
+  assert.equal(reloaded.get(s.id, s.owner, s.chat).contexts.chat.skill, undefined);
+  assert.equal(reloaded.current(s.owner, s.chat).contexts.chat.skill, 'summarize-text');
+});
+
+const WORK_THREAD = '99999999-2222-3333-4444-555555555555';
+for (const mode of ['chat', 'work']) test('v2 ' + mode + ' stays selected and its sibling becomes a separate scoped topic', t => {
+  const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'sessions.json');
+  const contexts = {
+    chat: { webThreadId: THREAD, reasoningEffort: 'high', provider: 'gemini',
+      providers: { gemini: { threadId: '0123456789abcdef' }, deepseek: { threadId: THREAD } } },
+    work: { webThreadId: WORK_THREAD, skill: 'summarize-text', reasoningEffort: 'tier-4' },
+  };
+  const original = { id: 'aaaa0001', owner: 'alice', chat: 'qq:a', name: '历史', createdAt: 1, mode, contexts };
+  const data = { version: 2, items: [
+    original,
+    { ...original, id: 'bbbb0002', closed: true },
+    { ...original, id: 'cccc0003', owner: 'bob', mode: 'chat', contexts: { chat: {}, work: {} } },
+  ], current: { '["alice","qq:a"]': original.id, '["bob","qq:a"]': 'cccc0003' } };
+  const raw = JSON.stringify(data); fs.writeFileSync(file, raw);
+  const c = new Conversations(file);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  const [active, other] = c.list('alice', 'qq:a');
+  assert.equal(c.list('alice', 'qq:a').length, 2);
+  assert.equal(c.current('alice', 'qq:a'), active);
+  assert.equal(active.id, original.id);
+  assert.equal(active.mode, 'chat');
+  assert.deepEqual(active.contexts, { chat: contexts[mode] });
+  assert.match(other.id, /^[0-9a-f]{8}$/);
+  assert.match(other.name, mode === 'chat' ? /旧工作/ : /旧聊天/);
+  assert.deepEqual(other.contexts, { chat: contexts[mode === 'chat' ? 'work' : 'chat'] });
+  assert.equal(c.list('bob', 'qq:a').length, 1);
+  assert.equal(c.get(other.id, 'bob', 'qq:a'), undefined);
+  assert.equal(c.data.items.filter(item => item.closed).length, 2);
+  assert.equal(new Set(c.data.items.map(item => item.id)).size, 5);
+  assert.deepEqual(new Conversations(file).data, c.data);
+  const save = c.save; c.save = () => { throw Error('disk full'); };
+  assert.throws(() => c.select(other.id, 'alice', 'qq:a'), /disk full/);
+  assert.equal(c.current('alice', 'qq:a'), active);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  c.save = save;
+  c.select(other.id, 'alice', 'qq:a');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 3);
+  const reloaded = new Conversations(file);
+  assert.deepEqual(reloaded.data, c.data);
+  assert.deepEqual(reloaded.current('alice', 'qq:a'), other);
+  const legacy = { owner: 'alice', conversation: 'qq:a', sessionId: original.id, mode: mode === 'chat' ? 'work' : 'chat' };
+  for (const change of [{ owner: 'bob' }, { conversation: 'qq:b' }, { mode }, { topicVersion: 3 }]) {
+    const job = { ...legacy, ...change };
+    reloaded.migrateJobTopic(job);
+    assert.equal(job.sessionId, original.id);
+  }
+  reloaded.migrateJobTopic(legacy);
+  assert.equal(legacy.sessionId, other.id);
+  const work = mode === 'work' ? active : other;
+  reloaded.setReasoning(work.id, 'alice', 'qq:a', 'medium');
+  assert.equal(reloaded.get(work.id, 'alice', 'qq:a').contexts.chat.reasoningEffort, 'medium');
+  assert.equal(reloaded.get(work.id, 'alice', 'qq:a').contexts.chat.webThreadId, WORK_THREAD);
+});
+
+test('old Work with no explicit effort keeps following the webpage without inventing an empty second topic', t => {
+  const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'sessions.json');
+  fs.writeFileSync(file, JSON.stringify({ version: 2, items: [
+    { id: 'aaaa0001', owner: 'alice', chat: 'qq:a', name: '旧话题', mode: 'work',
+      contexts: { chat: {}, work: { webThreadId: WORK_THREAD } } },
+  ], current: { '["alice","qq:a"]': 'aaaa0001' } }));
+  const c = new Conversations(file);
+  assert.equal(c.list('alice', 'qq:a').length, 1);
+  assert.deepEqual(c.current('alice', 'qq:a').contexts, { chat: { webThreadId: WORK_THREAD, reasoningEffort: 'default' } });
+});
+
+test('v2 migration reserves occupied IDs and keeps old topics even if the split exceeds the creation limit', t => {
+  const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'sessions.json');
+  const items = Array.from({ length: 20 }, (_, n) => ({
+    id: n.toString(16).padStart(8, '0'), owner: 'alice', chat: 'qq:a', name: '历史', mode: 'chat',
+    contexts: { chat: {}, work: n === 0 ? { webThreadId: WORK_THREAD } : {} },
+  }));
+  const write = () => fs.writeFileSync(file, JSON.stringify({ version: 2, items, current: {} }));
+  write();
+  const occupied = new Conversations(file).list('alice', 'qq:a')[1].id;
+  items.push({ id: occupied, owner: 'bob', chat: 'qq:a', closed: true, contexts: { chat: {} } });
+  write();
+  const c = new Conversations(file);
+  const split = c.list('alice', 'qq:a');
+  assert.equal(split.length, 21);
+  assert.notEqual(split[1].id, occupied);
+  assert.equal(split[1].contexts.chat.webThreadId, WORK_THREAD);
+  assert.throws(() => c.create('alice', 'qq:a'), /最多保留/);
+  c.select(split[1].id, 'alice', 'qq:a');
+  assert.deepEqual(new Conversations(file).current('alice', 'qq:a'), split[1]);
+});
+
+test('new topics cannot target Work or attach ChatGPT skills on another provider', t => {
+  const root = temp(); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'sessions.json');
+  const c = new Conversations(file, { defaultWebProvider: 'gemini' });
+  assert.throws(() => c.create('alice', 'qq:a', 'old', { mode: 'work' }), /不支持/);
+  assert.throws(() => c.create('alice', 'qq:a', 'new', { skill: 'summarize-text' }), /ChatGPT/);
+  assert.equal(fs.existsSync(file), false);
+  const s = c.create('alice', 'qq:a', 'new');
+  c.setProvider(s, 'chatgpt');
+  c.setSkill(s.id, s.owner, s.chat, 'summarize-text');
+  c.setProvider(s, 'gemini');
+  assert.throws(() => c.setSkill(s.id, s.owner, s.chat, undefined), /ChatGPT/);
+  c.setProvider(s, 'chatgpt');
+  assert.equal(s.contexts.chat.skill, 'summarize-text');
 });
 
 test('unsupported modes fail closed without touching disk, and new topics inherit only active mode contexts', t => {
@@ -239,19 +345,22 @@ test('unsupported modes fail closed without touching disk, and new topics inheri
   fs.writeFileSync(file, JSON.stringify({ version: 2, items: [web], current: { '["alice","qq:a"]': web.id } }));
   const loaded = new Conversations(file);
   const next = loaded.create('alice', 'qq:a', '新网页话题', { from: loaded.current('alice', 'qq:a') });
-  assert.deepEqual(Object.keys(next.contexts).sort(), ['chat', 'work']);
+  assert.deepEqual(Object.keys(next.contexts), ['chat']);
   assert.equal(next.contexts.chat.reasoningEffort, 'high');
   assert.equal(next.contexts.chat.webThreadId, undefined);
-  assert.equal(next.contexts.work.skill, 'summarize-text');
+  assert.equal(next.contexts.chat.skill, undefined);
+  assert.equal(loaded.list('alice', 'qq:a')[1].contexts.chat.skill, 'summarize-text');
 });
 
-test('failed mode persistence and malformed or future data cannot replace an existing state', () => {
+test('failed provider persistence and malformed or future data cannot replace an existing state', () => {
   const file = path.join(temp(), 'sessions.json'), c = new Conversations(file), s = c.ensure('alice', 'qq:a');
   const original = fs.readFileSync(file, 'utf8'); c.save = () => { throw Error('disk full'); };
-  assert.throws(() => c.setMode(s, 'work'), /disk full/);
-  assert.equal(s.mode, 'chat');
+  assert.throws(() => c.setProvider(s, 'gemini'), /disk full/);
+  assert.equal(s.contexts.chat.provider, undefined);
   assert.equal(fs.readFileSync(file, 'utf8'), original);
-  for (const bad of [ { version: 3, items: [], current: {} }, { version: 2, items: [], current: [] },
+  for (const bad of [ { version: 4, items: [], current: {} },
+    { version: 2, items: [{ mode: 'work', contexts: { chat: {}, work: [] } }], current: {} },
+    { version: 3, items: [{ mode: 'work', contexts: { work: {} } }], current: {} }, { version: 2, items: [], current: [] },
     { version: 2, items: [{ mode: 'unknown', contexts: {} }], current: {} }, { version: 2, items: [{ contexts: [] }], current: {} } ]) {
     fs.writeFileSync(file, JSON.stringify(bad));
     assert.throws(() => new Conversations(file), /更新版本|格式无效|未知/);

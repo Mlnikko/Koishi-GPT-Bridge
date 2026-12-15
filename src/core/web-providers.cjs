@@ -1,16 +1,17 @@
 'use strict';
 
-const REASONING_LEVELS = Object.freeze(['default', 'instant', 'medium', 'high', 'xhigh', 'pro']);
-const REASONING_USAGE = '/admin reasoning [default|instant|medium|high|xhigh|pro]';
-const WORK_REASONING_USAGE = '/admin reasoning [default|instant|pro|1–9]（档数以工作网页实际菜单为准；instant 最低档，pro 最高档）';
+const REASONING_LEVELS = Object.freeze(['default', 'instant', 'light', 'medium', 'high', 'xhigh', 'max', 'pro']);
+const REASONING_USAGE = '/admin reasoning [' + REASONING_LEVELS.join('|') + ']（未设置时用即时，default 跟随网页）';
 
 const REASONING_LABELS = Object.freeze({
   default: '跟随网页',
   instant: '即时',
+  light: '轻度',
   low: '低',
   medium: '中',
   high: '高',
   xhigh: '超高',
+  max: '最高',
   pro: 'Pro',
   on: '开启深度思考',
   off: '关闭深度思考',
@@ -20,6 +21,7 @@ const BASE_REASONING_ALIASES = Object.freeze({
   '默认': 'default',
   '跟随网页': 'default',
   '即时': 'instant',
+  '轻度': 'light',
   '低': 'low',
   '中': 'medium',
   '标准': 'medium',
@@ -28,6 +30,8 @@ const BASE_REASONING_ALIASES = Object.freeze({
   '扩展': 'high',
   extended: 'high',
   '超高': 'xhigh',
+  '极高': 'xhigh',
+  '最高': 'max',
   heavy: 'xhigh',
   '开启': 'on',
   '开': 'on',
@@ -46,10 +50,8 @@ const DEEPSEEK_MODEL_ALIASES = Object.freeze({
 
 const UUID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
-function formatReasoningLabel(level, mode = 'chat') {
-  if (/^tier-[1-9]$/.test(level || '')) return '第 ' + level.slice(5) + ' 档';
-  if (mode === 'work' && level === 'instant') return '网页最低档';
-  if (mode === 'work' && level === 'pro') return '网页最高档';
+function formatReasoningLabel(level) {
+  if (/^tier-[1-9]$/.test(level || '')) return '旧第 ' + level.slice(5) + ' 档，请用 /admin reasoning 重新选择';
   return REASONING_LABELS[level || 'default'];
 }
 
@@ -67,50 +69,73 @@ function chatOnlyReasoning(levels, usageText) {
   });
 }
 
+function validateModelName(model) {
+  if (!model || model.length > 100 || /[\x00-\x1f\x7f]/.test(model)) {
+    throw Error('用法：/admin webmodel 网页模型名称（最多 100 字），或 default');
+  }
+  return model;
+}
+
+function chatGPTModelLabel(model) {
+  return model === 'auto' ? '网页「默认」模型' : model || '跟随网页';
+}
+
 // Single source of truth for web provider capabilities, context storage,
 // reasoning/webModel policies, and protocol capability negotiation.
 const WEB_PROVIDERS = Object.freeze({
   chatgpt: Object.freeze({
     id: 'chatgpt',
     label: 'ChatGPT',
-    modes: Object.freeze(['chat', 'work']),
+    modes: Object.freeze(['chat']),
+    capability: 'provider-chatgpt-unified-v1',
+    settingsCapability: 'chatgpt-model-picker-v1',
     capabilities: Object.freeze({
       images: true,
       nativeSkills: true,
       reasoning: true,
+      webModel: true,
       imageGeneration: true,
       collectWebImages: true,
     }),
     storage: Object.freeze({
       flatContext: true,
       threadKey: 'webThreadId',
-      exclusiveAcrossModes: true,
+      exclusiveAcrossModes: false,
     }),
     statusSuffix: '',
     recoveryNotice: '原网页会话已失效，正在新建会话并自动重试本条消息（仅一次）',
     validThread: id => UUID_PATTERN.test(id || ''),
     reasoning: Object.freeze({
-      usage: mode => (mode === 'work' ? WORK_REASONING_USAGE : REASONING_USAGE),
+      usage: () => REASONING_USAGE,
       normalize(text, mode) {
-        const tier = /^(?:tier-)?([1-9])$/.exec(text);
-        if (mode === 'work' && tier) return 'tier-' + tier[1];
         const level = BASE_REASONING_ALIASES[text] || text;
-        if (!REASONING_LEVELS.includes(level)) {
-          throw Error('用法：' + (mode === 'work' ? WORK_REASONING_USAGE : REASONING_USAGE));
-        }
+        if (/^tier-[1-9]$/.test(text)) throw Error('旧数字档位已停用，请重新选择。用法：' + REASONING_USAGE);
+        if (mode !== 'chat' || !REASONING_LEVELS.includes(level)) throw Error('用法：' + REASONING_USAGE);
         return level;
       },
-      label: (level, mode) => formatReasoningLabel(level, mode),
-      hint(level, mode) {
+      label: formatReasoningLabel,
+      hint(level) {
         if (level === 'default') return '';
-        if (mode === 'work') return '\n按工作网页的原生强度档位确认；该档位可能同时选择模型与推理强度。';
+        if (level === 'instant') return '\n使用网页「默认」模型并确认「即时」。无法确认时不会发送。';
         if (level === 'pro') return '\nPro 暂不可用时使用当前最高可用档，恢复后自动使用 Pro。';
         return '\n发送前会应用网页选项；账号不支持时会报错。';
       },
     }),
     webModel: Object.freeze({
-      kind: 'unsupported',
-      unsupportedMessage: 'ChatGPT 使用 /admin reasoning 选择网页强度',
+      kind: 'model',
+      normalize(model) {
+        return /^(auto|自动)$/i.test(model) ? 'auto' : validateModelName(model);
+      },
+      formatCurrent(settings) {
+        const instant = settings.reasoningEffort === 'instant';
+        return '当前 ChatGPT 网页模型：' + chatGPTModelLabel(instant ? 'auto' : settings.webModel)
+          + (instant ? '（即时）。如需固定模型，请先用 /admin reasoning default 或选择其他强度。' : '。')
+          + '\n/admin webmodel 网页完整模型名，auto 选网页「默认」模型，default 取消指定。';
+      },
+      formatUpdated(model, settings) {
+        if (settings.reasoningEffort === 'instant') return '当前为即时聊天，将使用网页「默认」模型';
+        return 'ChatGPT 网页模型已设为：' + chatGPTModelLabel(model);
+      },
     }),
   }),
   gemini: Object.freeze({
@@ -136,12 +161,7 @@ const WEB_PROVIDERS = Object.freeze({
     reasoning: chatOnlyReasoning(['default', 'low', 'medium', 'high'], '/admin reasoning [default|low|medium|high]'),
     webModel: Object.freeze({
       kind: 'model',
-      normalize(model) {
-        if (!model || model.length > 100 || /[\x00-\x1f\x7f]/.test(model)) {
-          throw Error('用法：/admin webmodel 网页模型名称（最多 100 字），或 default');
-        }
-        return model;
-      },
+      normalize: validateModelName,
       formatCurrent(settings) {
         return '当前 Gemini 网页模型：' + (settings.webModel || '跟随网页')
           + '。\n/admin webmodel 网页模型名称（按网页完整名称或模式名称匹配）；default 跟随网页。';
@@ -245,7 +265,6 @@ module.exports = {
   WEB_PROVIDERS,
   REASONING_LEVELS,
   REASONING_USAGE,
-  WORK_REASONING_USAGE,
   formatReasoningLabel,
   webProvider,
   normalizeWebProvider,

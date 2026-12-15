@@ -13,7 +13,7 @@ function setup(t, options) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return new Conversations(path.join(root, 'chats.json'), options);
 }
-test('DeepSeek persists isolated history across ChatGPT, Gemini, Work and restart', t => {
+test('DeepSeek persists isolated history across ChatGPT, Gemini and restart', t => {
   const chats = setup(t), chat = chats.create('u', 'r');
   chats.bindProvider(chat, 'chatgpt', THREAD); chats.setReasoning(chat.id, 'u', 'r', 'high');
   chats.setProvider(chat, 'gemini'); chats.bindProvider(chat, 'gemini', '0123456789abcdef');
@@ -21,7 +21,8 @@ test('DeepSeek persists isolated history across ChatGPT, Gemini, Work and restar
   assert.equal(providerContextOf(chat).threadId, NEXT);
   assert.equal(providerContextOf(chat).reasoningEffort, undefined);
   assert.throws(() => chats.setReasoning(chat.id, 'u', 'r', 'high'), /用法/);
-  chats.setMode(chat, 'work'); assert.equal(providerOf(chat), 'chatgpt');
+  assert.throws(() => chats.setSkill(chat.id, 'u', 'r', 'summarize-text'), /ChatGPT/);
+  assert.equal(providerOf(chat), 'deepseek');
   chats.setProvider(chat, 'chatgpt'); assert.equal(providerContextOf(chat).webThreadId, THREAD);
   chats.setProvider(chat, 'gemini'); assert.equal(providerContextOf(chat).threadId, '0123456789abcdef');
   chats.setProvider(chat, 'deepseek');

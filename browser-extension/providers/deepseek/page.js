@@ -69,6 +69,7 @@ async function deepseekPageStep(op, job) {
    }
    if(normal(editor.value)!==normal(job.text)||!send||disabled(send))throw Error('DeepSeek 发送按钮或输入框内容未就绪；本次未提交');
    if(document.visibilityState==='hidden')throw Error('DeepSeek 任务页不可见；本次未提交');
+   if(Number.isFinite(job.deadlineAt)&&Date.now()>=job.deadlineAt)throw Error('DeepSeek 任务已过期；本次未提交');
    send.click();return {clicked:true};
   }
   if(op==='read'){

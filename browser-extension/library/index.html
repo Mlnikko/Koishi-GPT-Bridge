@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>图片导出进度 · ChatGPT 资料空间</title>
+  <link rel="icon" href="../icons/bridge-32.png">
+  <link rel="stylesheet" href="library.css">
+  <script src="page.js" defer></script>
+  <script src="downloads.js" defer></script>
+  <script src="batches.js" defer></script>
+  <script src="export.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="../icons/bridge-32.png" width="28" height="28" alt="">
+      <strong lang="en">Koishi AI Chat Bridge</strong>
+      <span>ChatGPT 资料空间</span>
+    </div>
+  </header>
+  <main>
+    <h1>图片导出进度</h1>
+    <section class="settings" aria-label="导出进度">
+      <div class="overview">
+        <strong id="mode">资料空间图片</strong>
+        <span id="count"></span>
+      </div>
+      <div class="progress">
+        <p id="status" role="status">请从扩展弹窗开始导出。</p>
+        <button id="pause" type="button" hidden>本批结束后暂停</button>
+      </div>
+    </section>
+
+    <section id="history" class="history" aria-labelledby="history-title" hidden>
+      <div class="history-heading">
+        <h2 id="history-title">处理记录</h2>
+        <span id="batch-count"></span>
+      </div>
+      <div id="batches"></div>
+    </section>
+  </main>
+</body>
+</html>

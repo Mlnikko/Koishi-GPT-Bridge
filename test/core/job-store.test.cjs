@@ -127,7 +127,7 @@ test('a finished job awaiting its notification stays pinned until the callback c
   const pumping = queue.pump();
   try {
     await new Promise(setImmediate);
-    assert.equal(job.status, 'ready'); assert.equal(queue.active, null);
+    assert.equal(job.status, 'ready'); assert.equal(queue.active.size, 0);
     for (const old of jobs) queue.find(old.id, old.owner, old.conversation);
     assert.equal(queue.find(job.id, job.owner, job.conversation), job);
   } finally { release(); await pumping; queue.close(); }

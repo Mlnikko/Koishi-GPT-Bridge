@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { extensionPackage, saveExtensionArchive, exportExtension } = require('../lib/extension-package.cjs');
+const { extensionPackage, saveExtensionArchive } = require('../lib/extension-package.cjs');
 const { chooseSaveFile } = require('../lib/save-dialog.cjs');
 const MAX_SAVE_RESULTS = 16;
 
@@ -41,30 +41,25 @@ function registerOnboarding(ctx, { web, version, baseDir, packageRoot = path.joi
       const archive = extensionPackage({ packageRoot, version, port: info.port, token: info.token });
       return { filename: archive.filename, base64: archive.bytes.toString('base64') };
     }, { authority: 4 });
-    scope.console.addListener('chatgpt-bridge/save-extension', async options => {
+    scope.console.addListener('chatgpt-bridge/save-extension', async () => {
       await ready();
-      if (options?.choosePath === true) {
-        // Console RPCs time out after 60 seconds. Keep the native dialog out
-        // of an individual request so choosing a location can take longer.
-        if (!saveJob?.pending) {
-          // Other console clients may still be polling the previous result.
-          // Retain a bounded history instead of invalidating it on the next click.
-          while (saveJobs.size >= MAX_SAVE_RESULTS) saveJobs.delete(saveJobs.keys().next().value);
-          const job = saveJob = { id: randomUUID(), pending: true };
-          saveJobs.set(job.id, job);
-          Promise.resolve().then(async () => {
-            const outputFile = await chooseFile({ filename: `chatgpt-bridge-${version}.zip`, signal: dialog.signal });
-            await ready();
-            const info = connection();
-            job.result = outputFile === null ? { cancelled: true }
-              : saveExtensionArchive({ packageRoot, version, port: info.port, token: info.token, outputFile });
-          }).catch(cause => { job.error = cause; }).finally(() => { job.pending = false; });
-        }
-        return { saveId: saveJob.id };
+      // Console RPCs time out after 60 seconds. Keep the native dialog out
+      // of an individual request so choosing a location can take longer.
+      if (!saveJob?.pending) {
+        // Other console clients may still be polling the previous result.
+        // Retain a bounded history instead of invalidating it on the next click.
+        while (saveJobs.size >= MAX_SAVE_RESULTS) saveJobs.delete(saveJobs.keys().next().value);
+        const job = saveJob = { id: randomUUID(), pending: true };
+        saveJobs.set(job.id, job);
+        Promise.resolve().then(async () => {
+          const outputFile = await chooseFile({ filename: `chatgpt-bridge-${version}.zip`, signal: dialog.signal });
+          await ready();
+          const info = connection();
+          job.result = outputFile === null ? { cancelled: true }
+            : saveExtensionArchive({ packageRoot, version, port: info.port, token: info.token, outputFile });
+        }).catch(cause => { job.error = cause; }).finally(() => { job.pending = false; });
       }
-      const info = connection();
-      return saveExtensionArchive({ packageRoot, version, port: info.port, token: info.token,
-        outputDir: path.join(info.root, 'downloads') });
+      return { saveId: saveJob.id };
     }, { authority: 4 });
     scope.console.addListener('chatgpt-bridge/extension-save-status', async saveId => {
       await ready();
@@ -73,13 +68,6 @@ function registerOnboarding(ctx, { web, version, baseDir, packageRoot = path.joi
       if (job.pending) return { pending: true };
       if (job.error) throw job.error;
       return job.result;
-    }, { authority: 4 });
-    // Retained as a compatible admin RPC alongside the ZIP-only setup UI.
-    scope.console.addListener('chatgpt-bridge/export-extension', async () => {
-      await ready();
-      const info = connection();
-      return exportExtension({ packageRoot, version, port: info.port, token: info.token,
-        outputDir: path.join(info.root, 'browser-extension') });
     }, { authority: 4 });
   });
 }

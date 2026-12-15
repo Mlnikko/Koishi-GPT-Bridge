@@ -47,6 +47,15 @@ test('DeepSeek rejects a draft change or a missing image before clicking send',a
  p.document.querySelector('textarea').value=fixture.prompt;
  assert.match((await p.run('send',{images:[{index:0}]})).error,/参考图片尚未就绪/);
 });
+test('DeepSeek rechecks the deadline in the same turn as the send click',async()=>{
+ const p=page({baseline:['-2','2']});
+ p.document.querySelector('textarea').value=fixture.prompt;
+ const button=p.document.querySelector('[class~="ds-button--primary"]');
+ button.setAttribute('class','ds-button ds-button--primary');
+ assert.match((await p.run('send',{deadlineAt:Date.now()})).error,/已过期/);
+ assert.equal(button.clicked,undefined);
+ assert.equal((await p.run('send')).clicked,true);
+});
 test('DeepSeek requires completion controls even after final text first appears',async()=>{
  const p=page();p.document.querySelector('[aria-label="朗读"]').setAttribute('aria-label','pending');
  assert.equal((await p.run('inspect')).completed,false);assert.ok((await p.run()).error);

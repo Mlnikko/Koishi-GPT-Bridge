@@ -1,13 +1,22 @@
 'use strict';
-const { modeOf, modeLabel, normalizeMode } = require('../core/modes.cjs');
+const { modeLabel } = require('../core/modes.cjs');
+const { providerLabel } = require('../core/providers.cjs');
 const { submissionText } = require('../core/message.cjs');
 const { textMessage, safeReason } = require('../lib/feedback.cjs');
 const { CommandPermissions, COMMAND_ROLES } = require('../core/command-permissions.cjs');
 const { COMMAND_CATALOG, HELP_SECTIONS, ROOT_ORDER, DAILY_COMMANDS } = require('../core/command-catalog.cjs');
 
+const commandToken = /^(\/[\p{L}\p{N}_][\p{L}\p{N}._-]*)(?=\s|$)/u;
+
+function explicitCommand(raw, prefix) {
+  const text = raw.trim();
+  const normalized = prefix && text.startsWith(prefix) ? '/' + text.slice(prefix.length).trimStart() : text;
+  return commandToken.test(normalized) ? normalized : undefined;
+}
+
 const rootOf = item => item.path.split(' ')[0];
 const rootOrder = item => ROOT_ORDER.indexOf(rootOf(item));
-const dailyRoutes = (items, mode) => items.filter(item => DAILY_COMMANDS[mode].includes(rootOf(item)));
+const dailyRoutes = items => items.filter(item => DAILY_COMMANDS.includes(rootOf(item)));
 const displayDefinition = item => {
   const definition = (item.helpDefinition || item.definition).replace(/:string|:text/g, '');
   return item.required ? definition.replace(/\[([^\]]+)\]/g, '$1') : definition;
@@ -16,11 +25,12 @@ const pathOrder = Object.values(COMMAND_CATALOG).flatMap(item => [item.path, ...
 const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 class CommandRegistry {
-  constructor({ readCommand, permissions = new CommandPermissions({}) }) {
+  constructor({ readCommand, permissions = new CommandPermissions({}), routing }) {
     this.items = new Map();
     this.routes = [];
     this.readCommand = readCommand;
     this.permissions = permissions;
+    this.routing = routing;
   }
   command(definition, description) {
     const argStart = definition.indexOf('[');
@@ -74,15 +84,15 @@ class CommandRegistry {
     if (section) return this.help(session, chat, section.label);
   }
   help(session, chat, topic) {
+    const text = this.helpText(session, chat, topic);
+    return this.routing ? this.routing.help(text) : text;
+  }
+  helpText(session, chat, topic) {
     const key = topic?.trim().toLowerCase(), all = ['all', '全部'].includes(key);
     const section = HELP_SECTIONS.find(section => section.aliases.includes(key));
-    let mode = modeOf(chat);
-    if (key && !all && !section) {
-      try { mode = normalizeMode(key); }
-      catch { throw Error('用法：/bridge.help [会话|任务|管理|聊天|工作|all]'); }
-    }
+    if (key && !all && !section) throw Error('用法：/bridge.help [会话|任务|管理|all]');
     const items = this.visibleRoutes(session);
-    const header = '当前模式：' + modeLabel(chat) + '；命令权限：' + this.permissions.label(session) + '。\n';
+    const header = '当前后台：' + providerLabel(chat) + '。命令权限：' + this.permissions.label(session) + '。\n';
     if (section) {
       const selected = items.filter(item => item.section === section.id && item.name !== '/admin');
       return textMessage(header + section.label + '命令：\n'
@@ -92,18 +102,21 @@ class CommandRegistry {
       const content = this.summaries(items.filter(item => item.section === section.id));
       return content ? section.label + '：\n' + content : '';
     }).filter(Boolean).join('\n') + '\n发送 /bridge.help 会话、/bridge.help 任务 查看详细用法。');
-    const daily = dailyRoutes(items, mode);
+    const daily = dailyRoutes(items);
     return textMessage(header + '直接发文字、图片或引用即可对话；群内命令需 @ 机器人。\n'
       + this.summaries(daily, true)
       + '\n详细用法：/bridge.help 会话、/bridge.help 任务；/bridge.help all 查看全部。'
       + (this.permissions.canManage(session) ? '\n管理设置：/admin。' : ''));
   }
+  unknownCommand(token) {
+    return '没有这个命令：' + token + '。/' + (this.routing?.namespace || 'bridge') + '.help 查看常用命令。';
+  }
   async execute(session, text) {
     const trimmed = String(text || '').trim();
-    const match = /^(\/[a-z][a-z0-9._-]*)(?=\s|$)/i.exec(trimmed);
+    const match = commandToken.exec(trimmed);
     if (!match) return;
     const command = this.routes.find(route => route.pattern.test(trimmed) && (!route.accepts || route.accepts(session)));
-    if (!command) return '没有这个命令：' + match[1] + '。/bridge.help 查看常用命令。';
+    if (!command) return this.unknownCommand(match[1]);
     const value = command.pattern.exec(trimmed)[1]?.trim();
     const denied = this.permissions.denial(session, command.name, value, command.role);
     if (denied) return denied;
@@ -113,12 +126,30 @@ class CommandRegistry {
     try { return await command.handler({ session }, value); }
     catch (err) { return textMessage(safeReason(err.message)); }
   }
-  async dispatch(session, next, shortcut) {
+  async dispatch(session, next, { fallback = '', allowExecution = true } = {}) {
     const segments = this.readCommand(session.elements);
-    if (segments.some(segment => segment.type === 'image')) return next();
-    const text = shortcut ?? (session.stripped?.content ?? submissionText(segments)).trim();
-    if (!/^\/[a-z][a-z0-9._-]*(?=\s|$)/i.test(text)) return next();
-    return this.execute(session, text);
+    const prefix = session.stripped?.prefix;
+    const plain = submissionText(segments);
+    const raw = session.stripped?.content ?? plain;
+    const command = explicitCommand(raw || fallback, prefix);
+    if (segments.some(segment => segment.type === 'image')) {
+      // Image elements can precede the caption or directly follow the command
+      // without whitespace. Never execute or forward an ambiguous command.
+      if (command || explicitCommand(plain, prefix)
+        || this.routing?.prefixes(session).some(value => value && explicitCommand(plain, value))) {
+        return '指令与图片请分开发送。本次未提交网页。';
+      }
+      return next();
+    }
+    if (!command) return next();
+    const resolved = this.routing ? this.routing.normalize(command) : command;
+    if (!resolved) return;
+    if (allowExecution) return this.execute(session, resolved);
+    // The catch-all middleware must never run a command Koishi did not authorize.
+    if (this.routes.some(route => route.pattern.test(resolved))) {
+      return '指令未执行，请检查 Koishi 指令前缀和权限。本次未提交网页。';
+    }
+    return this.unknownCommand(commandToken.exec(resolved)[1]);
   }
 }
 module.exports = { CommandRegistry };

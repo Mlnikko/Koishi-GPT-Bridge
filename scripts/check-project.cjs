@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
+const { EXTENSION_FILES } = require('../src/lib/extension-files.cjs');
 
 const root = path.join(__dirname, '..');
 function sources(dir) {
@@ -30,6 +31,10 @@ for (const workspace of pkg.workspaces) {
 }
 if (pkg.version !== manifest.version) throw Error('插件与扩展版本不一致');
 if (pkg.version !== lock.version || pkg.version !== lock.packages[''].version) throw Error('插件与依赖锁文件版本不一致');
+for (const file of EXTENSION_FILES) {
+  const entry = path.join(root, 'browser-extension', file);
+  if (!fs.statSync(entry, { throwIfNoEntry: false })?.isFile()) throw Error('扩展缺少配对文件：' + file);
+}
 for (const reference of [pkg.main, 'browser-extension/' + manifest.background.service_worker,
   'browser-extension/' + manifest.action.default_popup]) {
   if (!fs.existsSync(path.join(root, reference))) throw Error('入口文件缺失：' + reference);

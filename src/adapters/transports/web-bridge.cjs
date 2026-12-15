@@ -62,10 +62,11 @@ class WebBridge {
     this.requestedPort = port;
     this.root = root;
     this.timeoutMs = timeoutMs;
-    this.pending = null;
+    this.pendingByProvider = new Map();
+    this.runningProviders = new Set();
+    this.waiting = new Set();
     this.lastSeen = 0;
-    this.lastResult = null;
-    this.tail = Promise.resolve();
+    this.lastResults = new Map();
     this.closed = false;
     this.capabilities = emptyCapabilities();
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -73,8 +74,10 @@ class WebBridge {
     this.tokenBuffer = Buffer.from(this.token);
     this.server = http.createServer((req, res) => this.handle(req, res));
     this.ready = new Promise((resolve, reject) => {
+      this.rejectReady = reject;
       this.server.once('error', reject);
       this.server.listen(port, '127.0.0.1', () => {
+        if (this.closed) return this.server.close();
         this.port = this.server.address().port;
         // The listening port is recorded next to the token: with `port: 0` the OS
         // picks it, and even a fixed port is worth confirming from the outside.
@@ -91,7 +94,7 @@ class WebBridge {
       pluginVersion: this.pluginVersion,
       online: !this.closed && this.lastSeen > 0 && Date.now() - this.lastSeen <= 90000,
       lastSeen: this.lastSeen,
-      busy: !!this.pending,
+      busy: this.pendingByProvider.size > 0,
       uptimeMs: Date.now() - this.startedAt,
     };
   }
@@ -100,7 +103,6 @@ class WebBridge {
     return {
       port: this.port,
       token: this.token,
-      root: this.root,
       closed: this.closed,
       ready: this.ready,
     };
@@ -108,7 +110,7 @@ class WebBridge {
 
   selectBrowser(type) {
     if (!['chrome', 'edge'].includes(type)) throw protocolError('browser_launch', '无效的启动浏览器');
-    if (this.pending) throw protocolError('bridge_busy', '网页任务执行中，不能切换连接浏览器');
+    if (this.pendingByProvider.size) throw protocolError('bridge_busy', '网页任务执行中，不能切换连接浏览器');
     if (this.browserTarget !== type) { this.browserTarget = type; this.lastSeen = 0; }
   }
 
@@ -116,8 +118,28 @@ class WebBridge {
     return supportsProvider(this.capabilities, id);
   }
 
+  get pending() {
+    return this.pendingByProvider.values().next().value || null;
+  }
+
   requestInfo() {
     return buildRequestPayload(this.pending);
+  }
+
+  requestFor(id, provider) {
+    const exact = this.pendingByProvider.get(provider);
+    if (exact?.requestId === id) return exact;
+    // Legacy input downloads omit the provider. Only resolve an unambiguous ID.
+    const matches = [...this.pendingByProvider.values()].filter(pending => pending.requestId === id);
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  isPending(request) {
+    return this.pendingByProvider.get(request.provider) === request;
+  }
+
+  acknowledged(requestId, provider) {
+    return this.lastResults.has(provider) && this.lastResults.get(provider) === requestId;
   }
 
   async handle(req, res) {
@@ -150,16 +172,31 @@ class WebBridge {
       if (req.method === 'GET' && req.url === '/state') {
         this.lastSeen = Date.now();
         this.capabilities = parseCapabilities(req.headers['x-bridge-capabilities']);
-        if (this.pending) {
-          try { assertExtensionCapabilities(this.capabilities, this.pending.job); }
-          catch (err) { this.pending.finish(err); }
+        const jobs = this.capabilities.parallelProviders ? [...this.pendingByProvider.values()] : [this.pending].filter(Boolean);
+        // Check each job against this poll. After an offer the original worker
+        // might already have submitted, even if /progress hasn't arrived yet.
+        // A stale extension may neither claim that task nor abort its recovery.
+        const available = jobs.filter(pending => {
+          try { assertExtensionCapabilities(this.capabilities, pending.job); }
+          catch (err) {
+            if (!pending.offered && !pending.submitted && !pending.assets.size) pending.finish(err);
+            return false;
+          }
+          pending.offered = true;
+          return true;
+        });
+        if (this.capabilities.parallelProviders) {
+          this.drain();
+          return send(200, { jobs: available.map(buildRequestPayload), version: PROTOCOL_VERSION });
         }
-        return send(200, { job: this.requestInfo(), version: PROTOCOL_VERSION });
+        return send(200, { job: buildRequestPayload(available[0]), version: PROTOCOL_VERSION });
       }
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/input') {
-        const p = this.pending;
-        if (!p || url.searchParams.get('id') !== p.requestId) return send(409, { error: 'job is no longer active' });
+        const provider = url.searchParams.get('provider');
+        const p = this.requestFor(url.searchParams.get('id'), provider);
+        if (!p) return send(409, { error: 'job is no longer active' });
+        if (provider !== null && provider !== p.provider) return send(409, { error: 'provider mismatch' });
         const image = imagesOf(p.job.input)[Number(url.searchParams.get('i') || 0)];
         if (!image) return send(404, { error: 'no such input image' });
         let bytes;
@@ -174,27 +211,33 @@ class WebBridge {
       }
       if (req.method !== 'POST') return send(404, { error: 'not found' });
       if (url.pathname === '/result-asset') {
-        const p = this.pending, id = url.searchParams.get('id');
-        if (!p || id !== p.requestId) return send(409, { error: 'job is no longer active' });
+        const p = this.requestFor(url.searchParams.get('id'), req.headers['x-bridge-provider']);
+        if (!p) return send(409, { error: 'job is no longer active' });
         if (!matchesProvider(p.job, req.headers['x-bridge-provider'])) return send(409, { error: 'provider mismatch' });
         requestPending = p;
         const rawIndex = url.searchParams.get('i');
         // Validate index before reading large binary bodies.
         assertValidAssetIndex(p, rawIndex);
         const bytes = await readBody(req, ASSET_LIMIT);
-        if (this.pending !== p || p.cancelled || p.collectingWebImages) return send(409, { error: 'asset uploads closed' });
+        if (!this.isPending(p) || p.cancelled || p.collectingWebImages) return send(409, { error: 'asset uploads closed' });
         const index = await storeUploadedAsset(p, rawIndex, bytes);
         return send(200, { ok: true, index });
       }
       const raw = await readBody(req, JSON_BODY_LIMIT);
-      const body = JSON.parse(raw.toString('utf8') || '{}'), p = this.pending;
-      if (!p || body.id !== p.requestId) {
-        if (url.pathname === '/result' && body.id === this.lastResult) return send(200, { ok: true });
-        return send(409, { error: 'job is no longer active' });
-      }
+      const body = JSON.parse(raw.toString('utf8') || '{}');
+      const p = this.requestFor(body.id, body.provider);
+      if (url.pathname === '/result' && (!p || p.provider !== body.provider)
+        && this.acknowledged(body.id, body.provider)) return send(200, { ok: true });
+      if (!p) return send(409, { error: 'job is no longer active' });
       if (!matchesProvider(p.job, body.provider)) return send(409, { error: 'provider mismatch' });
       requestPending = p;
       if (url.pathname === '/progress') {
+        // A previous provider's upload can outlive the whole /state snapshot.
+        // This read must not bind a thread, write evidence or advance progress.
+        if (body.phase === 'before-send') return send(200, {
+          ok: true, cancelled: !!p.cancelled, deadlineAt: p.deadlineAt,
+          submitted: !!(p.submitted || p.assets.size || p.collectingWebImages),
+        });
         if (body.phase === 'submitted' || body.phase === 'reading') p.submitted = true;
         if (body.threadId) bindThread(p, body.threadId);
         if (body.phase === 'submitted' && body.evidence && !p.submissionSaved) {
@@ -218,15 +261,15 @@ class WebBridge {
         if (p.cancelled) { p.finish(p.cancelled); return send(409, { error: 'cancelled' }); }
         if (p.collectingWebImages) {
           await p.collectingWebImages;
-          return this.lastResult === p.requestId ? send(200, { ok: true }) : send(409, { error: 'result not committed' });
+          return p.resultCommitted ? send(200, { ok: true }) : send(409, { error: 'result not committed' });
         }
         bindThread(p, body.threadId);
         saveProbe(p.job.dir, 'result-probe.json', body.probe);
         const segments = validateSegments(body.segments, { uploaded: p.assets.size, assets: p.assets });
         if (siteOf(p.job).capabilities.collectWebImages === true && body.segments.some(part => part.webImageUrl)) {
-          p.collectingWebImages = collectWebImages(p, body.segments, segments, () => this.pending === p && !p.cancelled);
+          p.collectingWebImages = collectWebImages(p, body.segments, segments, () => this.isPending(p) && !p.cancelled);
           await p.collectingWebImages;
-          if (this.pending !== p || p.cancelled) {
+          if (!this.isPending(p) || p.cancelled) {
             if (p.cancelled) p.finish(p.cancelled);
             return send(409, { error: 'job is no longer active' });
           }
@@ -234,7 +277,8 @@ class WebBridge {
         commitResultArtifact(p.job.dir, {
           id: p.job.id, provider: siteOf(p.job).id, threadId: body.threadId, segments,
         });
-        this.lastResult = p.requestId;
+        this.lastResults.set(p.provider, p.requestId);
+        p.resultCommitted = true;
         p.finish(null, segments);
         return send(200, { ok: true });
       }
@@ -243,36 +287,72 @@ class WebBridge {
       // 带错误码的请求都是本连接器自己的协议错误（线程不匹配、回复不合法、图片超限），
       // 让任务立刻失败，用户才能马上看到原因，而不是空等到超时。
       // JSON 解析失败这类没有错误码的畸形请求不会波及正在跑的任务。
-      if (requestPending && this.pending === requestPending && err.code) requestPending.finish(err);
+      if (requestPending && this.isPending(requestPending) && err.code) requestPending.finish(err);
       send(err.code === 'too_large' ? 413 : 400, { error: safeReason(err.message) });
     }
   }
 
-  run(job, options = {}) {
-    const { signal } = options;
+  async run(job, options = {}) {
+    const provider = siteOf(job).id, { signal } = options;
     return new Promise((resolve, reject) => {
-      const cancelWaiting = () => reject(protocolError('cancelled', '任务已取消，未提交网页'));
-      if (signal?.aborted) return cancelWaiting();
-      signal?.addEventListener('abort', cancelWaiting, { once: true });
-      // A cancelled waiter can finish immediately. Its place in the chain
-      // stays behind the active request so the next waiter cannot overtake it.
-      this.tail = this.tail.then(async () => {
-        signal?.removeEventListener('abort', cancelWaiting);
-        if (signal?.aborted) return;
-        try {
-          if (this.closed) throw protocolError('interrupted', '网页连接器已关闭');
-          resolve(await this.runActive(job, options));
-        } catch (err) { reject(err); }
+      if (this.closed) return reject(protocolError('interrupted', '网页连接器已关闭'));
+      if (signal?.aborted) return reject(protocolError('cancelled', '任务已取消，未提交网页'));
+      const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+      const deadline = Date.now() + timeoutMs;
+      const expired = () => protocolError('reply_expired', '网页任务等待超时，本次未提交');
+      const remaining = options.remaining || (() => {
+        const left = deadline - Date.now();
+        if (left <= 0) throw expired();
+        return left;
       });
+      const entry = {
+        job, options: { ...options, remaining }, provider, resolve, reject,
+        detach() {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', cancel);
+        },
+      };
+      const withdraw = error => {
+        if (!this.waiting.delete(entry)) return;
+        entry.detach();
+        reject(error);
+      };
+      const cancel = () => withdraw(protocolError('cancelled', '任务已取消，未提交网页'));
+      const timer = setTimeout(() => withdraw(expired()), remaining());
+      signal?.addEventListener('abort', cancel, { once: true });
+      this.waiting.add(entry);
+      this.drain();
     });
+  }
+
+  drain() {
+    if (this.closed) return;
+    for (const entry of this.waiting) {
+      if (!this.capabilities.parallelProviders && this.runningProviders.size) break;
+      if (this.runningProviders.has(entry.provider)) continue;
+      this.waiting.delete(entry);
+      entry.detach();
+      this.runningProviders.add(entry.provider);
+      const release = () => {
+        this.runningProviders.delete(entry.provider);
+        this.drain();
+      };
+      void this.runActive(entry.job, entry.options).then(
+        result => { release(); entry.resolve(result); },
+        err => { release(); entry.reject(err); },
+      );
+    }
   }
 
   async runActive(job, { threadId, requestId = job.id, onThread = () => {}, onProgress = () => {}, signal, timeoutMs = this.timeoutMs, remaining } = {}) {
     const site = siteOf(job);
     try { await this.ready; }
-    catch { throw protocolError('bridge_unavailable', site.label + ` 网页连接器无法监听本机端口，请检查 ${this.requestedPort || '所配置的'} 端口`); }
+    catch (err) {
+      if (err.code === 'interrupted') throw err;
+      throw protocolError('bridge_unavailable', site.label + ` 网页连接器无法监听本机端口，请检查 ${this.requestedPort || '所配置的'} 端口`);
+    }
     if (this.closed) throw protocolError('interrupted', '网页连接器已关闭，任务未提交');
-    if (this.pending) throw protocolError('bridge_busy', site.label + ' 网页连接器正在处理其他任务');
+    if (this.pendingByProvider.has(site.id)) throw protocolError('bridge_busy', site.label + ' 网页连接器正在处理其他任务');
     if (signal?.aborted) throw protocolError('cancelled', '任务已取消');
     // Platform jobs share the runner's original budget across browser startup,
     // the FIFO and thread recovery. Direct web.run() callers supply their own timeout.
@@ -299,14 +379,14 @@ class WebBridge {
       };
       const abort = () => cancel(protocolError('cancelled', '任务已取消；网页生成是否停止取决于浏览器连接状态'));
       const p = {
-        job, requestId, threadId, onThread, onProgress, deadlineAt, assets: new Map(),
+        job, provider: site.id, requestId, threadId, onThread, onProgress, deadlineAt, assets: new Map(),
         finish: (err, segments) => {
           if (done) return;
           done = true;
           clearTimeout(timer);
           clearTimeout(grace);
           signal?.removeEventListener('abort', abort);
-          if (this.pending === p) this.pending = null;
+          if (this.isPending(p)) this.pendingByProvider.delete(p.provider);
           if (err) {
             saveFailureArtifact(job.dir, err);
             reject(err);
@@ -316,7 +396,7 @@ class WebBridge {
           }
         },
       };
-      this.pending = p;
+      this.pendingByProvider.set(p.provider, p);
       signal?.addEventListener('abort', abort, { once: true });
       timer = setTimeout(() => cancel(protocolError('execution_stopped', site.label + ' 网页处理超时，请稍后重试')), Math.max(0, deadlineAt - Date.now()));
       if (signal?.aborted) abort();
@@ -325,8 +405,17 @@ class WebBridge {
   }
 
   close() {
+    if (this.closed) return;
     this.closed = true;
-    this.pending?.finish(protocolError('interrupted', '网页连接器已关闭，任务未自动重试'));
+    // A request admitted by drain() can still be waiting for listen().
+    if (!this.port) this.rejectReady(protocolError('interrupted', '网页连接器已关闭，任务未提交'));
+    for (const entry of this.waiting) {
+      entry.detach();
+      entry.reject(protocolError('interrupted', '网页连接器已关闭'));
+    }
+    this.waiting.clear();
+    for (const pending of this.pendingByProvider.values())
+      pending.finish(protocolError('interrupted', '网页连接器已关闭，任务未自动重试'));
     this.server.closeIdleConnections?.();
     this.server.closeAllConnections?.();
     this.server.close();

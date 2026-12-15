@@ -10,13 +10,30 @@ const { JobStore, JOB_VERSION } = require('./job-store.cjs');
 const { validateSkillSnapshot } = require('./skills.cjs');
 const { providerOf } = require('./providers.cjs');
 const { webProvider, normalizeReasoning, normalizeWebModel } = require('./web-providers.cjs');
-const { modeOf, normalizeMode } = require('./modes.cjs');
+const { normalizeMode } = require('./modes.cjs');
 const { DEFAULT_JOB_POLICY } = require('./job-policy.cjs');
 
 const MAX_INPUT_CHARS = 1500;
 const MAX_QUEUED = 5;
 const pending = job => ['queued', 'running'].includes(job.status);
 const key = (...parts) => JSON.stringify(parts);
+
+// A disposed queue can still receive an acknowledgement. Allow that final
+// write until another queue takes over the same directory. Koishi can evict
+// this module during reload, so share weak references across module copies.
+function claimWriter(root) {
+  const writers = globalThis[Symbol.for('koishi-plugin-chatgpt-bridge.job-writers')] ??= new Set();
+  const writer = { root: fs.realpathSync.native(root), closed: false, replaced: false };
+  for (const ref of writers) {
+    const previous = ref.deref();
+    if (previous && previous.root !== writer.root) continue;
+    if (previous && !previous.closed) throw Error('任务目录正在使用，请先停用原实例或配置独立的 dataDir');
+    if (previous) previous.replaced = true;
+    writers.delete(ref);
+  }
+  writers.add(new WeakRef(writer));
+  return writer;
+}
 
 function recoverJob(job, policy) {
   if (pending(job)) {
@@ -51,12 +68,18 @@ function moveFile(source, destination) {
 }
 
 class JobQueue {
-  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS, historyCacheSize = 32, policy = DEFAULT_JOB_POLICY } = {}) {
+  constructor(root, runner, onChange = async () => {}, { maxImages = MAX_INPUT_IMAGES, maxChars = MAX_INPUT_CHARS,
+    historyCacheSize = 32, policy = DEFAULT_JOB_POLICY, migrateJobTopic } = {}) {
     this.root = root; this.runner = runner; this.onChange = onChange;
     this.maxImages = maxImages; this.maxChars = maxChars; this.policy = policy;
-    this.active = null; this.closed = false;
+    this.active = new Map(); this.closed = false;
     this.byId = new Map(); this.byMessage = new Map(); this.byLookupKey = new Map(); this.latest = new Map(); this.pendingJobs = new Set();
-    this.store = new JobStore(root, { cacheSize: historyCacheSize });
+    this.store = new JobStore(root, { cacheSize: historyCacheSize, migrateJobTopic });
+    this.writer = claimWriter(root);
+    try { this.restore(); }
+    catch (error) { this.close(); throw error; }
+  }
+  restore() {
     this.jobs = this.store.entries();
     this.awaitingRecovery = new Set();
     for (const metadata of this.jobs) {
@@ -111,6 +134,7 @@ class JobQueue {
     return false;
   }
   save(j) {
+    if (this.writer.replaced) return;
     j.updatedAt = Date.now();
     const metadata = this.store.save(j), existing = this.byId.get(j.id);
     if (existing) Object.assign(existing, metadata);
@@ -123,14 +147,14 @@ class JobQueue {
     let { mode, provider, reasoningEffort, webModel, skill } = request;
     const duplicate = this.duplicate(owner, conversation, messageId);
     if (duplicate) return { job: duplicate, duplicate: true };
-    if (this.closed) throw new Error('桥接服务正在关闭');
-    mode = mode === undefined ? modeOf({ skill }) : normalizeMode(mode);
+    if (this.closed || this.writer.replaced) throw new Error('桥接服务正在关闭');
+    mode = mode === undefined ? 'chat' : normalizeMode(mode);
     if (provider !== undefined && (typeof provider !== 'string' || !/^[a-z][a-z0-9-]*$/.test(provider))) throw Error('无效的模型供应商编号');
-    if (mode === 'chat' && skill) throw Error('聊天模式不调用技能，请切换到工作模式');
+    if (skill && !webProvider(provider).capabilities.nativeSkills) throw Error('当前网页后台不支持原生技能');
     if (reasoningEffort !== undefined) reasoningEffort = normalizeReasoning(reasoningEffort, mode, provider);
     if (webModel !== undefined) {
       const site = webProvider(provider || 'chatgpt');
-      if (mode !== 'chat' || site.capabilities.webModel !== true) throw Error(`${site.label} 不支持网页模型选择`);
+      if (site.capabilities.webModel !== true) throw Error(`${site.label} 不支持网页模型选择`);
       webModel = normalizeWebModel(webModel, site.id);
     }
     if (skill !== undefined) skill = validateSkillSnapshot(skill);
@@ -162,6 +186,7 @@ class JobQueue {
     const extra = this.policy.extraFields ? this.policy.extraFields(request) : {};
     const j = {
       version: JOB_VERSION, id, owner, conversation, messageId, sessionId, input, mode,
+      ...(sessionId && request.topicVersion ? { topicVersion: request.topicVersion } : {}),
       ...(provider === undefined ? {} : { provider }),
       ...(skill ? { skill } : {}),
       ...extra,
@@ -183,11 +208,17 @@ class JobQueue {
     return lookupKey ? this.byLookupKey.get(lookupKey)?.id : undefined;
   }
   async pump() {
-    if (this.active || this.closed) return;
-    let job;
-    for (const candidate of this.pendingJobs) if (candidate.status === 'queued') { job = candidate; break; }
-    if (!job) return;
-    const controller = new AbortController(), active = { job, controller }; this.active = active;
+    if (this.closed || this.writer.replaced) return;
+    const started = [];
+    for (const job of this.pendingJobs) {
+      const provider = providerOf(job);
+      if (job.status === 'queued' && !this.active.has(provider)) started.push(this.execute(job, provider));
+    }
+    await Promise.all(started);
+  }
+  async execute(job, provider) {
+    const controller = new AbortController(), active = { job, controller, provider };
+    this.active.set(provider, active);
     const unpin = this.store.pin(job);
     try {
       try {
@@ -224,14 +255,15 @@ class JobQueue {
     }
   }
   release(active) {
-    if (this.active !== active) return;
-    this.active = null;
+    if (this.active.get(active.provider) !== active) return;
+    this.active.delete(active.provider);
     if (!this.closed) setImmediate(() => this.pump());
   }
   cancel(j) {
     if (j.status === 'queued') { j.status = 'cancelled'; j.finishedAt = Date.now(); this.save(j); return '已取消排队任务'; }
-    if (j.status === 'running' && this.active?.job.id === j.id) {
-      this.active.controller.abort();
+    const active = this.active.get(providerOf(j));
+    if (j.status === 'running' && active?.job.id === j.id) {
+      active.controller.abort();
       return '已请求停止生成，等待网页确认';
     }
     return '任务已结束，无需取消';
@@ -240,13 +272,14 @@ class JobQueue {
   // retention window is a policy decision rather than a technical one. Setting
   // retentionDays opts in: terminal jobs older than the window are removed whole.
   prune(retentionDays) {
+    if (this.writer.replaced) return 0;
     const days = Number(retentionDays) || 0;
     if (days <= 0) return 0;
     const cutoff = Date.now() - days * 86400000;
     let removed = 0;
     const retained = [];
     for (const job of this.jobs) {
-      const expired = this.active?.job.id !== job.id && !this.store.pins.has(job.id) && !this.store.uncommitted.has(job.id) && job.delivery !== 'sending'
+      const expired = !this.store.pins.has(job.id) && !this.store.uncommitted.has(job.id) && job.delivery !== 'sending'
         && ['ready', 'failed', 'cancelled', 'interrupted'].includes(job.status)
         && (job.finishedAt || job.updatedAt || job.createdAt) <= cutoff;
       if (expired) {
@@ -261,6 +294,10 @@ class JobQueue {
     }
     return removed;
   }
-  close() { this.closed = true; this.active?.controller.abort(); }
+  close() {
+    this.closed = true;
+    this.writer.closed = true;
+    for (const { controller } of this.active.values()) controller.abort();
+  }
 }
 module.exports = { JobQueue, JOB_VERSION, MAX_INPUT_CHARS, MAX_QUEUED };

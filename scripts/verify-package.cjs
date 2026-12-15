@@ -9,6 +9,7 @@ const { unzipSync } = require('fflate');
 const { createRequire } = require('node:module');
 const { spawnSync, execFile } = require('node:child_process');
 const { createHash } = require('node:crypto');
+const { EXTENSION_FILES } = require('../src/lib/extension-files.cjs');
 
 const root = path.join(__dirname, '..');
 const pkg = require('../package.json');
@@ -25,6 +26,18 @@ function npm(args, cwd = root) {
   if (result.error) throw result.error;
   if (result.status !== 0) throw Error('npm ' + args[0] + ' 失败：\n' + result.stderr + result.stdout);
   return result.stdout;
+}
+
+function verifyTypes(instance) {
+  // Resolve Koishi and the bridge from the installed tarball's consumer directory.
+  const fixture = 'bridge-consumer.ts';
+  fs.copyFileSync(path.join(root, 'test', 'fixtures', fixture), path.join(instance, fixture));
+  const result = spawnSync(process.execPath, [
+    require.resolve('typescript/bin/tsc'), '--strict', '--noEmitOnError', '--skipLibCheck',
+    '--target', 'ES2022', '--module', 'Node16', '--pretty', 'false', fixture,
+  ], { cwd: instance, encoding: 'utf8' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw Error('外部插件类型检查失败：\n' + result.stdout + result.stderr);
 }
 
 async function npx(args, cwd) {
@@ -70,6 +83,10 @@ async function verifyExportedWorker(outputDir) {
   assert.ok(loaded.includes('providers/chatgpt/page.js'));
   assert.ok(loaded.includes('providers/chatgpt/worker.js'));
   assert.ok(loaded.includes('providers.js'));
+  const capabilities = new Set(sandbox.bridgeCapabilities().split(','));
+  for (const flag of ['provider-chatgpt-unified-v1', 'chatgpt-model-picker-v1', 'reasoning', 'native-skills'])
+    assert.ok(capabilities.has(flag), '导出扩展缺少 ChatGPT 能力 ' + flag);
+  assert.ok(!capabilities.has('web-modes'), '导出扩展仍声明旧版网页模式切换');
   assert.ok(loaded.includes('providers/deepseek/page.js'));
   assert.ok(loaded.includes('providers/deepseek/settings.js'));
   assert.ok(loaded.includes('providers/deepseek/worker.js'));
@@ -81,7 +98,7 @@ async function verifyExportedWorker(outputDir) {
   assert.ok(manifest.host_permissions.includes('https://chat.deepseek.com/*'));
 }
 
-async function verifyConsole(app, local, dataDir, token, bridgePort) {
+async function verifyConsole(app, local, dataDir, token, bridgePort, selectedArchive) {
   const WebSocket = local('ws');
   const port = app.server.port;
   const entry = Object.values(app.console.entries).find(item => String(item.files).endsWith(path.sep + 'client'));
@@ -96,24 +113,23 @@ async function verifyConsole(app, local, dataDir, token, bridgePort) {
   // its auth plugin. This isolated fixture has no database/login provider.
   app.on('console/intercept', (client, options) => options.authority >= 4
     && client.request?.headers['x-validation-role'] === 'limited');
-  const rpc = (type, role = 'admin') => new Promise((resolve, reject) => {
+  const rpc = (type, role = 'admin', args = []) => new Promise((resolve, reject) => {
     const socket = new WebSocket(`ws://127.0.0.1:${port}/bridge-console-api`, { headers: { 'x-validation-role': role } });
     const timer = setTimeout(() => { socket.terminate(); reject(Error('安装向导 RPC 超时')); }, 10000);
     socket.on('error', err => { clearTimeout(timer); reject(err); });
-    socket.on('open', () => socket.send(JSON.stringify({ type, args: [], id: 'setup-validation' })));
+    socket.on('open', () => socket.send(JSON.stringify({ type, args, id: 'setup-validation' })));
     socket.on('message', bytes => {
       const message = JSON.parse(bytes.toString());
       if (message.type !== 'response' || message.body.id !== 'setup-validation') return;
       clearTimeout(timer); socket.close(); resolve(message.body);
     });
   });
-  for (const type of ['chatgpt-bridge/download-extension', 'chatgpt-bridge/save-extension', 'chatgpt-bridge/extension-save-status', 'chatgpt-bridge/export-extension']) {
+  for (const type of ['chatgpt-bridge/download-extension', 'chatgpt-bridge/save-extension', 'chatgpt-bridge/extension-save-status']) {
     const limited = await rpc(type, 'limited');
     assert.equal(limited.error, 'unauthorized');
     assert.equal(limited.value, undefined);
   }
-  assert.equal(fs.existsSync(path.join(dataDir, 'browser-extension')), false, '无权限请求不得生成扩展文件夹');
-  assert.equal(fs.existsSync(path.join(dataDir, 'downloads')), false, '无权限请求不得保存配对 ZIP');
+  assert.equal(fs.existsSync(selectedArchive), false, '无权限请求不得保存配对 ZIP');
   const status = await rpc('chatgpt-bridge/setup');
   assert.equal(status.value.version, pkg.version);
   assert.ok(!JSON.stringify(status).includes(token));
@@ -123,19 +139,22 @@ async function verifyConsole(app, local, dataDir, token, bridgePort) {
   const paired = JSON.parse(vm.runInNewContext(Buffer.from(files['config.js']).toString() + '\nJSON.stringify(BRIDGE)'));
   assert.deepEqual(paired, { url: `http://127.0.0.1:${bridgePort}`, token });
   assert.equal(JSON.parse(Buffer.from(files['manifest.json'])).version, pkg.version);
-  const saved = await rpc('chatgpt-bridge/save-extension');
-  assert.ok(!saved.error, saved.error);
-  assert.deepEqual(saved.value, { outputFile: path.join(dataDir, 'downloads', download.value.filename) });
+  const request = await rpc('chatgpt-bridge/save-extension');
+  assert.ok(request.value?.saveId, request.error);
+  let saved;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    saved = await rpc('chatgpt-bridge/extension-save-status', 'admin', [request.value.saveId]);
+    if (!saved.value?.pending) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.deepEqual(saved.value, { outputFile: selectedArchive }, saved.error);
   assert.ok(!JSON.stringify(saved).includes(token));
   const savedFiles = unzipSync(fs.readFileSync(saved.value.outputFile));
   assert.deepEqual(Object.keys(savedFiles).sort(), Object.keys(files).sort());
   for (const [name, bytes] of Object.entries(files)) assert.deepEqual(savedFiles[name], bytes);
-  const exported = await rpc('chatgpt-bridge/export-extension');
-  assert.ok(!exported.error, exported.error);
-  assert.deepEqual(exported.value, { outputDir: path.join(dataDir, 'browser-extension') });
-  assert.ok(!JSON.stringify(exported).includes(token));
-  for (const [name, bytes] of Object.entries(files))
-    assert.deepEqual(fs.readFileSync(path.join(exported.value.outputDir, name)), Buffer.from(bytes));
+  assert.equal((await rpc('chatgpt-bridge/export-extension')).error, 'not implemented');
+  assert.equal(fs.existsSync(path.join(dataDir, 'browser-extension')), false);
+  assert.equal(fs.existsSync(path.join(dataDir, 'downloads')), false);
   assert.equal(fs.readFileSync(path.join(dataDir, 'web-bridge-token'), 'utf8').trim(), token);
 }
 
@@ -153,11 +172,13 @@ async function verify() {
     assert.equal(pack.name, pkg.name, '发行包名称不匹配');
     assert.equal(pack.version, pkg.version, '发行包版本不匹配');
     const files = pack.files.map(file => file.path);
+    assert.deepEqual(files.filter(file => file.startsWith('browser-extension/')).sort(),
+      EXTENSION_FILES.map(file => 'browser-extension/' + file).sort(), '发行包中的扩展与配对清单不一致');
     for (const file of files) {
       assert.ok(!/(^|\/)(?:data|probe|node_modules|test|\.github|dist)(\/|$)/.test(file), '打包了开发或运行数据：' + file);
       assert.ok(!/(^|\/)(?:\.env(?:\..*)?|\.npmrc|config\.js|web-bridge-token)$/.test(file), '打包了本机配置：' + file);
     }
-    for (const file of [pkg.main, 'client/index.js', 'src/lib/save-dialog.cjs', 'LICENSE', 'docs/installation.md', 'docs/release-notes.md', ...Object.values(pkg.bin)])
+    for (const file of [pkg.main, pkg.types, 'client/index.js', 'src/lib/save-dialog.cjs', 'LICENSE', 'docs/installation.md', 'docs/release-notes.md', ...Object.values(pkg.bin)])
       assert.ok(files.includes(file), '发行包缺少文件：' + file);
     const publishedFiles = new Set(files);
     for (const file of files.filter(name => name.endsWith('.md'))) {
@@ -177,14 +198,23 @@ async function verify() {
       '--registry=https://registry.npmjs.org', path.join(temp, pack.filename), 'koishi@' + koishiVersion,
       '@koishijs/plugin-server@' + pkg.devDependencies['@koishijs/plugin-server'],
       '@koishijs/plugin-console@' + pkg.devDependencies['@koishijs/plugin-console']], instance);
-    stage('依赖安装完成，正在加载发行包');
+    stage('依赖安装完成，正在用发行包编译外部 TypeScript 插件');
+    verifyTypes(instance);
+    stage('类型检查通过，正在加载发行包');
     const local = createRequire(path.join(instance, 'package.json'));
     for (const workspace of pkg.workspaces) {
       const { name } = require(path.join(root, workspace, 'package.json'));
       assert.throws(() => local.resolve(name), { code: 'MODULE_NOT_FOUND' }, '桥接单独安装时不应带入 ' + name);
     }
-    const plugin = local(pkg.name);
     const installedRoot = path.dirname(path.dirname(local.resolve(pkg.name)));
+    const selectedArchive = path.join(temp, '验收选择的扩展.zip');
+    // Run the installed Desktop RPC on headless CI using a scripted save dialog.
+    const saveDialog = local(path.join(installedRoot, 'src/lib/save-dialog.cjs'));
+    const realChooseSaveFile = saveDialog.chooseSaveFile;
+    saveDialog.chooseSaveFile = async () => selectedArchive;
+    let plugin;
+    try { plugin = local(pkg.name); }
+    finally { saveDialog.chooseSaveFile = realChooseSaveFile; }
     assert.equal(typeof plugin.Config, 'function');
     assert.equal(plugin.usage, undefined, '插件配置页应只显示参数与设置，不应包含介绍');
     assert.throws(() => plugin.Config({ allowedUsers: [] }));
@@ -201,6 +231,8 @@ async function verify() {
     app.plugin(local('@koishijs/plugin-console').default, { uiPath: '/console', apiPath: '/bridge-console-api', open: false });
     stage('正在注册发行包插件');
     app.plugin(plugin, { allowedUsers: ['package-smoke'], webBridgePort: 0 });
+    const consumer = local('./bridge-consumer.js');
+    app.plugin(consumer);
     stage('发行包插件已注册，正在等待启动完成');
     await app.start();
     stage('隔离 Koishi 已启动，正在检查桥接与扩展');
@@ -215,8 +247,16 @@ async function verify() {
     const health = await response.json();
     assert.equal(health.pluginVersion, pkg.version);
     assert.equal(health.online, false, '验收不应连接真实浏览器');
+    const sample = { platform: 'qq', selfId: 'bot', isDirect: true, userId: 'package-smoke', channelId: 'sample' };
+    assert.equal(app.chatgptBridge.canAccess(sample), true);
+    assert.equal(app.chatgptBridge.canAccess({ ...sample, userId: 'another' }), false);
+    const consumerDir = fs.mkdtempSync(path.join(instance, 'consumer-'));
+    await assert.rejects(consumer.continueChat(app, sample, consumerDir, 'invalid'), { code: 'thread_invalid' });
+    await assert.rejects(consumer.continueChat(app, sample, consumerDir, '11111111-2222-3333-4444-555555555555'),
+      { code: 'browser_offline' });
+    assert.equal(app.chatgptBridge.web.hasPendingWork(), false);
     stage('正在验收真实控制台入口、安装向导下载与管理员权限');
-    await verifyConsole(app, local, dataDir, token, port);
+    await verifyConsole(app, local, dataDir, token, port, selectedArchive);
     stage('正在通过 npx 验证本地安装与空目录调用');
     const command = ['--offline', '--yes', '--package=' + pkg.name + '@' + pkg.version];
     const localOutput = await npx([...command, 'koishi-gpt-bridge-setup'], instance);
@@ -260,9 +300,9 @@ async function verify() {
     const bytes = fs.readFileSync(path.join(temp, pack.filename));
     const report = { name: pkg.name, version: pkg.version, koishiVersion, node: process.version,
       files: files.length, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
-      checks: ['npm tarball install', 'Koishi schema and plugin lifecycle', 'instance data directory',
+      checks: ['npm tarball install', 'TypeScript plugin consumer', 'Koishi schema and plugin lifecycle', 'instance data directory',
         'loopback health endpoint', 'extension CLI pairing and version', 'npx explicit package and both binaries',
-        'console setup entry with custom uiPath', 'console paired ZIP download', 'Desktop paired folder export', 'console administrator boundary',
+        'console setup entry with custom uiPath', 'console paired ZIP download', 'Desktop paired ZIP save (dialog stub)', 'console administrator boundary',
         'standalone npx tarball from empty cwd', 'wrong cwd fails without creating pairing data', 'doctor',
         'exported worker bootstrap and authenticated polling (browser stub)',
         'packaged documentation links', 'no local data in package'],

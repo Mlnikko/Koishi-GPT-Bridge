@@ -26,7 +26,8 @@ test('switching web providers preserves independent history and new topics inher
  chats.bindProvider(chat,'gemini','0123456789abcdef');chats.setProvider(chat,'chatgpt');assert.equal(providerContextOf(chat).reasoningEffort,'high');
  chats.setProvider(chat,'gemini');assert.equal(providerContextOf(chat).threadId,'0123456789abcdef');
  const fresh=chats.create('u','r','new',{from:chat});assert.equal(providerOf(fresh),'gemini');assert.equal(providerContextOf(fresh).threadId,undefined);assert.equal(fresh.contexts.chat.webThreadId,undefined);
- chats.setMode(chat,'work');assert.equal(providerOf(chat),'chatgpt');
+ assert.throws(()=>chats.setSkill(chat.id,'u','r','summarize-text'), /ChatGPT/);
+ assert.equal(providerOf(chat),'gemini');assert.equal(providerContextOf(chat).threadId,'0123456789abcdef');
 });
 test('default Gemini applies only to newly created conversations',t=>{
  const chats=setup(t,{defaultWebProvider:'gemini'}),chat=chats.create('u','r');assert.equal(providerOf(chat),'gemini');

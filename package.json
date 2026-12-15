@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-chatgpt-bridge",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页接入 QQ，支持连续对话、图片问答、网页生图改图、原生技能及多话题管理，并暴露 ctx.chatgptBridge 服务供生态插件复用。",
   "main": "src/index.cjs",
   "types": "index.d.ts",
@@ -37,7 +37,10 @@
     "browser-extension/providers/chatgpt/page.js",
     "browser-extension/providers/chatgpt/worker.js",
     "browser-extension/popup.html",
+    "browser-extension/popup.css",
+    "browser-extension/icons/",
     "browser-extension/popup.js",
+    "browser-extension/library/",
     "examples/",
     "scripts/setup-web-bridge.cjs",
     "scripts/install-browser-extension.cjs",
@@ -57,8 +60,7 @@
     "browser-extension/providers/deepseek/worker.js",
     "docs/deepseek.md",
     "docs/command-permissions.md",
-    "docs/commands.md",
-    "docs/release-readiness.md"
+    "docs/commands.md"
   ],
   "bin": {
     "koishi-gpt-bridge-setup": "scripts/install-browser-extension.cjs",
@@ -70,13 +72,14 @@
   "devDependencies": {
     "@koishijs/plugin-console": "5.30.11",
     "@koishijs/plugin-server": "3.2.9",
-    "koishi": "4.18.11"
+    "koishi": "4.18.11",
+    "typescript": "5.9.3"
   },
   "koishi": {
     "category": "ai",
     "service": {
       "implements": ["chatgptBridge"],
-      "optional": ["qqButtonMenu"]
+      "optional": ["console", "qqButtonMenu"]
     },
     "description": {
       "zh": "Koishi AI Chat Bridge：将 ChatGPT、Gemini、DeepSeek 网页接入 QQ，支持连续对话、图片问答、网页生图改图和原生技能，暴露 ctx.chatgptBridge 运行时服务。需同机 Chrome / Edge 扩展。"
