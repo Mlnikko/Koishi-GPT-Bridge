@@ -1,0 +1,4 @@
+interface:
+  display_name: "网页适配巡检"
+  short_description: "对照当前网页与桥接实现，排查功能回归、发现新能力并给出验证建议"
+  default_prompt: "使用 $bridge-web-audit 只读巡检三个网站，对比网页现状、上次记录和当前源码，按优先级列出需要更新及待验证的功能。"
